@@ -1,12 +1,15 @@
 'use strict';
 
 const THREE = require('../libs/three.min');
+const defaultPlatform = require('./platform');
 const { SoundEngine } = require('./audio');
 const { ForgeTaxEngine } = require('./engine');
 const { WorkshopScene3D } = require('./scene3d');
 const { Hud2D } = require('./hud2d');
 
-function startGame(platform) {
+function startGame(platformArg) {
+  const platform = platformArg || defaultPlatform;
+  platform.setupShare();
   const view = platform.createMainCanvas({ webgl: true });
   if (!view) return null;
 
@@ -18,17 +21,27 @@ function startGame(platform) {
     scene3d.attachHudCanvas(hud.canvas);
   }
 
-  let station = 'forge';
+  let station = 'panorama';
   let merchantOpen = false;
 
   function setStation(next) {
-    if (next === 'forge' || next === 'furnace' || next === 'altar' || next === 'relics' || next === 'boss') {
-      station = next;
+    const mapped = (next === 'forge' || next === 'furnace' || next === 'altar') ? 'panorama' : next;
+    if (mapped === 'panorama' || mapped === 'relics' || mapped === 'boss') {
+      station = mapped;
       merchantOpen = false;
-      engine.activeTab = next === 'furnace' ? 'forge' : next;
+      engine.activeTab = mapped === 'relics' ? 'relics' : 'forge';
       engine.floaters = [];
-      scene3d.setStation(next);
+      scene3d.setStation(mapped);
     }
+  }
+
+  if (typeof platform.onResize === 'function') {
+    platform.onResize(view, () => {
+      scene3d.resize();
+      hud.resize();
+      scene3d.attachHudCanvas(hud.canvas);
+      scene3d.markHudDirty();
+    });
   }
 
   function performStrike() {
@@ -69,44 +82,35 @@ function startGame(platform) {
     return res;
   }
 
-  // Expose debug / verification hook on browser
+  const handle = {
+    engine,
+    scene3d,
+    hud,
+    view,
+    setStation,
+    openMerchant: (open) => { merchantOpen = !!open; },
+    performStrike,
+    performPreheat,
+    performRingBell,
+    performBossAttack
+  };
+
   if (typeof window !== 'undefined') {
-    window.__FORGETAX__ = {
-      engine,
-      scene3d,
-      hud,
-      view,
-      setStation,
-      openMerchant: (open) => { merchantOpen = !!open; },
-      performStrike,
-      performPreheat,
-      performRingBell,
-      performBossAttack
-    };
+    window.__FORGETAX__ = handle;
+    window.__GAME__ = handle;
   }
 
   function handleHudAction(id, d) {
-    if (id === 'toggle_mute') {
-      sound.setMuted(!sound.muted);
-      return;
-    }
-    if (id === 'cancel_sim_ad') {
-      engine.cancelSimulatedAd();
-      return;
-    }
+    if (id === 'toggle_mute') { sound.setMuted(!sound.muted); return; }
+    if (id === 'cancel_sim_ad') { engine.cancelSimulatedAd(); return; }
 
-    // 4-Station camera switcher + Ghost Merchant
-    if (id === 'station_furnace' || id === 'goto_furnace') { setStation('furnace'); sound.playClick(); return; }
-    if (id === 'station_forge') { setStation('forge'); sound.playClick(); return; }
-    if (id === 'station_altar') { setStation('altar'); sound.playClick(); return; }
-    if (id === 'station_relics') { setStation('relics'); sound.playClick(); return; }
+    if (id === 'goto_panorama') { setStation('panorama'); sound.playClick(); return; }
+    if (id === 'goto_relics') { setStation('relics'); sound.playClick(); return; }
     if (id === 'open_merchant') { merchantOpen = !merchantOpen; sound.playClick(); return; }
     if (id === 'close_merchant') { merchantOpen = false; sound.playClick(); return; }
 
-    // Day 1 Starter Relic 3-choose-1
     if (id === 'pick_starter') { engine.selectStarterRelic(d.relicId); return; }
 
-    // Forging & Furnace
     if (id === 'strike') { performStrike(); return; }
     if (id === 'preheat') { performPreheat(); return; }
     if (id === 'select_sword') { engine.selectSword(d.swordId); return; }
@@ -118,7 +122,6 @@ function startGame(platform) {
     if (id === 'use_regret') { engine.useRegretClock(); return; }
     if (id === 'use_stardust') { engine.useCoolStardust(); return; }
 
-    // Relic Vending Machine & 8-slot Rack
     if (id === 'buy_relic_open') { engine.openSwordPaymentForRelic(d.relicId); return; }
     if (id === 'toggle_pay_sword') { engine.togglePaymentSword(d.swordId); return; }
     if (id === 'close_pay_modal') { engine.swordPaymentModal = null; sound.playClick(); return; }
@@ -142,32 +145,27 @@ function startGame(platform) {
     if (id === 'reroll_gold') { engine.rerollRelicShop(false); return; }
     if (id === 'reroll_ad') { engine.rerollRelicShop(true); return; }
 
-    // Shatter Rescue modal
     if (id === 'rescue_scale') { engine.rescueWithDragonScale(); return; }
     if (id === 'rescue_clock') { engine.useRegretClock(); return; }
     if (id === 'rescue_ad') { engine.rescueWithRewardedAd(); return; }
     if (id === 'confirm_shatter') { engine.confirmShatter(); return; }
 
-    // Tribute Altar & Brass Bell
     if (id === 'toggle_altar') { engine.toggleSwordOnAltar(d.swordId); return; }
     if (id === 'ring_bell') { performRingBell(); return; }
     if (id === 'close_day_report') { engine.state.dayReport = null; sound.playClick(); return; }
 
-    // Ghost Merchant
     if (id === 'buy_ghost') { engine.buyGhostItem(d.itemId); return; }
 
-    // Day 24 Dragon Boss Finale
     if (id === 'boss_attack') { performBossAttack(false); return; }
     if (id === 'boss_ultimate') { performBossAttack(true); return; }
     if (id === 'boss_select_sword') { engine.selectBossSword(d.swordId); return; }
     if (id === 'retry_boss') { engine.startDragonBoss(); setStation('boss'); return; }
-    if (id === 'continue_endless') { engine.continueEndlessMode(); setStation('forge'); return; }
+    if (id === 'continue_endless') { engine.continueEndlessMode(); setStation('panorama'); return; }
 
-    // Restart
     if (id === 'restart_run') {
       engine.restartRun();
       merchantOpen = false;
-      setStation('forge');
+      setStation('panorama');
       return;
     }
   }
@@ -175,29 +173,26 @@ function startGame(platform) {
   function handleTap(x, y) {
     sound.unlock();
 
-    // 1. HUD hit-test first (modals, buttons, sword rack, camera tabs)
     const hit = hud.hitTest(x, y);
     if (hit) {
       handleHudAction(hit.id, hit.data || {});
       return;
     }
 
-    // 2. If a modal is open, don't raycast through it into the 3D scene
     if (hud.hasBlockingModal()) return;
 
-    // 3. Raycaster 3D object picking!
+    // Direct 3D Raycaster picking across the 16:9 panoramic workshop!
     const ndcX = (x / view.logicalW) * 2 - 1;
     const ndcY = -(y / view.logicalH) * 2 + 1;
     const pickId = scene3d.pickAt(ndcX, ndcY);
 
     if (pickId === 'anvil') {
-      if (station !== 'forge') setStation('forge');
-      else performStrike();
+      if (station !== 'panorama') setStation('panorama');
+      performStrike();
       return;
     }
     if (pickId === 'furnace') {
-      if (station !== 'furnace') setStation('furnace');
-      else performPreheat();
+      performPreheat();
       return;
     }
     if (pickId === 'bell') {
@@ -205,15 +200,30 @@ function startGame(platform) {
       return;
     }
     if (pickId === 'altar') {
-      if (station !== 'altar') {
-        setStation('altar');
-      } else {
-        const sw = engine.getSelectedSword();
-        if (sw) engine.toggleSwordOnAltar(sw.id);
+      const sw = engine.getSelectedSword();
+      if (sw) engine.toggleSwordOnAltar(sw.id);
+      return;
+    }
+    if (pickId === 'ghost_merchant') {
+      if (engine.state.ghostMerchant && engine.state.ghostMerchant.active) {
+        merchantOpen = true;
+        sound.playClick();
+      }
+      return;
+    }
+    if (pickId === 'relic_machine') {
+      if (station !== 'relics') {
+        setStation('relics');
+        sound.playClick();
       }
       return;
     }
     if (pickId && pickId.indexOf('relic_slot_') === 0) {
+      if (station !== 'relics') {
+        setStation('relics');
+        sound.playClick();
+        return;
+      }
       const idx = parseInt(pickId.replace('relic_slot_', ''), 10);
       const slot = engine.state.shopRelics[idx];
       if (slot && !slot.bought) {
@@ -244,8 +254,8 @@ function startGame(platform) {
       station = 'boss';
       scene3d.setStation('boss');
     } else if ((!engine.state.boss || !engine.state.boss.active) && station === 'boss') {
-      station = 'forge';
-      scene3d.setStation('forge');
+      station = 'panorama';
+      scene3d.setStation('panorama');
     }
 
     scene3d.update(dt);
@@ -256,7 +266,7 @@ function startGame(platform) {
   }
   platform.requestFrame(loop);
 
-  return { engine, scene3d, hud, view };
+  return handle;
 }
 
 module.exports = { startGame };

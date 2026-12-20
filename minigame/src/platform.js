@@ -11,31 +11,44 @@ const isBrowser = !isWeChat && typeof window !== 'undefined' && typeof document 
 function getViewportMetrics() {
   if (isWeChat) {
     const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
-    const screenW = info.windowWidth || 390;
-    const screenH = info.windowHeight || 844;
+    let screenW = info.windowWidth || 844;
+    let screenH = info.windowHeight || 390;
+    if (screenW < screenH) {
+      const tmp = screenW;
+      screenW = screenH;
+      screenH = tmp;
+    }
     const dpr = Math.min(info.pixelRatio || 2, 2);
-    let topSafe = (info.safeArea && info.safeArea.top) ? info.safeArea.top : (info.statusBarHeight || 24);
-    try {
-      if (typeof wx.getMenuButtonBoundingClientRect === 'function') {
-        const menu = wx.getMenuButtonBoundingClientRect();
-        if (menu && menu.bottom) {
-          topSafe = Math.max(topSafe, menu.bottom + 4);
-        }
-      }
-    } catch (e) {}
+    const leftSafe = (info.safeArea && info.safeArea.left) ? info.safeArea.left : 0;
+    const rightSafe = (info.safeArea && info.screenWidth)
+      ? Math.max(0, info.screenWidth - info.safeArea.right)
+      : 0;
+    const topSafe = (info.safeArea && info.safeArea.top) ? Math.min(20, info.safeArea.top) : 4;
     const bottomSafe = (info.safeArea && info.screenHeight)
-      ? Math.max(0, info.screenHeight - info.safeArea.bottom)
-      : 12;
-    return { screenW, screenH, dpr, topSafe, bottomSafe };
+      ? Math.min(20, Math.max(0, info.screenHeight - info.safeArea.bottom))
+      : 4;
+    return { screenW, screenH, dpr, topSafe, bottomSafe, leftSafe, rightSafe };
   }
   if (isBrowser) {
     const host = document.getElementById('game-stage');
-    const screenW = host ? host.clientWidth : Math.min(window.innerWidth, 430);
-    const screenH = host ? host.clientHeight : Math.min(window.innerHeight, 860);
+    const screenW = host && host.clientWidth > 0 ? host.clientWidth : Math.max(640, window.innerWidth);
+    const screenH = host && host.clientHeight > 0 ? host.clientHeight : Math.max(360, window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 2, 2);
-    return { screenW, screenH, dpr, topSafe: 10, bottomSafe: 10 };
+    return { screenW, screenH, dpr, topSafe: 0, bottomSafe: 0, leftSafe: 0, rightSafe: 0 };
   }
-  return { screenW: 390, screenH: 844, dpr: 1, topSafe: 10, bottomSafe: 10 };
+  return { screenW: 1280, screenH: 720, dpr: 1, topSafe: 0, bottomSafe: 0, leftSafe: 0, rightSafe: 0 };
+}
+
+function computeLogicalMetrics(metrics) {
+  const logicalH = 540;
+  const aspect = Math.max(1.33, Math.min(2.35, metrics.screenW / Math.max(1, metrics.screenH)));
+  const logicalW = Math.round(logicalH * aspect);
+  const scale = metrics.screenH / logicalH;
+  const topSafe = Math.min(24, Math.round((metrics.topSafe || 0) / Math.max(0.2, scale)));
+  const bottomSafe = Math.min(24, Math.round((metrics.bottomSafe || 0) / Math.max(0.2, scale)));
+  const leftSafe = Math.min(44, Math.round((metrics.leftSafe || 0) / Math.max(0.2, scale)));
+  const rightSafe = Math.min(44, Math.round((metrics.rightSafe || 0) / Math.max(0.2, scale)));
+  return { logicalW, logicalH, topSafe, bottomSafe, leftSafe, rightSafe };
 }
 
 function ensureThreeShims(canvas) {
@@ -88,12 +101,7 @@ function createOffscreenCanvas(w, h) {
 function createMainCanvas(opts) {
   const useWebGL = !!(opts && opts.webgl);
   const metrics = getViewportMetrics();
-  const logicalW = 390;
-  const aspect = metrics.screenH / Math.max(1, metrics.screenW);
-  const logicalH = Math.max(700, Math.min(900, Math.round(logicalW * aspect)));
-  const scale = metrics.screenW / logicalW;
-  const topSafe = Math.min(68, Math.round(metrics.topSafe / scale));
-  const bottomSafe = Math.min(36, Math.round(metrics.bottomSafe / scale));
+  const lm = computeLogicalMetrics(metrics);
 
   let canvas;
   if (isWeChat) {
@@ -104,8 +112,6 @@ function createMainCanvas(opts) {
     canvas = document.getElementById('game-canvas') || document.createElement('canvas');
     canvas.width = Math.round(metrics.screenW * metrics.dpr);
     canvas.height = Math.round(metrics.screenH * metrics.dpr);
-    canvas.style.width = metrics.screenW + 'px';
-    canvas.style.height = metrics.screenH + 'px';
     if (!canvas.parentNode) {
       const host = document.getElementById('game-stage') || document.body;
       host.appendChild(canvas);
@@ -119,24 +125,52 @@ function createMainCanvas(opts) {
   return {
     canvas,
     ctx,
-    logicalW,
-    logicalH,
+    logicalW: lm.logicalW,
+    logicalH: lm.logicalH,
     screenW: metrics.screenW,
     screenH: metrics.screenH,
     dpr: metrics.dpr,
-    scaleX: (metrics.screenW * metrics.dpr) / logicalW,
-    scaleY: (metrics.screenH * metrics.dpr) / logicalH,
-    topSafe,
-    bottomSafe
+    scaleX: (metrics.screenW * metrics.dpr) / lm.logicalW,
+    scaleY: (metrics.screenH * metrics.dpr) / lm.logicalH,
+    topSafe: lm.topSafe,
+    bottomSafe: lm.bottomSafe,
+    leftSafe: lm.leftSafe,
+    rightSafe: lm.rightSafe
   };
+}
+
+function onResize(view, callback) {
+  const apply = () => {
+    const metrics = getViewportMetrics();
+    const lm = computeLogicalMetrics(metrics);
+    view.screenW = metrics.screenW;
+    view.screenH = metrics.screenH;
+    view.dpr = metrics.dpr;
+    view.logicalW = lm.logicalW;
+    view.logicalH = lm.logicalH;
+    view.topSafe = lm.topSafe;
+    view.bottomSafe = lm.bottomSafe;
+    view.leftSafe = lm.leftSafe;
+    view.rightSafe = lm.rightSafe;
+    view.scaleX = (metrics.screenW * metrics.dpr) / lm.logicalW;
+    view.scaleY = (metrics.screenH * metrics.dpr) / lm.logicalH;
+    view.canvas.width = Math.round(metrics.screenW * metrics.dpr);
+    view.canvas.height = Math.round(metrics.screenH * metrics.dpr);
+    if (callback) callback(view);
+  };
+  if (isWeChat && typeof wx.onWindowResize === 'function') {
+    wx.onWindowResize(apply);
+  } else if (isBrowser) {
+    window.addEventListener('resize', apply);
+  }
 }
 
 function bindInput(view, handlers) {
   const toLogical = (clientX, clientY) => {
     if (isWeChat) {
       return {
-        x: (clientX / view.screenW) * view.logicalW,
-        y: (clientY / view.screenH) * view.logicalH
+        x: (clientX / Math.max(1, view.screenW)) * view.logicalW,
+        y: (clientY / Math.max(1, view.screenH)) * view.logicalH
       };
     }
     const rect = view.canvas.getBoundingClientRect();
@@ -256,92 +290,42 @@ function createAudioContext() {
 }
 
 function vibrate(type) {
-  if (!isWeChat || typeof wx.vibrateShort !== 'function') return;
   try {
-    wx.vibrateShort({ type: type || 'light' });
+    if (isWeChat && typeof wx.vibrateShort === 'function') {
+      wx.vibrateShort({ type: type || 'light' });
+    }
   } catch (e) {}
 }
 
 let cachedRewardedAd = null;
-
-function showRewardedVideoAd(reason, callbacks) {
-  const onReward = callbacks && callbacks.onReward ? callbacks.onReward : function () {};
-  const onCancel = callbacks && callbacks.onCancel ? callbacks.onCancel : function () {};
-  const onSimulate = callbacks && callbacks.onSimulate ? callbacks.onSimulate : null;
-
+function showRewardedAd(onResult) {
   if (isWeChat && typeof wx.createRewardedVideoAd === 'function') {
-    const adUnitId = AD_UNIT_IDS.rewardedRescue;
-    if (!adUnitId || adUnitId.indexOf('xxxx') !== -1) {
-      if (onSimulate) {
-        onSimulate(reason, onReward, onCancel);
-        return;
-      }
+    const unitId = AD_UNIT_IDS.rewardedRescue;
+    if (!unitId || unitId.indexOf('xxxx') !== -1) {
+      return { mode: 'simulated' };
     }
     try {
       if (!cachedRewardedAd) {
-        cachedRewardedAd = wx.createRewardedVideoAd({ adUnitId });
+        cachedRewardedAd = wx.createRewardedVideoAd({ adUnitId: unitId });
       }
-      const ad = cachedRewardedAd;
       const handleClose = (res) => {
-        ad.offClose(handleClose);
-        if ((res && res.isEnded) || res === undefined) {
-          onReward();
-        } else {
-          onCancel('视频未完整观看');
-        }
+        cachedRewardedAd.offClose(handleClose);
+        const completed = !res || !!res.isEnded;
+        onResult && onResult(completed);
       };
-      ad.onClose(handleClose);
-      ad.show().catch(() => {
-        ad.load()
-          .then(() => ad.show())
-          .catch(() => {
-            ad.offClose(handleClose);
-            if (onSimulate) {
-              onSimulate(reason, onReward, onCancel);
-            } else {
-              onCancel('广告加载失败，请稍后重试');
-            }
-          });
+      cachedRewardedAd.onClose(handleClose);
+      cachedRewardedAd.show().catch(() => {
+        cachedRewardedAd.load().then(() => cachedRewardedAd.show()).catch(() => {
+          cachedRewardedAd.offClose(handleClose);
+          onResult && onResult(false);
+        });
       });
-      return;
+      return { mode: 'wechat_ad' };
     } catch (e) {
-      if (onSimulate) {
-        onSimulate(reason, onReward, onCancel);
-        return;
-      }
-      onCancel('广告暂不可用');
-      return;
+      return { mode: 'simulated' };
     }
   }
-
-  if (onSimulate) {
-    onSimulate(reason, onReward, onCancel);
-  } else {
-    onReward();
-  }
-}
-
-function loadImage(relPath, onLoad) {
-  try {
-    let img;
-    let src = relPath;
-    if (isWeChat && typeof wx.createImage === 'function') {
-      img = wx.createImage();
-    } else if (isBrowser) {
-      img = new Image();
-      const base = window.__TIEJIANG_ASSET_BASE__ || '';
-      src = base + relPath;
-    } else {
-      return null;
-    }
-    img.onload = function () {
-      onLoad && onLoad(img);
-    };
-    img.src = src;
-    return img;
-  } catch (e) {
-    return null;
-  }
+  return { mode: 'simulated' };
 }
 
 function requestFrame(cb) {
@@ -351,18 +335,32 @@ function requestFrame(cb) {
   return setTimeout(() => cb(Date.now()), 16);
 }
 
+function setupShare() {
+  if (isWeChat && typeof wx.showShareMenu === 'function') {
+    try {
+      wx.showShareMenu({ withShareTicket: true, menus: ['shareAppMessage', 'shareTimeline'] });
+      if (typeof wx.onShareAppMessage === 'function') {
+        wx.onShareAppMessage(() => ({
+          title: '铁匠造剑铺 — 16:9 横屏 3D 锻造肉鸽，24天巨龙纳贡！',
+          imageUrl: 'assets/avatar.jpg'
+        }));
+      }
+    } catch (e) {}
+  }
+}
+
 module.exports = {
+  AD_UNIT_IDS,
   isWeChat,
   isBrowser,
-  AD_UNIT_IDS,
-  ensureThreeShims,
-  createOffscreenCanvas,
   createMainCanvas,
+  createOffscreenCanvas,
+  onResize,
   bindInput,
   storage,
   createAudioContext,
   vibrate,
-  showRewardedVideoAd,
-  loadImage,
-  requestFrame
+  showRewardedAd,
+  requestFrame,
+  setupShare
 };
