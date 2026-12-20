@@ -1,140 +1,168 @@
 'use strict';
 
 const { SoundEngine } = require('./audio');
-const { ForgeEngine } = require('./engine');
-const { ForgeRenderer } = require('./renderer');
+const { ForgeTaxEngine } = require('./engine');
+const { ForgeTaxRenderer } = require('./renderer');
 
 function startGame(platform) {
   const view = platform.createMainCanvas();
-  if (!view) {
-    throw new Error('Failed to create main canvas');
-  }
+  if (!view) return null;
 
-  const audio = new SoundEngine(platform);
-  const engine = new ForgeEngine({ platform, audio });
-  const renderer = new ForgeRenderer(view, engine, null);
+  const sound = new SoundEngine(platform);
+  const engine = new ForgeTaxEngine(platform, sound);
+  const renderer = new ForgeTaxRenderer(view, engine);
 
-  platform.loadImage('assets/avatar.jpg', (img) => {
-    renderer.setAvatar(img);
-  });
-
-  // 供自动化测试或调试读取状态（只读句柄）
+  // 暴露调试钩子（仅浏览器预览与自动化验收使用）
   if (typeof window !== 'undefined') {
-    window.__TIEJIANG_GAME__ = { engine, renderer, view };
+    window.__FORGETAX__ = { engine, renderer, view };
   }
 
-  let dragStart = null;
-  let lastMove = null;
-  let isSlashing = false;
-
-  function handleAction(hit, x, y) {
+  function handleTap(x, y) {
+    sound.unlock();
+    const hit = renderer.hitTest(x, y);
     if (!hit) return;
-    const act = hit.action;
-    if (act === 'noop') return;
 
-    if (act === 'bellows') {
-      engine.pumpBellows();
-    } else if (act === 'hammer') {
-      engine.strikeHammer();
-    } else if (act === 'sell') {
-      engine.sellCurrentSword();
-    } else if (act === 'switchTab') {
-      audio.playClick();
-      engine.activeTab = hit.payload;
-      engine.floatingTexts = [];
-      engine.particles = [];
-      if (hit.payload === 'trial' && engine.trial.targets.length === 0) {
-        engine.enterTrialWithTier(engine.swordTier || engine.bestTier || 1);
-      }
-    } else if (act === 'openTrial') {
-      audio.playClick();
-      engine.enterTrialWithTier(engine.swordTier || engine.bestTier || 1);
-    } else if (act === 'deliverCommission') {
-      engine.deliverCommission(hit.payload);
-    } else if (act === 'setMasterySub') {
-      audio.playClick();
-      engine.masterySubTab = hit.payload;
-    } else if (act === 'buyUpgrade') {
-      engine.buyUpgrade(hit.payload);
-    } else if (act === 'openCodexDetail') {
-      audio.playClick();
-      engine.selectedCodexTier = hit.payload;
-    } else if (act === 'closeCodex') {
-      audio.playClick();
-      engine.selectedCodexTier = null;
-    } else if (act === 'enterTrialTier') {
-      audio.playClick();
-      engine.enterTrialWithTier(hit.payload);
-    } else if (act === 'trialSwitch') {
-      audio.playClick();
-      const maxT = Math.max(1, engine.bestTier || 1);
-      let next = engine.trial.selectedTier + hit.payload;
-      if (next < 1) next = maxT;
-      if (next > maxT) next = 1;
-      engine.trial.selectedTier = next;
-    } else if (act === 'settleDay') {
-      engine.settleDay(false);
-    } else if (act === 'closeDaySummary') {
-      audio.playClick();
-      engine.closeDaySummary();
-    } else if (act === 'openGhost') {
-      audio.playClick();
-      engine.openGhostShop();
-    } else if (act === 'buyGhostItem') {
-      engine.buyGhostItem(hit.payload);
-    } else if (act === 'closeGhost') {
-      audio.playClick();
-      engine.ghostShop.open = false;
-    } else if (act === 'rescueScale') {
-      engine.rescueWithScale();
-    } else if (act === 'rescueAd') {
-      engine.rescueWithAd();
-    } else if (act === 'acceptShatter') {
-      engine.acceptShatter();
-    } else if (act === 'toggleMute') {
-      audio.setMuted(!audio.muted);
-      if (!audio.muted) audio.playClick();
-    } else if (act === 'trialArena') {
-      isSlashing = true;
-      dragStart = { x, y };
-      lastMove = { x, y };
+    const id = hit.id;
+    const d = hit.data || {};
+
+    if (id === 'toggle_mute') {
+      sound.setMuted(!sound.muted);
+      return;
     }
+    if (id === 'cancel_sim_ad') {
+      engine.cancelSimulatedAd();
+      return;
+    }
+
+    // 底部/快捷页签（切换页签时清空飘字与火花，避免遮挡目标页）
+    if (id === 'tab_forge' || id === 'tab_relics' || id === 'tab_altar' || id === 'tab_merchant') {
+      engine.activeTab = id.replace('tab_', '');
+      engine.floaters = [];
+      engine.particles = [];
+      sound.playClick();
+      return;
+    }
+
+    // 初始三选一遗物
+    if (id === 'pick_starter') {
+      engine.selectStarterRelic(d.relicId);
+      return;
+    }
+
+    // 打铁主界面
+    if (id === 'strike') {
+      engine.strikeSelectedSword();
+      return;
+    }
+    if (id === 'preheat') {
+      engine.preheatSelectedSword();
+      return;
+    }
+    if (id === 'select_sword') {
+      engine.selectSword(d.swordId);
+      return;
+    }
+    if (id === 'toggle_altar_selected') {
+      const sw = engine.getSelectedSword();
+      if (sw) engine.toggleSwordOnAltar(sw.id);
+      return;
+    }
+    if (id === 'use_regret') {
+      engine.useRegretClock();
+      return;
+    }
+    if (id === 'use_stardust') {
+      engine.useCoolStardust();
+      return;
+    }
+
+    // 遗物售卖机 & 遗物架
+    if (id === 'inspect_relic') {
+      engine.inspectedRelicId = (engine.inspectedRelicId === d.relicId) ? null : d.relicId;
+      sound.playClick();
+      return;
+    }
+    if (id === 'buy_relic_open') {
+      engine.openSwordPaymentForRelic(d.relicId);
+      return;
+    }
+    if (id === 'toggle_pay_sword') {
+      engine.togglePaymentSword(d.swordId);
+      return;
+    }
+    if (id === 'close_pay_modal') {
+      engine.swordPaymentModal = null;
+      sound.playClick();
+      return;
+    }
+    if (id === 'confirm_pay_relic') {
+      if (engine.swordPaymentModal) {
+        engine.buyShopRelic(engine.swordPaymentModal.relicId, engine.swordPaymentModal.selectedIds);
+      }
+      return;
+    }
+    if (id === 'confirm_replace_relic') {
+      if (engine.relicReplaceModal) {
+        engine.buyShopRelic(
+          engine.relicReplaceModal.relicId,
+          engine.relicReplaceModal.paymentSwordIds,
+          d.discardRelicId
+        );
+      }
+      return;
+    }
+    if (id === 'close_replace_modal') {
+      engine.relicReplaceModal = null;
+      sound.playClick();
+      return;
+    }
+    if (id === 'reroll_gold') {
+      engine.rerollRelicShop(false);
+      return;
+    }
+    if (id === 'reroll_ad') {
+      engine.rerollRelicShop(true);
+      return;
+    }
+
+    // 碎剑挽回弹窗
+    if (id === 'rescue_scale') { engine.rescueWithDragonScale(); return; }
+    if (id === 'rescue_clock') { engine.useRegretClock(); return; }
+    if (id === 'rescue_ad') { engine.rescueWithRewardedAd(); return; }
+    if (id === 'confirm_shatter') { engine.confirmShatter(); return; }
+
+    // 贡台 & 贡铃
+    if (id === 'toggle_altar') { engine.toggleSwordOnAltar(d.swordId); return; }
+    if (id === 'ring_bell') { engine.ringTributeBell(); return; }
+    if (id === 'close_day_report') { engine.state.dayReport = null; sound.playClick(); return; }
+
+    // 幽灵商人
+    if (id === 'buy_ghost') { engine.buyGhostItem(d.itemId); return; }
+
+    // 屠龙终局战
+    if (id === 'boss_attack') { engine.attackDragon(false); return; }
+    if (id === 'boss_ultimate') { engine.attackDragon(true); return; }
+    if (id === 'boss_select_sword') { engine.selectBossSword(d.swordId); return; }
+    if (id === 'retry_boss') { engine.startDragonBoss(); return; }
+    if (id === 'continue_endless') { engine.continueEndlessMode(); return; }
+
+    // 重开
+    if (id === 'restart_run') { engine.restartRun(); return; }
   }
 
   platform.bindInput(view, {
-    onDown(x, y) {
-      audio.unlock();
-      isSlashing = false;
-      dragStart = null;
-      const hit = renderer.hitTest(x, y);
-      handleAction(hit, x, y);
-    },
-    onMove(x, y) {
-      if (isSlashing && engine.activeTab === 'trial') {
-        if (lastMove && Math.hypot(x - lastMove.x, y - lastMove.y) > 42) {
-          engine.performTrialSlash(lastMove.x, lastMove.y, x, y);
-          lastMove = { x, y };
-        }
-      }
-    },
-    onUp(x, y) {
-      if (isSlashing && engine.activeTab === 'trial' && dragStart) {
-        engine.performTrialSlash(dragStart.x, dragStart.y, x || dragStart.x, y || dragStart.y);
-      }
-      isSlashing = false;
-      dragStart = null;
-      lastMove = null;
-    }
+    onDown: (x, y) => handleTap(x, y),
+    onMove: () => {},
+    onUp: () => {}
   });
 
-  let lastTime = Date.now();
+  let lastTs = Date.now();
   function loop() {
     const now = Date.now();
-    const dt = (now - lastTime) / 1000;
-    lastTime = now;
-
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    lastTs = now;
     engine.update(dt);
-    renderer.render();
+    renderer.render(dt);
     platform.requestFrame(loop);
   }
   platform.requestFrame(loop);

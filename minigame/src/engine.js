@@ -1,996 +1,1299 @@
 'use strict';
 
-const {
-  SWORDS,
-  UPGRADES,
-  RELICS,
-  COMMISSION_CLIENTS,
-  getUpgradeCost,
-  getDailyTribute
-} = require('./data');
+const DATA = require('./data');
 
-const SAVE_KEY = 'tiejiang_zaojianpu_save_v1';
+const SAVE_KEY = 'tiejiang_forgetax_save_v2';
 
-class ForgeEngine {
-  constructor(opts) {
-    const o = opts || {};
-    this.platform = o.platform || null;
-    this.audio = o.audio || null;
-    this.rng = typeof o.rng === 'function' ? o.rng : Math.random;
+function clonePlain(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
 
-    this.resetState();
+class ForgeTaxEngine {
+  constructor(platform, sound, options) {
+    this.platform = platform || null;
+    this.sound = sound || null;
+    this.rng = (options && typeof options.rng === 'function') ? options.rng : Math.random;
+
+    // 视觉反馈态（不落盘）
+    this.particles = [];
+    this.floaters = [];
+    this.shakeTime = 0;
+    this.shakeMag = 0;
+    this.hammerAnim = 0; // 0..1 挥锤动画
+    this.flashColor = null;
+    this.flashAlpha = 0;
+    this.toast = null;
+    this.toastTimer = 0;
+    this.simAd = null; // 浏览器 2 秒模拟激励视频
+    this.bossSlashAnim = 0;
+    this.bossHitFlash = 0;
+
+    // 模态交互态（UI 层读）
+    this.activeTab = 'forge'; // forge | relics | altar | merchant
+    this.swordPaymentModal = null; // { relicId, needed, selectedIds: [] }
+    this.relicReplaceModal = null; // { relicId, paymentSwordIds }
+    this.inspectedRelicId = null;
+
+    this.state = this.createInitialState();
     this.load();
   }
 
-  resetState() {
-    this.gold = 35;
-    this.scales = 2; // 初始赠送 2 枚裂龙鳞
-    this.day = 1;
-    this.dayEarned = 0;
-    this.dayTribute = getDailyTribute(1);
-    this.forgesToday = 0;
-    this.totalForged = 0;
-    this.totalShattered = 0;
-    this.bestTier = 0;
+  createInitialState() {
+    const state = {
+      version: 2,
+      day: 1,
+      gold: 200,
+      dragonRage: 0,
+      dragonDefeated: false,
+      endlessMode: false,
+      gameOver: false,
+      nextSwordId: 1,
+      swords: [],
+      selectedSwordId: null,
+      relics: [],
+      starterRelicChoices: null,
+      shopRelics: [], // [{ id, bought }]
+      rerollsToday: 0,
+      adRerollUsedToday: false,
+      adRescueUsedToday: false,
 
-    this.swordTier = 0;
-    this.temp = 38; // 0~100°C
-    this.gaugePos = 0.25;
-    this.gaugeDir = 1;
+      // 消耗品
+      items: {
+        dragon_scale: 1,
+        regret_clock: 0,
+        cool_stardust: 0
+      },
 
-    this.combo = 0;
-    this.tranceGauge = 0; // 0~100
-    this.tranceHitsLeft = 0;
+      // 当日及遗物计数
+      chaliceTributeToday: 0,
+      giantSpineCharge: 0,
+      giantSpineShields: 0,
+      wireSheathUsedToday: false,
+      twinCountToday: 0,
+      pendingInheritLevel: 0,
+      smithWillLeft: 2,
 
-    this.upgrades = {};
-    for (let i = 0; i < UPGRADES.length; i++) {
-      this.upgrades[UPGRADES[i].id] = 0;
-    }
-    this.relics = [];
-    this.codex = {}; // tier -> { count, unlockedDay }
-    this.commissions = [];
-    this.ghostShop = { day: 0, items: [], open: false };
+      // 入神态
+      frenzy: {
+        active: false,
+        swordId: null,
+        timeLeft: 0,
+        duration: DATA.BASE_FRENZY_DURATION,
+        tookDamage: false,
+        strikesInFrenzy: 0
+      },
 
-    this.pendingRescue = null;
-    this.adSim = null;
-    this.daySummary = null;
+      // 碎剑挽回弹窗 & 回溯快照
+      pendingShatter: null, // { sword, prevSnapshot }
+      prevStrikeSnapshot: null,
+
+      // 幽灵商人（每3天）
+      ghostMerchant: {
+        active: false,
+        stock: {}
+      },
+
+      // 每日结算摘要弹窗
+      dayReport: null,
+
+      // 第24天屠龙终局战（巨龙 4000 HP / 玩家 1000 HP）
+      boss: {
+        active: false,
+        victory: false,
+        defeat: false,
+        hp: DATA.DRAGON_BOSS_MAX_HP,
+        maxHp: DATA.DRAGON_BOSS_MAX_HP,
+        playerHp: DATA.PLAYER_BOSS_MAX_HP,
+        playerMaxHp: DATA.PLAYER_BOSS_MAX_HP,
+        shield: 0,
+        dragonAtkTimer: 2.8,
+        timeLeft: 120,
+        swordId: null,
+        ultCooldown: 0,
+        slashes: 0,
+        totalDamage: 0
+      },
+
+      // 本局统计
+      stats: {
+        totalStrikes: 0,
+        totalShatters: 0,
+        totalGreat: 0,
+        maxSwordLevel: 0,
+        maxSwordValue: 0,
+        tributesMet: 0,
+        relicsBought: 0
+      }
+    };
+
+    this.state = state;
+    this._deliverMorningSwords(3);
+    this._rollStarterRelics();
+    this._rollRelicShop();
+    return state;
+  }
+
+  restartRun() {
+    this.swordPaymentModal = null;
+    this.relicReplaceModal = null;
+    this.inspectedRelicId = null;
     this.activeTab = 'forge';
-    this.masterySubTab = 'upgrades';
-    this.selectedCodexTier = null;
-
-    // 试剑台状态
-    this.trial = {
-      selectedTier: 1,
-      targets: [],
-      halves: [],
-      trails: [],
-      score: 0,
-      combo: 0,
-      spawnTimer: 0.4
-    };
-
-    // 动效与反馈
     this.particles = [];
-    this.floatingTexts = [];
-    this.shakeTime = 0;
-    this.shakeIntensity = 0;
-    this.hitStop = 0;
-    this.hammerAnim = 0;
-    this.bellowsAnim = 0;
-    this.flashAlpha = 0;
-    this.flashColor = '#ffd54f';
-    this.toast = null;
-    this.time = 0;
-
-    this._refreshCommissions(true);
+    this.floaters = [];
+    this.state = this.createInitialState();
+    this.save();
+    this.showToast('新轮回开启：第1天免费三选一初始遗物', '#fde047');
   }
 
-  // ---- 遗物 & 升级计算 ----
   hasRelic(id) {
-    return this.relics.indexOf(id) !== -1;
+    return this.state.relics.indexOf(id) !== -1;
   }
 
-  getUpgradeLevel(id) {
-    return this.upgrades[id] || 0;
+  getFrenzyRequiredPips() {
+    return this.hasRelic('zealot_bellows') ? DATA.BASE_FRENZY_PIPS - 2 : DATA.BASE_FRENZY_PIPS;
   }
 
-  getMinTemp() {
-    return this.hasRelic('yandi_core') ? 25 : 0;
+  getFrenzyDuration() {
+    return this.hasRelic('focus_censer') ? DATA.BASE_FRENZY_DURATION + 1.5 : DATA.BASE_FRENZY_DURATION;
   }
 
-  getGoldMultiplier() {
-    let mult = 1 + this.getUpgradeLevel('merchantCraft') * 0.14;
-    if (this.hasRelic('treasure_tripod')) mult += 0.22;
-    if (this.hasRelic('taie_intent')) mult += 0.15;
-    return mult;
+  getPreheatStrikes() {
+    return this.hasRelic('ember_armor') ? DATA.BASE_PREHEAT_STRIKES + 2 : DATA.BASE_PREHEAT_STRIKES;
   }
 
-  getSwordPrice(tier) {
-    const s = SWORDS[tier];
-    if (!s || tier <= 0) return 0;
-    return Math.round(s.basePrice * this.getGoldMultiplier());
+  getValueMultiplier() {
+    return this.hasRelic('royal_seal') ? DATA.ROYAL_SEAL_VALUE_MULT : DATA.BASE_VALUE_MULT;
   }
 
-  getGoldenZone() {
-    const baseHalf = 0.13 + this.getUpgradeLevel('goldenWidth') * 0.0125;
-    const half = Math.min(0.28, baseHalf);
-    const sweetHalf = Math.min(0.065, half * 0.34);
-    return {
-      start: 0.5 - half,
-      end: 0.5 + half,
-      sweetStart: 0.5 - sweetHalf,
-      sweetEnd: 0.5 + sweetHalf
-    };
+  getSwordValue(sword) {
+    if (!sword) return 0;
+    const mult = this.getValueMultiplier();
+    const gMult = sword.greatMult || 1;
+    return Math.round(sword.baseValue * Math.pow(mult, sword.level) * gMult);
   }
 
-  getForgeOdds(hitQuality) {
-    const tier = this.swordTier;
-    const maxTier = SWORDS.length - 1;
-    if (tier >= maxTier) {
-      return {
-        canForge: false,
-        nextTier: maxTier,
-        successRate: 0,
-        shatterRate: 0,
-        holdRate: 1,
-        currentPrice: this.getSwordPrice(tier),
-        nextPrice: this.getSwordPrice(tier),
-        inTrance: this.tranceHitsLeft > 0
-      };
+  getSelectedSword() {
+    const id = this.state.selectedSwordId;
+    if (id == null) return this.state.swords[0] || null;
+    for (let i = 0; i < this.state.swords.length; i++) {
+      if (this.state.swords[i].id === id) return this.state.swords[i];
     }
-
-    const cur = SWORDS[tier];
-    const next = SWORDS[tier + 1];
-    const tempRatio = Math.max(0, Math.min(1, this.temp / 100));
-
-    // 炉温对成功率的直接影响：低温惩罚，高温大幅加成
-    const tempSuccessBonus = (tempRatio - 0.35) * 0.26;
-    const masterySuccess = this.getUpgradeLevel('hammerMastery') * 0.02;
-    const relicHot = this.hasRelic('yandi_core') && this.temp >= 70 ? 0.04 : 0;
-    const qualityBonus =
-      hitQuality === 'sweet'
-        ? 0.13 + (this.hasRelic('ouye_scroll') ? 0.05 : 0)
-        : hitQuality === 'golden'
-          ? 0.08 + (this.hasRelic('ouye_scroll') ? 0.05 : 0)
-          : 0;
-    const tranceBonus = this.tranceHitsLeft > 0 ? 0.12 : 0;
-
-    let successRate = cur.baseSuccess + tempSuccessBonus + masterySuccess + relicHot + qualityBonus + tranceBonus;
-    successRate = Math.max(0.08, Math.min(0.99, successRate));
-
-    // 碎裂率：入神或 0~1 阶绝对 0% 碎裂；高炉温也能略微降低冷脆碎裂
-    let shatterRate = 0;
-    if (this.tranceHitsLeft <= 0 && cur.baseShatter > 0) {
-      const masteryReduce = this.getUpgradeLevel('hammerMastery') * 0.015;
-      const relicReduce = this.hasRelic('ice_quench') ? 0.05 : 0;
-      const tempReduce = tempRatio * 0.06;
-      const qualityReduce = hitQuality === 'sweet' ? 0.05 : hitQuality === 'golden' ? 0.03 : 0;
-      shatterRate = cur.baseShatter - masteryReduce - relicReduce - tempReduce - qualityReduce;
-      shatterRate = Math.max(0.03, Math.min(1 - successRate, shatterRate));
-    }
-
-    const holdRate = Math.max(0, 1 - successRate - shatterRate);
-
-    return {
-      canForge: true,
-      nextTier: next.tier,
-      successRate,
-      shatterRate,
-      holdRate,
-      currentPrice: this.getSwordPrice(tier),
-      nextPrice: this.getSwordPrice(next.tier),
-      inTrance: this.tranceHitsLeft > 0
-    };
+    return this.state.swords[0] || null;
   }
 
-  // ---- 核心操作：鼓风 & 落锤 ----
-  pumpBellows() {
-    if (this.pendingRescue || this.adSim || this.daySummary) return false;
-    const gain = 14 + this.getUpgradeLevel('bellowsPower') * 3 + (this.hasRelic('dragon_bellows') ? 8 : 0);
-    const crit = this.hasRelic('dragon_bellows') && this.rng() < 0.18;
-    const totalGain = crit ? gain + 15 : gain;
-    this.temp = Math.min(100, this.temp + totalGain);
-    this.bellowsAnim = 1.0;
-
-    if (this.audio) this.audio.playBellows();
-    if (this.platform) this.platform.vibrate('light');
-
-    this._spawnSparks(195, 430, crit ? 18 : 10, crit ? '#fff099' : '#ff8c38', 110);
-    if (crit) {
-      this._addFloatingText(195, 390, '龙息暴燃！', '#ffe066', 18);
-    }
-    return true;
-  }
-
-  strikeHammer() {
-    if (this.pendingRescue || this.adSim || this.daySummary) {
-      return { outcome: 'blocked' };
-    }
-    if (this.swordTier >= SWORDS.length - 1) {
-      this.showToast('已铸就绝世神兵「轩辕剑」，可售卖或交付委托！');
-      return { outcome: 'max_tier' };
-    }
-
-    const zone = this.getGoldenZone();
-    let quality = 'normal';
-    if (this.gaugePos >= zone.sweetStart && this.gaugePos <= zone.sweetEnd) {
-      quality = 'sweet';
-    } else if (this.gaugePos >= zone.start && this.gaugePos <= zone.end) {
-      quality = 'golden';
-    }
-
-    const odds = this.getForgeOdds(quality);
-    const wasInTrance = this.tranceHitsLeft > 0;
-    this.hammerAnim = 1.0;
-    this.hitStop = quality === 'sweet' ? 0.055 : 0.035;
-    this.shakeTime = quality === 'sweet' ? 0.20 : 0.12;
-    this.shakeIntensity = quality === 'sweet' ? 7 : 4;
-    this.forgesToday++;
-
-    // 入神蓄力逻辑
-    if (wasInTrance) {
-      this.tranceHitsLeft = Math.max(0, this.tranceHitsLeft - 1);
-    } else {
-      const chargeMult = 1 + this.getUpgradeLevel('tranceCharge') * 0.18;
-      if (quality === 'sweet') {
-        this.combo++;
-        this.tranceGauge = Math.min(100, this.tranceGauge + Math.round(30 * chargeMult));
-      } else if (quality === 'golden') {
-        this.combo++;
-        this.tranceGauge = Math.min(100, this.tranceGauge + Math.round(20 * chargeMult));
-      } else {
-        this.combo = 0;
-        this.tranceGauge = Math.max(0, this.tranceGauge - 8);
-      }
-
-      if (this.tranceGauge >= 100) {
-        this.tranceGauge = 0;
-        const extra = (this.getUpgradeLevel('tranceCharge') >= 4 ? 1 : 0) + (this.hasRelic('taie_intent') ? 1 : 0);
-        this.tranceHitsLeft = 3 + extra;
-        this.flashAlpha = 0.45;
-        this.flashColor = '#ffe066';
-        this._addFloatingText(195, 250, '✦ 剑心入神 · 免碎 ' + this.tranceHitsLeft + ' 锤 ✦', '#ffe066', 18);
-        if (this.audio) this.audio.playTrance();
-        if (this.platform) this.platform.vibrate('heavy');
+  selectSword(swordId) {
+    for (let i = 0; i < this.state.swords.length; i++) {
+      if (this.state.swords[i].id === swordId) {
+        this.state.selectedSwordId = swordId;
+        if (this.sound) this.sound.playClick();
+        return this.state.swords[i];
       }
     }
+    return null;
+  }
 
-    // 落锤冷却一点炉温
-    this.temp = Math.max(this.getMinTemp(), this.temp - 5);
+  isFrenzyActiveOn(sword) {
+    return !!(sword && this.state.frenzy.active && this.state.frenzy.swordId === sword.id);
+  }
 
-    const roll = this.rng();
-    if (roll < odds.successRate) {
-      // 成功升阶！
-      this.swordTier++;
-      this.totalForged++;
-      if (this.swordTier > this.bestTier) this.bestTier = this.swordTier;
-      this._unlockCodex(this.swordTier);
-
-      const newSword = SWORDS[this.swordTier];
-      if (this.audio) this.audio.playHammer(this.swordTier, quality, true);
-      if (this.platform) this.platform.vibrate(quality === 'sweet' ? 'medium' : 'light');
-
-      const sparkColor = quality === 'sweet' ? '#fff3a1' : newSword.blade.glow;
-      this._spawnSparks(195, 315, quality === 'sweet' ? 28 : 18, sparkColor, 180);
-      const label = quality === 'sweet' ? '完美落锤！' : quality === 'golden' ? '黄金重击！' : '锻打升阶！';
-      this._addFloatingText(195, 212, label + ' ' + newSword.name, newSword.rarityColor, 17);
-      this.flashAlpha = Math.max(this.flashAlpha, 0.22);
-      this.flashColor = newSword.rarityColor;
-      this.save();
-      return { outcome: 'success', quality, newTier: this.swordTier };
+  _createSword(level, baseValueOverride) {
+    const baseVal = baseValueOverride != null
+      ? baseValueOverride
+      : (this.hasRelic('gilded_hilt') ? Math.round(DATA.BASE_SWORD_VALUE * 1.5) : DATA.BASE_SWORD_VALUE);
+    let lv = Math.max(0, Math.floor(level || 0));
+    let inherited = false;
+    if (lv === 0 && this.state.pendingInheritLevel > 0) {
+      lv = this.state.pendingInheritLevel;
+      this.state.pendingInheritLevel = 0;
+      inherited = true;
     }
-
-    if (roll < odds.successRate + odds.holdRate) {
-      // 火候未足：保留当前阶位
-      if (this.audio) this.audio.playHammer(this.swordTier, quality, false);
-      this._spawnSparks(195, 315, 10, '#ffaa66', 110);
-      this._addFloatingText(195, 295, '火候未足 · 剑坯无损', '#d6c8b4', 15);
-      this.save();
-      return { outcome: 'hold', quality, tier: this.swordTier };
-    }
-
-    // 剑胚碎裂 -> 进入挽回弹窗
-    this.totalShattered++;
-    this.shakeTime = 0.35;
-    this.shakeIntensity = 11;
-    this.flashAlpha = 0.5;
-    this.flashColor = '#ff4433';
-    if (this.audio) this.audio.playShatter();
-    if (this.platform) this.platform.vibrate('heavy');
-    this._spawnSparks(195, 315, 34, '#ff5c47', 220);
-
-    const curSword = SWORDS[this.swordTier];
-    const scrapGold = Math.max(5, Math.round(this.getSwordPrice(this.swordTier) * 0.15));
-    this.pendingRescue = {
-      tier: this.swordTier,
-      swordName: curSword.name,
-      scrapGold,
-      adUsed: false
+    const sword = {
+      id: this.state.nextSwordId++,
+      level: lv,
+      baseValue: baseVal,
+      greatMult: 1,
+      strikes: 0,
+      preheated: false,
+      preheatLeft: 0,
+      frenzyPips: 0,
+      damageStacks: 0,
+      painBuff: false,
+      unyieldingUsed: false,
+      peakValue: 0,
+      onAltar: false,
+      inherited
     };
-    this.save();
-    return { outcome: 'shatter_pending', quality, tier: this.swordTier, scrapGold };
+    sword.peakValue = this.getSwordValue(sword);
+    if (sword.level > this.state.stats.maxSwordLevel) this.state.stats.maxSwordLevel = sword.level;
+    if (sword.peakValue > this.state.stats.maxSwordValue) this.state.stats.maxSwordValue = sword.peakValue;
+    return sword;
   }
 
-  // ---- 碎剑挽回 ----
-  rescueWithScale() {
-    if (!this.pendingRescue) return false;
-    if (this.scales < 1) {
-      this.showToast('裂龙鳞不足！可观看激励视频或找幽灵商人购买');
-      return false;
+  _deliverMorningSwords(count) {
+    for (let i = 0; i < count; i++) {
+      const sw = this._createSword(0);
+      this.state.swords.push(sw);
     }
-    this.scales -= 1;
-    const savedName = this.pendingRescue.swordName;
-    this.pendingRescue = null;
-    this.flashAlpha = 0.38;
-    this.flashColor = '#5ce3e8';
-    this._addFloatingText(195, 285, '裂龙鳞护剑 · ' + savedName + ' 完好如初！', '#72f0f5', 16);
-    if (this.audio) this.audio.playQuench();
-    this.save();
-    return true;
-  }
-
-  rescueWithAd() {
-    if (!this.pendingRescue) return false;
-    if (this.pendingRescue.adUsed) {
-      this.showToast('本剑已使用过视频挽回');
-      return false;
-    }
-    const self = this;
-    const onReward = () => {
-      if (!self.pendingRescue) return;
-      const savedName = self.pendingRescue.swordName;
-      self.pendingRescue = null;
-      self.adSim = null;
-      self.flashAlpha = 0.4;
-      self.flashColor = '#ffe066';
-      self._addFloatingText(195, 285, '神火重铸 · ' + savedName + ' 挽回成功！', '#ffe066', 16);
-      if (self.audio) self.audio.playTrance();
-      self.save();
-    };
-    const onCancel = (msg) => {
-      self.adSim = null;
-      self.showToast(msg || '已取消观看，未能挽回');
-    };
-    const onSimulate = (reason, rewardCb, cancelCb) => {
-      self.adSim = {
-        active: true,
-        remaining: 2.0,
-        total: 2.0,
-        reason: reason || '神火重铸挽回',
-        onReward: rewardCb,
-        onCancel: cancelCb
-      };
-    };
-
-    if (this.platform && typeof this.platform.showRewardedVideoAd === 'function') {
-      this.platform.showRewardedVideoAd('rescue_sword', { onReward, onCancel, onSimulate });
-    } else {
-      onSimulate('神火重铸挽回', onReward, onCancel);
-    }
-    return true;
-  }
-
-  acceptShatter() {
-    if (!this.pendingRescue) return false;
-    const scrap = this.pendingRescue.scrapGold;
-    this.pendingRescue = null;
-    this.swordTier = 0;
-    this.combo = 0;
-    this.gold += scrap;
-    this.dayEarned += scrap;
-    this._addFloatingText(195, 300, '碎铁回收 +' + scrap + ' 两', '#c8a97e', 15);
-    if (this.audio) this.audio.playCoin();
-    this.save();
-    return true;
-  }
-
-  // ---- 卖剑 & 交付委托 ----
-  sellCurrentSword() {
-    if (this.pendingRescue || this.adSim || this.daySummary) return false;
-    if (this.swordTier < 1) {
-      this.showToast('请先落锤锻出至少「凡铁剑」再售卖');
-      return false;
-    }
-    const price = this.getSwordPrice(this.swordTier);
-    const name = SWORDS[this.swordTier].name;
-    this.gold += price;
-    this.dayEarned += price;
-    this.swordTier = 0;
-    this.combo = 0;
-    if (this.audio) this.audio.playCoin();
-    if (this.platform) this.platform.vibrate('light');
-    this._addFloatingText(195, 290, '售出 ' + name + ' +' + price + ' 两', '#ffd54f', 17);
-    this._spawnSparks(195, 315, 16, '#ffd54f', 140);
-    this.save();
-    return price;
-  }
-
-  deliverCommission(commissionId) {
-    if (this.pendingRescue || this.adSim || this.daySummary) return false;
-    const idx = this.commissions.findIndex((c) => c.id === commissionId);
-    if (idx === -1) return false;
-    const order = this.commissions[idx];
-    if (this.swordTier < order.reqTier) {
-      this.showToast('当前剑胚未达 ' + SWORDS[order.reqTier].name + ' 阶位');
-      return false;
-    }
-
-    const bonusGold = Math.round(order.rewardGold * this.getGoldMultiplier());
-    this.gold += bonusGold;
-    this.dayEarned += bonusGold;
-    if (order.rewardScale > 0) {
-      this.scales += order.rewardScale;
-    }
-    this.swordTier = 0;
-    this.combo = 0;
-
-    if (this.audio) this.audio.playCoin();
-    if (this.platform) this.platform.vibrate('medium');
-    const scaleTxt = order.rewardScale > 0 ? ' + ' + order.rewardScale + ' 裂龙鳞' : '';
-    this.showToast('委托完成！获得 ' + bonusGold + ' 两' + scaleTxt);
-
-    // 刷新该委托槽
-    this.commissions[idx] = this._generateCommission(idx);
-    this.save();
-    return { bonusGold, rewardScale: order.rewardScale };
-  }
-
-  _refreshCommissions(force) {
-    if (force || this.commissions.length < 3) {
-      this.commissions = [
-        this._generateCommission(0),
-        this._generateCommission(1),
-        this._generateCommission(2)
-      ];
+    if (!this.getSelectedSword() && this.state.swords.length > 0) {
+      this.state.selectedSwordId = this.state.swords[0].id;
     }
   }
 
-  _generateCommission(slot) {
-    const cap = Math.max(2, Math.min(12, this.bestTier + 2));
-    let reqTier;
-    if (slot === 0) {
-      reqTier = Math.max(1, Math.min(cap, Math.max(1, this.bestTier - 1)));
-    } else if (slot === 1) {
-      reqTier = Math.max(2, Math.min(cap, Math.max(2, this.bestTier)));
-    } else {
-      reqTier = Math.max(3, Math.min(12, Math.max(3, this.bestTier + 1)));
-    }
-    const clientObj = COMMISSION_CLIENTS[Math.floor(this.rng() * COMMISSION_CLIENTS.length)];
-    const sword = SWORDS[reqTier];
-    const mult = slot === 2 ? 1.75 : slot === 1 ? 1.52 : 1.38;
-    const rewardGold = Math.round(sword.basePrice * mult);
-    const rewardScale = reqTier >= 4 || slot === 2 ? 1 : 0;
-
-    return {
-      id: 'ord_' + this.day + '_' + slot + '_' + Math.floor(this.rng() * 100000),
-      client: clientObj.client,
-      title: clientObj.prefix + '：' + sword.name,
-      reqTier,
-      swordName: sword.name,
-      rewardGold,
-      rewardScale
-    };
-  }
-
-  // ---- 锻造精通升级 ----
-  buyUpgrade(id) {
-    const upg = UPGRADES.find((u) => u.id === id);
-    if (!upg) return false;
-    const curLv = this.getUpgradeLevel(id);
-    if (curLv >= upg.maxLevel) {
-      this.showToast(upg.name + '已达满级');
-      return false;
-    }
-    const cost = getUpgradeCost(upg, curLv);
-    if (this.gold < cost) {
-      this.showToast('银两不足，需 ' + cost + ' 两');
-      return false;
-    }
-    this.gold -= cost;
-    this.upgrades[id] = curLv + 1;
-    if (this.audio) this.audio.playCoin();
-    this.showToast(upg.name + ' 升至 Lv.' + (curLv + 1));
-    this.save();
-    return true;
-  }
-
-  // ---- 每日纳贡 & 幽灵商人 ----
-  canSettleDay() {
-    return this.dayEarned >= this.dayTribute;
-  }
-
-  settleDay(forceNext) {
-    if (this.pendingRescue || this.adSim) return false;
-    const passed = this.dayEarned >= this.dayTribute;
-    if (!passed && !forceNext) {
-      this.showToast('今日尚未达成纳贡目标（' + this.dayEarned + '/' + this.dayTribute + ' 两）');
-      return false;
-    }
-
-    const bonusGold = passed ? Math.round(this.dayTribute * 0.25) : 0;
-    const bonusScale = (passed ? 1 : 0) + (this.hasRelic('butian_shard') ? 1 : 0);
-    this.gold += bonusGold;
-    this.scales += bonusScale;
-
-    const finishedDay = this.day;
-    this.day += 1;
-    const nextIsGhostDay = this.day % 3 === 0;
-
-    this.daySummary = {
-      day: finishedDay,
-      earned: this.dayEarned,
-      tribute: this.dayTribute,
-      passed,
-      bonusGold,
-      bonusScale,
-      nextDay: this.day,
-      nextIsGhostDay
-    };
-
-    this.dayEarned = 0;
-    this.forgesToday = 0;
-    this.dayTribute = getDailyTribute(this.day);
-    this._refreshCommissions(true);
-
-    if (nextIsGhostDay) {
-      this._buildGhostShop();
-    } else {
-      this.ghostShop.open = false;
-    }
-
-    if (this.audio) this.audio.playTrance();
-    this.save();
-    return this.daySummary;
-  }
-
-  closeDaySummary() {
-    const wasGhost = this.daySummary && this.daySummary.nextIsGhostDay;
-    this.daySummary = null;
-    if (wasGhost) {
-      this.ghostShop.open = true;
-    }
-  }
-
-  isGhostMerchantHere() {
-    return this.day % 3 === 0;
-  }
-
-  _buildGhostShop() {
-    const discount = this.hasRelic('ghost_token') ? 0.8 : 1.0;
-    const unownedRelics = RELICS.filter((r) => !this.hasRelic(r.id));
-    const items = [];
-
-    // 1. 裂龙鳞特惠包
-    items.push({
-      id: 'ghost_scales',
-      type: 'scales',
-      name: '裂龙鳞 ×2',
-      desc: '幽灵商人私藏护剑奇珍，碎剑时可保剑坯无损',
-      price: Math.round(140 * Math.pow(1.15, Math.floor(this.day / 3) - 1) * discount),
-      qty: 2,
-      sold: false
-    });
-
-    // 2. 稀有遗物（从未拥有池抽取）
-    if (unownedRelics.length > 0) {
-      const relic = unownedRelics[Math.floor(this.rng() * unownedRelics.length)];
-      items.push({
-        id: 'ghost_relic_' + relic.id,
-        type: 'relic',
-        relicId: relic.id,
-        name: '遗物 · ' + relic.name,
-        desc: relic.desc,
-        price: Math.round(relic.price * discount),
-        rarityColor: relic.color,
-        sold: false
-      });
-    } else {
-      items.push({
-        id: 'ghost_scales_big',
-        type: 'scales',
-        name: '裂龙鳞 ×4',
-        desc: '绝品龙鳞囊，助你直冲轩辕神兵',
-        price: Math.round(250 * discount),
-        qty: 4,
-        sold: false
-      });
-    }
-
-    // 3. 秘传赤炎炭（立刻入神满槽 + 满炉温）
-    items.push({
-      id: 'ghost_ember',
-      type: 'trance_boost',
-      name: '幽冥赤炎炭',
-      desc: '立即将炉温升至 100°C，并直接触发剑心入神！',
-      price: Math.round(95 * discount),
-      sold: false
-    });
-
-    this.ghostShop = {
-      day: this.day,
-      items,
-      open: false
-    };
-  }
-
-  openGhostShop() {
-    if (!this.isGhostMerchantHere()) {
-      this.showToast('幽灵商人每逢第 3、6、9… 日子时现身');
-      return false;
-    }
-    if (this.ghostShop.day !== this.day || !this.ghostShop.items.length) {
-      this._buildGhostShop();
-    }
-    this.ghostShop.open = true;
-    return true;
-  }
-
-  buyGhostItem(index) {
-    if (!this.ghostShop.open) return false;
-    const item = this.ghostShop.items[index];
-    if (!item || item.sold) return false;
-    if (this.gold < item.price) {
-      this.showToast('银两不足，需 ' + item.price + ' 两');
-      return false;
-    }
-    this.gold -= item.price;
-    item.sold = true;
-
-    if (item.type === 'scales') {
-      this.scales += item.qty;
-      this.showToast('购得裂龙鳞 ×' + item.qty);
-    } else if (item.type === 'relic') {
-      if (!this.hasRelic(item.relicId)) {
-        this.relics.push(item.relicId);
-      }
-      this.showToast('获得遗物：' + item.name);
-    } else if (item.type === 'trance_boost') {
-      this.temp = 100;
-      const extra = (this.getUpgradeLevel('tranceCharge') >= 4 ? 1 : 0) + (this.hasRelic('taie_intent') ? 1 : 0);
-      this.tranceHitsLeft = Math.max(this.tranceHitsLeft, 3 + extra);
-      this.showToast('赤炎燃炉！已进入剑心入神状态');
-    }
-    if (this.audio) this.audio.playCoin();
-    this.save();
-    return true;
-  }
-
-  // ---- 图鉴 ----
-  _unlockCodex(tier) {
-    if (tier < 1 || tier >= SWORDS.length) return;
-    if (!this.codex[tier]) {
-      this.codex[tier] = { count: 1, unlockedDay: this.day };
-      this._addFloatingText(195, 186, '新收录图鉴：' + SWORDS[tier].name, '#80ffdb', 16);
-    } else {
-      this.codex[tier].count += 1;
-    }
-  }
-
-  getUnlockedCodexCount() {
-    return Object.keys(this.codex).length;
-  }
-
-  // ---- 试剑台 ----
-  enterTrialWithTier(tier) {
-    const t = Math.max(1, Math.min(SWORDS.length - 1, tier || this.swordTier || this.bestTier || 1));
-    this.trial.selectedTier = t;
-    this.activeTab = 'trial';
-    this.selectedCodexTier = null;
-    if (this.trial.targets.length === 0) {
-      this._spawnTrialTarget();
-    }
-  }
-
-  _spawnTrialTarget() {
-    const kinds = ['bamboo', 'straw', 'ironwood'];
-    const kind = kinds[Math.floor(this.rng() * kinds.length)];
-    const x = 75 + this.rng() * 240;
-    const y = 210 + this.rng() * 210;
-    this.trial.targets.push({
-      id: Math.random(),
-      kind,
-      x,
-      y,
-      w: kind === 'bamboo' ? 28 : 42,
-      h: kind === 'bamboo' ? 115 : 88,
-      scale: 0.1,
-      swayPhase: this.rng() * Math.PI * 2
-    });
-  }
-
-  performTrialSlash(x1, y1, x2, y2) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dist = Math.hypot(dx, dy);
-    let sx1 = x1;
-    let sy1 = y1;
-    let sx2 = x2;
-    let sy2 = y2;
-    // 若玩家是点按而非长划，自动生成一道斜斩剑气
-    if (dist < 28) {
-      const ang = -0.65 + (this.rng() - 0.5) * 0.5;
-      sx1 = x2 - Math.cos(ang) * 95;
-      sy1 = y2 - Math.sin(ang) * 95;
-      sx2 = x2 + Math.cos(ang) * 95;
-      sy2 = y2 + Math.sin(ang) * 95;
-    }
-
-    const sword = SWORDS[this.trial.selectedTier] || SWORDS[1];
-    this.trial.trails.push({
-      x1: sx1,
-      y1: sy1,
-      x2: sx2,
-      y2: sy2,
-      color: sword.blade.glow,
-      life: 0.28,
-      maxLife: 0.28
-    });
-
-    let hits = 0;
-    for (let i = this.trial.targets.length - 1; i >= 0; i--) {
-      const tgt = this.trial.targets[i];
-      if (this._segmentHitsBox(sx1, sy1, sx2, sy2, tgt.x - tgt.w * 0.7, tgt.y - tgt.h * 0.55, tgt.w * 1.4, tgt.h * 1.1)) {
-        hits++;
-        this.trial.score += tgt.kind === 'ironwood' ? 30 : tgt.kind === 'straw' ? 20 : 10;
-        this.trial.combo++;
-        // 分裂成两半飞出
-        this.trial.halves.push(
-          { kind: tgt.kind, x: tgt.x, y: tgt.y - 16, vx: -65 - this.rng() * 50, vy: -95 - this.rng() * 40, rot: 0, vrot: -3.2, life: 0.85, top: true, w: tgt.w, h: tgt.h / 2 },
-          { kind: tgt.kind, x: tgt.x, y: tgt.y + 16, vx: 55 + this.rng() * 45, vy: -30, rot: 0, vrot: 2.5, life: 0.85, top: false, w: tgt.w, h: tgt.h / 2 }
-        );
-        this._spawnSparks(tgt.x, tgt.y, 16, sword.blade.glow, 170);
-        this._addFloatingText(tgt.x, tgt.y - 30, '断！+' + (tgt.kind === 'ironwood' ? 30 : tgt.kind === 'straw' ? 20 : 10), sword.rarityColor, 17);
-        this.trial.targets.splice(i, 1);
-      }
-    }
-
-    if (hits > 0) {
-      this.shakeTime = 0.12;
-      this.shakeIntensity = 5;
-      if (this.platform) this.platform.vibrate('light');
-    } else {
-      this.trial.combo = 0;
-    }
-    if (this.audio) this.audio.playSlash(hits > 0);
-    return hits;
-  }
-
-  _segmentHitsBox(x1, y1, x2, y2, bx, by, bw, bh) {
-    // 采样 8 个点做轻量精确相交检测
-    for (let i = 0; i <= 8; i++) {
-      const t = i / 8;
-      const px = x1 + (x2 - x1) * t;
-      const py = y1 + (y2 - y1) * t;
-      if (px >= bx && px <= bx + bw && py >= by && py <= by + bh) {
+  _applyPendingInheritToExistingUnhammered() {
+    if (this.state.pendingInheritLevel <= 0) return false;
+    for (let i = 0; i < this.state.swords.length; i++) {
+      const s = this.state.swords[i];
+      if (s.strikes === 0 && !s.inherited && s.level === 0) {
+        s.level = this.state.pendingInheritLevel;
+        s.inherited = true;
+        s.peakValue = Math.max(s.peakValue, this.getSwordValue(s));
+        this.state.pendingInheritLevel = 0;
+        this.showToast('残破圣剑触发：新剑继承 +' + s.level + ' 级！', '#c084fc');
         return true;
       }
     }
     return false;
   }
 
-  // ---- 主循环更新 ----
-  update(rawDt) {
-    const dt = Math.min(0.05, Math.max(0, rawDt));
-    this.time += dt;
+  _pickRandomRelics(count, excludeIds) {
+    const exclude = new Set(excludeIds || []);
+    const pool = DATA.RELICS.filter((r) => !exclude.has(r.id));
+    const chosen = [];
+    while (chosen.length < count && pool.length > 0) {
+      const idx = Math.floor(this.rng() * pool.length);
+      chosen.push(pool.splice(idx, 1)[0].id);
+    }
+    return chosen;
+  }
 
-    // 模拟激励视频倒计时（浏览器预览）
-    if (this.adSim && this.adSim.active) {
-      this.adSim.remaining -= dt;
-      if (this.adSim.remaining <= 0) {
-        const cb = this.adSim.onReward;
-        this.adSim = null;
-        cb && cb();
+  _rollStarterRelics() {
+    // 第1天开局免费三选一初始遗物（优先确保不同流派）
+    const byArch = {};
+    for (let i = 0; i < DATA.RELICS.length; i++) {
+      const r = DATA.RELICS[i];
+      if (!byArch[r.archetype]) byArch[r.archetype] = [];
+      byArch[r.archetype].push(r.id);
+    }
+    const archKeys = Object.keys(byArch);
+    const picked = [];
+    while (picked.length < 3 && archKeys.length > 0) {
+      const aIdx = Math.floor(this.rng() * archKeys.length);
+      const key = archKeys.splice(aIdx, 1)[0];
+      const list = byArch[key];
+      const rId = list[Math.floor(this.rng() * list.length)];
+      picked.push(rId);
+    }
+    this.state.starterRelicChoices = picked;
+  }
+
+  _rollRelicShop() {
+    const ids = this._pickRandomRelics(3, this.state.relics);
+    this.state.shopRelics = ids.map((id) => ({ id, bought: false }));
+  }
+
+  selectStarterRelic(relicId) {
+    if (!this.state.starterRelicChoices || this.state.starterRelicChoices.indexOf(relicId) === -1) {
+      return { ok: false, reason: '无效初始遗物' };
+    }
+    this.state.relics.push(relicId);
+    this.state.starterRelicChoices = null;
+    this._rollRelicShop();
+    if (this.sound) this.sound.playCoin();
+    const relic = DATA.RELIC_MAP[relicId];
+    this.showToast('获得初始遗物：' + relic.name, '#fde047');
+    this.save();
+    return { ok: true, relic };
+  }
+
+  // 计算当前剑的实时 1000 签牌五态概率（反映预热、入神、所有遗物）
+  getEffectiveTickets(sword) {
+    const sw = sword || this.getSelectedSword();
+    if (!sw) {
+      return Object.assign({}, DATA.ZERO_SHATTER_TICKETS);
+    }
+    const shatterImmune = (sw.preheatLeft > 0) || this.isFrenzyActiveOn(sw);
+    const t = shatterImmune
+      ? Object.assign({}, DATA.ZERO_SHATTER_TICKETS)
+      : DATA.getBaseTickets(sw.level);
+
+    if (!shatterImmune) {
+      // 黑色绳结：基础破坏 -60 转维持
+      if (this.hasRelic('steady_anvil') && t.shatter > 0) {
+        const cut = Math.min(t.shatter, 60);
+        t.shatter -= cut;
+        t.maintain += cut;
       }
-      return;
-    }
 
-    if (this.hitStop > 0) {
-      this.hitStop = Math.max(0, this.hitStop - dt);
-      return;
-    }
-
-    // 炉温自然冷却
-    const retention = Math.pow(0.91, this.getUpgradeLevel('heatRetention'));
-    const coolRate = (5.2 + (this.temp / 100) * 4.5) * retention;
-    this.temp = Math.max(this.getMinTemp(), this.temp - coolRate * dt);
-
-    // 节奏条游标往返
-    if (!this.pendingRescue && !this.daySummary && !this.ghostShop.open && this.activeTab === 'forge') {
-      const speed = SWORDS[this.swordTier].gaugeSpeed;
-      this.gaugePos += this.gaugeDir * speed * dt;
-      if (this.gaugePos >= 1) {
-        this.gaugePos = 1;
-        this.gaugeDir = -1;
-      } else if (this.gaugePos <= 0) {
-        this.gaugePos = 0;
-        this.gaugeDir = 1;
+      // 开裂的接合片：每次损伤使当前剑破坏率相对降低15%（最高4层共60%）
+      if (this.hasRelic('cracked_joint') && sw.damageStacks > 0 && t.shatter > 0) {
+        const ratio = Math.min(0.6, sw.damageStacks * 0.15);
+        const cut = Math.round(t.shatter * ratio);
+        t.shatter -= cut;
+        t.maintain += cut;
       }
     }
 
-    // 动画衰减
-    if (this.hammerAnim > 0) this.hammerAnim = Math.max(0, this.hammerAnim - dt * 4.2);
-    if (this.bellowsAnim > 0) this.bellowsAnim = Math.max(0, this.bellowsAnim - dt * 3.8);
-    if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
-    if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 1.6);
-
-    if (this.toast) {
-      this.toast.life -= dt;
-      if (this.toast.life <= 0) this.toast = null;
+    // 败王玉玺 & 完美魔力核：大成功签牌加成
+    let bonusGreat = 0;
+    if (this.hasRelic('pain_temper') && sw.painBuff) bonusGreat += 120;
+    if (this.hasRelic('swift_arm') && this.isFrenzyActiveOn(sw)) bonusGreat += 100;
+    if (bonusGreat > 0) {
+      let remaining = bonusGreat;
+      const order = ['maintain', 'damage', 'success'];
+      for (let i = 0; i < order.length && remaining > 0; i++) {
+        const k = order[i];
+        const take = Math.min(t[k], remaining);
+        t[k] -= take;
+        t.great += take;
+        remaining -= take;
+      }
     }
 
-    // 粒子更新
+    // 兜底保证总和严格等于 1000
+    const sum = t.shatter + t.damage + t.maintain + t.success + t.great;
+    if (sum !== 1000) {
+      t.maintain += (1000 - sum);
+    }
+    return t;
+  }
+
+  // 熔炉预热：仅未敲过的新剑可用，前3锤（余烬护甲前5锤）免碎
+  preheatSelectedSword() {
+    const sw = this.getSelectedSword();
+    if (!sw) return { ok: false, reason: '剑架为空' };
+    if (sw.strikes > 0) return { ok: false, reason: '已锻打过的剑无法再预热' };
+    if (sw.preheated) return { ok: false, reason: '该剑已完成预热' };
+
+    sw.preheated = true;
+    sw.preheatLeft = this.getPreheatStrikes();
+    if (this.sound) this.sound.playPreheat();
+    this.spawnSparks(195, 360, 18, '#fb923c');
+    this.addFloater('熔炉预热！前' + sw.preheatLeft + '锤免碎', 195, 310, '#fb923c', 15);
+    this.showToast('预热完成：前 ' + sw.preheatLeft + ' 锤破坏率 0%', '#fb923c');
+    this.save();
+    return { ok: true, preheatLeft: sw.preheatLeft };
+  }
+
+  // 使用冷却的星屑：+5 入神充能
+  useCoolStardust() {
+    const sw = this.getSelectedSword();
+    if (!sw) return { ok: false, reason: '无选中剑' };
+    if (this.state.items.cool_stardust <= 0) return { ok: false, reason: '冷却的星屑不足' };
+    if (this.isFrenzyActiveOn(sw)) return { ok: false, reason: '当前已在入神状态' };
+
+    const req = this.getFrenzyRequiredPips();
+    this.state.items.cool_stardust--;
+    sw.frenzyPips = Math.min(req, sw.frenzyPips + 5);
+    if (this.sound) this.sound.playFrenzyStart();
+    this.spawnSparks(195, 360, 16, '#38bdf8');
+    this.addFloater('星屑充能 +5', 195, 300, '#38bdf8', 16);
+    this.save();
+    return { ok: true, frenzyPips: sw.frenzyPips };
+  }
+
+  _captureStrikeSnapshot() {
+    return clonePlain({
+      swords: this.state.swords,
+      selectedSwordId: this.state.selectedSwordId,
+      gold: this.state.gold,
+      chaliceTributeToday: this.state.chaliceTributeToday,
+      giantSpineCharge: this.state.giantSpineCharge,
+      giantSpineShields: this.state.giantSpineShields,
+      wireSheathUsedToday: this.state.wireSheathUsedToday,
+      twinCountToday: this.state.twinCountToday,
+      pendingInheritLevel: this.state.pendingInheritLevel,
+      frenzy: this.state.frenzy,
+      stats: this.state.stats
+    });
+  }
+
+  // 使用悔恨的发条：回溯上一锤（可在铁砧界面用，也可在碎剑弹窗用）
+  useRegretClock() {
+    if (this.state.items.regret_clock <= 0) return { ok: false, reason: '悔恨的发条不足' };
+    const snap = this.state.pendingShatter ? this.state.pendingShatter.prevSnapshot : this.state.prevStrikeSnapshot;
+    if (!snap) return { ok: false, reason: '没有可回溯的上一锤' };
+
+    this.state.items.regret_clock--;
+    this.state.swords = clonePlain(snap.swords);
+    this.state.selectedSwordId = snap.selectedSwordId;
+    this.state.gold = snap.gold;
+    this.state.chaliceTributeToday = snap.chaliceTributeToday;
+    this.state.giantSpineCharge = snap.giantSpineCharge;
+    this.state.giantSpineShields = snap.giantSpineShields;
+    this.state.wireSheathUsedToday = snap.wireSheathUsedToday;
+    this.state.twinCountToday = snap.twinCountToday;
+    this.state.pendingInheritLevel = snap.pendingInheritLevel;
+    this.state.frenzy = clonePlain(snap.frenzy);
+    this.state.stats = clonePlain(snap.stats);
+    this.state.pendingShatter = null;
+    this.state.prevStrikeSnapshot = null;
+
+    if (this.sound) this.sound.playUndo();
+    this.addFloater('发条回溯！时空倒流', 195, 310, '#c084fc', 16);
+    this.showToast('悔恨的发条生效：已回溯上一锤', '#c084fc');
+    this.save();
+    return { ok: true };
+  }
+
+  // 核心 1000 签牌落锤锻造
+  strikeSelectedSword(opts) {
+    if (this.state.starterRelicChoices || this.state.pendingShatter || this.state.gameOver || this.state.boss.active) {
+      return { ok: false, reason: '当前有待处理事件' };
+    }
+    const sw = this.getSelectedSword();
+    if (!sw) return { ok: false, reason: '剑架上没有剑' };
+
+    const snapshot = this._captureStrikeSnapshot();
+    const reqPips = this.getFrenzyRequiredPips();
+    let frenzyJustStarted = false;
+
+    // 满格下一锤开启 4 秒入神！
+    if (!this.isFrenzyActiveOn(sw) && sw.frenzyPips >= reqPips) {
+      const dur = this.getFrenzyDuration();
+      this.state.frenzy = {
+        active: true,
+        swordId: sw.id,
+        timeLeft: dur,
+        duration: dur,
+        tookDamage: false,
+        strikesInFrenzy: 0
+      };
+      sw.frenzyPips = 0;
+      frenzyJustStarted = true;
+      if (this.sound) this.sound.playFrenzyStart();
+      this.flashColor = '#facc15';
+      this.flashAlpha = 0.35;
+      this.addFloater('入神开启！' + dur.toFixed(1) + '秒免碎狂敲！', 195, 250, '#fde047', 17);
+    }
+
+    const inFrenzy = this.isFrenzyActiveOn(sw);
+    const tickets = this.getEffectiveTickets(sw);
+    const roll = (opts && typeof opts.forcedRoll === 'number')
+      ? Math.max(0, Math.min(999, Math.floor(opts.forcedRoll)))
+      : Math.floor(this.rng() * 1000);
+
+    // 消耗单次 buff 与预热次数
+    sw.painBuff = false;
+    if (sw.preheatLeft > 0) sw.preheatLeft--;
+    sw.strikes++;
+    this.state.stats.totalStrikes++;
+    if (inFrenzy) {
+      this.state.frenzy.strikesInFrenzy++;
+    } else {
+      sw.frenzyPips = Math.min(reqPips, sw.frenzyPips + 1);
+    }
+
+    let outcome = 'great';
+    if (roll < tickets.shatter) outcome = 'shatter';
+    else if (roll < tickets.shatter + tickets.damage) outcome = 'damage';
+    else if (roll < tickets.shatter + tickets.damage + tickets.maintain) outcome = 'maintain';
+    else if (roll < tickets.shatter + tickets.damage + tickets.maintain + tickets.success) outcome = 'success';
+    else outcome = 'great';
+
+    this.hammerAnim = 1.0;
+    this.state.prevStrikeSnapshot = snapshot;
+
+    let relicTriggered = null;
+
+    // 自动保碎遗物拦截（破坏 -> 其他状态）
+    if (outcome === 'shatter') {
+      if (this.hasRelic('wire_sheath') && !this.state.wireSheathUsedToday) {
+        this.state.wireSheathUsedToday = true;
+        outcome = 'success';
+        relicTriggered = '铁丝缠鞘抵消破坏并+1级！';
+      } else if (this.hasRelic('unyielding_stone') && !sw.unyieldingUsed) {
+        sw.unyieldingUsed = true;
+        outcome = 'maintain';
+        relicTriggered = '不倒基石护剑：破坏转为维持！';
+      } else if (this.hasRelic('giant_spine') && this.state.giantSpineShields > 0) {
+        this.state.giantSpineShields--;
+        outcome = 'damage';
+        relicTriggered = '巨人脊骨护盾：破坏转为损伤！';
+      }
+    }
+
+    if (outcome === 'shatter') {
+      if (this.sound) this.sound.playShatter();
+      this.triggerShake(0.28, 10);
+      this.flashColor = '#ef4444';
+      this.flashAlpha = 0.35;
+      this.spawnSparks(195, 360, 28, '#ef4444');
+
+      // 如果有任意挽回手段（裂开的龙鳞 / 悔恨的发条 / 每日1次可选激励视频），弹挽回抉择框
+      const canRescue = this.state.items.dragon_scale > 0 ||
+        this.state.items.regret_clock > 0 ||
+        !this.state.adRescueUsedToday;
+      if (canRescue && !(opts && opts.skipRescueModal)) {
+        this.state.pendingShatter = {
+          swordId: sw.id,
+          level: sw.level,
+          peakValue: sw.peakValue,
+          prevSnapshot: snapshot
+        };
+        this.save();
+        return { ok: true, outcome: 'shatter_pending', roll, tickets, frenzyJustStarted };
+      } else {
+        const shatterInfo = this._finalizeShatter(sw);
+        this.save();
+        return { ok: true, outcome: 'shatter', roll, tickets, frenzyJustStarted, shatterInfo };
+      }
+    }
+
+    // 非碎剑结果处理
+    if (outcome === 'damage') {
+      if (sw.level > 0) sw.level--;
+      sw.damageStacks++;
+      if (inFrenzy) this.state.frenzy.tookDamage = true;
+
+      // 损伤流遗物联动
+      if (this.hasRelic('giant_spine')) {
+        this.state.giantSpineCharge++;
+        if (this.state.giantSpineCharge >= 2) {
+          this.state.giantSpineCharge = 0;
+          if (this.state.giantSpineShields < 3) {
+            this.state.giantSpineShields++;
+            this.addFloater('巨人脊骨 +1 护盾', 195, 275, '#fb923c', 13);
+          }
+        }
+      }
+      if (this.hasRelic('split_crown')) {
+        const refund = Math.round(sw.baseValue * 0.5);
+        this.state.gold += refund;
+        this.addFloater('裂冠 +' + refund + 'G', 250, 315, '#facc15', 13);
+      }
+      if (this.hasRelic('pain_temper')) {
+        sw.painBuff = true;
+      }
+
+      if (this.sound) this.sound.playHammer(sw.level, 'damage');
+      this.triggerShake(0.14, 5);
+      this.spawnSparks(195, 360, 12, '#fb923c');
+      this.addFloater(relicTriggered || '损伤 -1 级', 195, 305, '#fb923c', 15);
+    } else if (outcome === 'maintain') {
+      if (this.sound) this.sound.playHammer(sw.level, 'maintain');
+      this.triggerShake(0.06, 2);
+      this.spawnSparks(195, 360, 8, '#94a3b8');
+      this.addFloater(relicTriggered || '维持不变', 195, 310, '#cbd5e1', 14);
+    } else if (outcome === 'success') {
+      sw.level += 1;
+      const val = this.getSwordValue(sw);
+      sw.peakValue = Math.max(sw.peakValue, val);
+      if (sw.level > this.state.stats.maxSwordLevel) this.state.stats.maxSwordLevel = sw.level;
+      if (val > this.state.stats.maxSwordValue) this.state.stats.maxSwordValue = val;
+      if (this.sound) this.sound.playHammer(sw.level, 'success');
+      this.triggerShake(0.08, 3);
+      this.spawnSparks(195, 360, 16, '#38bdf8');
+      this.addFloater(relicTriggered || ('成功 +' + sw.level), 195, 300, '#38bdf8', 17);
+    } else if (outcome === 'great') {
+      const m = this.getValueMultiplier();
+      sw.level += 2;
+      sw.greatMult = (sw.greatMult || 1) * (DATA.GREAT_SUCCESS_MULT / (m * m));
+      this.state.stats.totalGreat++;
+      const val = this.getSwordValue(sw);
+      sw.peakValue = Math.max(sw.peakValue, val);
+      if (sw.level > this.state.stats.maxSwordLevel) this.state.stats.maxSwordLevel = sw.level;
+      if (val > this.state.stats.maxSwordValue) this.state.stats.maxSwordValue = val;
+      if (this.sound) this.sound.playHammer(sw.level, 'great');
+      this.triggerShake(0.14, 6);
+      this.flashColor = '#fde047';
+      this.flashAlpha = 0.22;
+      this.spawnSparks(195, 360, 26, '#fde047');
+      this.addFloater('大成功！+' + sw.level + ' (×2.5)', 195, 290, '#fde047', 19);
+    }
+
+    // 双生印：每次锻打 6% 概率复制一把同级剑（每日限2次）
+    let duplicated = false;
+    if (this.hasRelic('twin_seal') && this.state.twinCountToday < 2) {
+      const twinRoll = (opts && typeof opts.forcedTwinRoll === 'number') ? opts.forcedTwinRoll : this.rng();
+      if (twinRoll < 0.06) {
+        this.state.twinCountToday++;
+        const copy = this._createSword(sw.level, sw.baseValue);
+        copy.greatMult = sw.greatMult || 1;
+        copy.peakValue = Math.max(copy.peakValue, this.getSwordValue(copy));
+        this.state.swords.push(copy);
+        duplicated = true;
+        this.addFloater('双生印！复制 +' + copy.level + ' 剑', 195, 260, '#34d399', 15);
+      }
+    }
+
+    if (this.platform) this.platform.vibrate(outcome === 'great' ? 'medium' : 'light');
+    this.save();
+    return { ok: true, outcome, roll, tickets, level: sw.level, value: this.getSwordValue(sw), frenzyJustStarted, duplicated, relicTriggered };
+  }
+
+  // 碎剑弹窗：使用裂开的龙鳞护剑
+  rescueWithDragonScale() {
+    if (!this.state.pendingShatter) return { ok: false, reason: '当前无碎剑事件' };
+    if (this.state.items.dragon_scale <= 0) return { ok: false, reason: '裂开的龙鳞不足' };
+    this.state.items.dragon_scale--;
+    this.state.pendingShatter = null;
+    if (this.sound) this.sound.playCoin();
+    this.spawnSparks(195, 360, 22, '#34d399');
+    this.addFloater('裂开的龙鳞护剑成功！', 195, 300, '#34d399', 16);
+    this.showToast('裂开的龙鳞抵挡了碎剑！', '#34d399');
+    this.save();
+    return { ok: true };
+  }
+
+  // 碎剑弹窗：可选 1/日 IAA 激励视频召应急龙鳞
+  rescueWithRewardedAd() {
+    if (!this.state.pendingShatter) return { ok: false, reason: '当前无碎剑事件' };
+    if (this.state.adRescueUsedToday) return { ok: false, reason: '今日激励视频护剑已使用' };
+
+    const complete = () => {
+      this.state.adRescueUsedToday = true;
+      this.state.pendingShatter = null;
+      if (this.sound) this.sound.playCoin();
+      this.addFloater('龙鳞降临！护剑成功', 195, 300, '#fde047', 16);
+      this.showToast('激励视频奖励：已召唤龙鳞保住此剑', '#fde047');
+      this.save();
+    };
+
+    if (this.platform && typeof this.platform.showRewardedVideoAd === 'function') {
+      this.platform.showRewardedVideoAd('紧急龙鳞护剑', {
+        onReward: complete,
+        onCancel: (msg) => this.showToast(msg || '未完成观看', '#fb923c'),
+        onSimulate: (reason, onReward, onCancel) => this.startSimulatedAd(reason, onReward, onCancel)
+      });
+    } else {
+      complete();
+    }
+    return { ok: true };
+  }
+
+  // 碎剑弹窗：接受碎剑（触发兜底遗物）
+  confirmShatter() {
+    if (!this.state.pendingShatter) return { ok: false };
+    const id = this.state.pendingShatter.swordId;
+    this.state.pendingShatter = null;
+    const sw = this.state.swords.find((s) => s.id === id);
+    const info = sw ? this._finalizeShatter(sw) : null;
+    this.save();
+    return { ok: true, info };
+  }
+
+  _finalizeShatter(sword) {
+    this.state.stats.totalShatters++;
+    const idx = this.state.swords.findIndex((s) => s.id === sword.id);
+    if (idx !== -1) this.state.swords.splice(idx, 1);
+
+    if (this.state.frenzy.active && this.state.frenzy.swordId === sword.id) {
+      this.state.frenzy.active = false;
+      this.state.frenzy.swordId = null;
+    }
+
+    const info = { chaliceAdded: 0, inheritLevel: 0, ashGold: 0 };
+
+    // 送葬人的圣杯：30% 历史最高价值直接计入今日贡额
+    if (this.hasRelic('undertaker_chalice') && sword.peakValue > 0) {
+      const add = Math.round(sword.peakValue * 0.3);
+      this.state.chaliceTributeToday += add;
+      info.chaliceAdded = add;
+      this.addFloater('圣杯贡额 +' + DATA.formatGold(add), 195, 280, '#c084fc', 15);
+    }
+
+    // 残破圣剑：40% 强化等级（至少+1）继承给下一把未敲新剑
+    if (this.hasRelic('broken_excalibur') && sword.level > 0) {
+      const inh = Math.max(1, Math.floor(sword.level * 0.4));
+      this.state.pendingInheritLevel = Math.max(this.state.pendingInheritLevel, inh);
+      info.inheritLevel = inh;
+      this._applyPendingInheritToExistingUnhammered();
+    }
+
+    // 灰烬税契：20% 历史最高价值转化为金币
+    if (this.hasRelic('ash_tax') && sword.peakValue > 0) {
+      const g = Math.round(sword.peakValue * 0.2);
+      this.state.gold += g;
+      info.ashGold = g;
+      this.addFloater('灰烬税契 +' + DATA.formatGold(g) + 'G', 195, 330, '#facc15', 14);
+    }
+
+    if (this.state.selectedSwordId === sword.id) {
+      this.state.selectedSwordId = this.state.swords.length > 0 ? this.state.swords[0].id : null;
+    }
+
+    this.addFloater('剑身碎裂！归零', 195, 305, '#ef4444', 17);
+    return info;
+  }
+
+  // 遗物售卖机：用实体剑（剑币）购买遗物
+  getRerollCost() {
+    return 150 + this.state.rerollsToday * 100;
+  }
+
+  rerollRelicShop(useFreeAd) {
+    if (useFreeAd) {
+      if (this.state.adRerollUsedToday) return { ok: false, reason: '今日免费刷新已用完' };
+      const complete = () => {
+        this.state.adRerollUsedToday = true;
+        this._rollRelicShop();
+        if (this.sound) this.sound.playCoin();
+        this.showToast('遗物售卖机已免费刷新！', '#fde047');
+        this.save();
+      };
+      if (this.platform && typeof this.platform.showRewardedVideoAd === 'function') {
+        this.platform.showRewardedVideoAd('免费刷新遗物商店', {
+          onReward: complete,
+          onCancel: (msg) => this.showToast(msg || '未完成观看', '#fb923c'),
+          onSimulate: (reason, onReward, onCancel) => this.startSimulatedAd(reason, onReward, onCancel)
+        });
+      } else {
+        complete();
+      }
+      return { ok: true };
+    }
+
+    const cost = this.getRerollCost();
+    if (this.state.gold < cost) return { ok: false, reason: '金币不足（需 ' + cost + ' G）' };
+    this.state.gold -= cost;
+    this.state.rerollsToday++;
+    this._rollRelicShop();
+    if (this.sound) this.sound.playCoin();
+    this.showToast('花费 ' + cost + 'G 刷新了遗物售卖机', '#facc15');
+    this.save();
+    return { ok: true, cost };
+  }
+
+  openSwordPaymentForRelic(relicId) {
+    const slot = this.state.shopRelics.find((s) => s.id === relicId && !s.bought);
+    if (!slot) return { ok: false, reason: '该遗物不可购买' };
+    const relic = DATA.RELIC_MAP[relicId];
+    if (this.state.swords.length < relic.costSwords) {
+      this.showToast('实体剑不足！需要 ' + relic.costSwords + ' 把剑作为剑币', '#fb7185');
+      return { ok: false, reason: '实体剑不足' };
+    }
+    this.swordPaymentModal = {
+      relicId,
+      needed: relic.costSwords,
+      selectedIds: []
+    };
+    if (this.sound) this.sound.playClick();
+    return { ok: true };
+  }
+
+  togglePaymentSword(swordId) {
+    if (!this.swordPaymentModal) return;
+    const arr = this.swordPaymentModal.selectedIds;
+    const idx = arr.indexOf(swordId);
+    if (idx !== -1) {
+      arr.splice(idx, 1);
+    } else if (arr.length < this.swordPaymentModal.needed) {
+      arr.push(swordId);
+    }
+    if (this.sound) this.sound.playClick();
+  }
+
+  buyShopRelic(relicId, paymentSwordIds, discardRelicId) {
+    const slot = this.state.shopRelics.find((s) => s.id === relicId && !s.bought);
+    if (!slot) return { ok: false, reason: '该遗物已售罄或不在商店中' };
+    const relic = DATA.RELIC_MAP[relicId];
+    if (!relic) return { ok: false, reason: '未知遗物' };
+    if (this.hasRelic(relicId)) return { ok: false, reason: '已拥有该遗物' };
+
+    const ids = Array.isArray(paymentSwordIds) ? paymentSwordIds : [];
+    const uniq = Array.from(new Set(ids));
+    if (uniq.length !== relic.costSwords) {
+      return { ok: false, reason: '需要支付 ' + relic.costSwords + ' 把实体剑（剑币）' };
+    }
+    for (let i = 0; i < uniq.length; i++) {
+      if (!this.state.swords.some((s) => s.id === uniq[i])) {
+        return { ok: false, reason: '所选实体剑不存在' };
+      }
+    }
+
+    // 8 槽满时需指定弃置哪件旧遗物
+    if (this.state.relics.length >= DATA.MAX_RELIC_SLOTS) {
+      if (!discardRelicId || !this.hasRelic(discardRelicId)) {
+        this.relicReplaceModal = { relicId, paymentSwordIds: uniq };
+        this.swordPaymentModal = null;
+        return { ok: false, needsReplace: true, reason: '遗物架已满 8/8，请选择弃置 1 件旧遗物' };
+      }
+      const dIdx = this.state.relics.indexOf(discardRelicId);
+      this.state.relics.splice(dIdx, 1);
+    }
+
+    // 扣除实体剑（剑币）
+    this.state.swords = this.state.swords.filter((s) => uniq.indexOf(s.id) === -1);
+    if (this.state.frenzy.active && uniq.indexOf(this.state.frenzy.swordId) !== -1) {
+      this.state.frenzy.active = false;
+      this.state.frenzy.swordId = null;
+    }
+    if (!this.state.swords.some((s) => s.id === this.state.selectedSwordId)) {
+      this.state.selectedSwordId = this.state.swords.length > 0 ? this.state.swords[0].id : null;
+    }
+
+    this.state.relics.push(relicId);
+    slot.bought = true;
+    this.state.stats.relicsBought++;
+    this.swordPaymentModal = null;
+    this.relicReplaceModal = null;
+
+    if (this.sound) this.sound.playCoin();
+    this.showToast('消耗 ' + relic.costSwords + ' 把剑换得遗物：' + relic.name, '#fde047');
+    this.save();
+    return { ok: true, relic };
+  }
+
+  // 贡台操作：放上 / 取回（摇铃前自由调整）
+  toggleSwordOnAltar(swordId) {
+    const sw = this.state.swords.find((s) => s.id === swordId);
+    if (!sw) return { ok: false, reason: '未找到该剑' };
+    sw.onAltar = !sw.onAltar;
+    if (this.sound) this.sound.playClick();
+    this.save();
+    return { ok: true, onAltar: sw.onAltar };
+  }
+
+  getAltarSummary() {
+    let altarSwordValue = 0;
+    let altarCount = 0;
+    for (let i = 0; i < this.state.swords.length; i++) {
+      const s = this.state.swords[i];
+      if (s.onAltar) {
+        altarSwordValue += this.getSwordValue(s);
+        altarCount++;
+      }
+    }
+    const chalice = this.state.chaliceTributeToday;
+    const totalTribute = altarSwordValue + chalice;
+    const target = DATA.getTributeTarget(this.state.day);
+    const goldMult = this.hasRelic('greed_scale') ? 1.4 : 1.0;
+    const goldReward = Math.round(altarSwordValue * goldMult);
+    const shortfall = Math.max(0, target - totalTribute);
+    const willSave = shortfall > 0 &&
+      this.hasRelic('smith_will') &&
+      this.state.smithWillLeft > 0 &&
+      (shortfall / target) <= 0.15;
+
+    return {
+      altarCount,
+      altarSwordValue,
+      chalice,
+      totalTribute,
+      target,
+      goldReward,
+      met: totalTribute >= target,
+      shortfall,
+      willSave
+    };
+  }
+
+  // 敲响贡铃：结算今日纳贡，上交的剑转为金币（金币不能顶贡额）
+  ringTributeBell() {
+    if (this.state.pendingShatter || this.state.starterRelicChoices || this.state.gameOver || this.state.boss.active) {
+      return { ok: false, reason: '当前无法摇铃' };
+    }
+
+    const sum = this.getAltarSummary();
+    if (this.sound) this.sound.playBell();
+
+    // 结束当前入神
+    this.state.frenzy.active = false;
+    this.state.frenzy.swordId = null;
+
+    // 回收贡台上的剑并转化为金币
+    this.state.swords = this.state.swords.filter((s) => !s.onAltar);
+    this.state.gold += sum.goldReward;
+    if (!this.state.swords.some((s) => s.id === this.state.selectedSwordId)) {
+      this.state.selectedSwordId = this.state.swords.length > 0 ? this.state.swords[0].id : null;
+    }
+
+    let passed = sum.met;
+    let waivedByWill = false;
+    if (!passed && sum.willSave) {
+      this.state.smithWillLeft--;
+      passed = true;
+      waivedByWill = true;
+    }
+
+    if (passed) {
+      this.state.stats.tributesMet++;
+      // 第24天达标后进入屠龙终局战！
+      if (this.state.day === DATA.CONTRACT_DAYS && !this.state.dragonDefeated) {
+        this.startDragonBoss();
+        this.save();
+        return { ok: true, passed: true, bossStarted: true, goldEarned: sum.goldReward };
+      }
+      this._advanceToNextDay(true, sum, waivedByWill);
+      this.save();
+      return { ok: true, passed: true, waivedByWill, goldEarned: sum.goldReward, day: this.state.day };
+    } else {
+      this.state.dragonRage++;
+      if (this.sound) this.sound.playDragonRoar();
+      this.triggerShake(0.35, 11);
+      if (this.state.dragonRage >= DATA.MAX_DRAGON_RAGE) {
+        this.state.gameOver = true;
+        this.state.dayReport = {
+          day: this.state.day,
+          passed: false,
+          gameOver: true,
+          totalTribute: sum.totalTribute,
+          target: sum.target,
+          goldEarned: sum.goldReward,
+          dragonRage: this.state.dragonRage
+        };
+        this.save();
+        return { ok: true, passed: false, gameOver: true, dragonRage: this.state.dragonRage, goldEarned: sum.goldReward };
+      }
+      this._advanceToNextDay(false, sum, false);
+      this.save();
+      return { ok: true, passed: false, gameOver: false, dragonRage: this.state.dragonRage, goldEarned: sum.goldReward, day: this.state.day };
+    }
+  }
+
+  _advanceToNextDay(passed, sum, waivedByWill) {
+    const prevDay = this.state.day;
+    this.state.day += 1;
+    this.state.chaliceTributeToday = 0;
+    this.state.wireSheathUsedToday = false;
+    this.state.twinCountToday = 0;
+    this.state.rerollsToday = 0;
+    this.state.adRerollUsedToday = false;
+    this.state.adRescueUsedToday = false;
+    this.state.prevStrikeSnapshot = null;
+
+    // 每日晨间送来 3 把基础剑（未交贡的旧剑保留！）
+    this._deliverMorningSwords(3);
+    this._rollRelicShop();
+
+    // 幽灵商人每 3 天来访（Day 3, 6, 9, 12, 15, 18, 21, 24...）
+    if (this.state.day % 3 === 0) {
+      const stock = {};
+      for (let i = 0; i < DATA.GHOST_ITEMS.length; i++) {
+        stock[DATA.GHOST_ITEMS[i].id] = DATA.GHOST_ITEMS[i].stock;
+      }
+      this.state.ghostMerchant = { active: true, stock };
+    } else {
+      this.state.ghostMerchant = { active: false, stock: {} };
+    }
+
+    this.state.dayReport = {
+      day: prevDay,
+      nextDay: this.state.day,
+      passed,
+      waivedByWill,
+      gameOver: false,
+      totalTribute: sum.totalTribute,
+      target: sum.target,
+      goldEarned: sum.goldReward,
+      dragonRage: this.state.dragonRage,
+      ghostArrived: this.state.ghostMerchant.active
+    };
+  }
+
+  // 幽灵商人：花金币买消耗品/额外剑胚
+  buyGhostItem(itemId) {
+    if (!this.state.ghostMerchant.active) return { ok: false, reason: '幽灵商人今日未到访' };
+    const item = DATA.GHOST_ITEMS.find((it) => it.id === itemId);
+    if (!item) return { ok: false, reason: '未知商品' };
+    const left = this.state.ghostMerchant.stock[itemId] || 0;
+    if (left <= 0) return { ok: false, reason: '已售罄' };
+
+    const price = DATA.getGhostItemPrice(item, this.state.day);
+    if (this.state.gold < price) return { ok: false, reason: '金币不足（需 ' + price + ' G）' };
+
+    this.state.gold -= price;
+    this.state.ghostMerchant.stock[itemId] = left - 1;
+
+    if (itemId === 'iron_blank') {
+      const sw = this._createSword(0);
+      this.state.swords.push(sw);
+      if (!this.state.selectedSwordId) this.state.selectedSwordId = sw.id;
+    } else if (itemId === 'refined_blank') {
+      const sw = this._createSword(3);
+      this.state.swords.push(sw);
+      if (!this.state.selectedSwordId) this.state.selectedSwordId = sw.id;
+    } else {
+      this.state.items[itemId] = (this.state.items[itemId] || 0) + 1;
+    }
+
+    if (this.sound) this.sound.playCoin();
+    this.showToast('购得 ' + item.name, '#34d399');
+    this.save();
+    return { ok: true, price, item };
+  }
+
+  // 第24天 屠龙终局战
+  startDragonBoss() {
+    if (this.state.swords.length === 0) {
+      // 防止玩家把全部剑都交贡后软锁，赠一把残火铁剑
+      this.state.swords.push(this._createSword(5));
+    }
+    // 默认选价值最高的神剑出战
+    let best = this.state.swords[0];
+    for (let i = 1; i < this.state.swords.length; i++) {
+      if (this.getSwordValue(this.state.swords[i]) > this.getSwordValue(best)) {
+        best = this.state.swords[i];
+      }
+    }
+    this.state.boss = {
+      active: true,
+      victory: false,
+      defeat: false,
+      hp: DATA.DRAGON_BOSS_MAX_HP,
+      maxHp: DATA.DRAGON_BOSS_MAX_HP,
+      playerHp: DATA.PLAYER_BOSS_MAX_HP,
+      playerMaxHp: DATA.PLAYER_BOSS_MAX_HP,
+      shield: this.hasRelic('undertaker_chalice') ? 150 : 0,
+      dragonAtkTimer: 2.8,
+      timeLeft: 120,
+      swordId: best.id,
+      ultCooldown: 0,
+      slashes: 0,
+      totalDamage: 0
+    };
+    this.state.dayReport = null;
+    if (this.sound) this.sound.playDragonRoar();
+    this.showToast('第24天契约终结！拔出最强神剑迎战贪婪巨龙！', '#fde047');
+  }
+
+  getBossSword() {
+    const id = this.state.boss.swordId;
+    const found = this.state.swords.find((s) => s.id === id);
+    return found || this.state.swords[0] || null;
+  }
+
+  selectBossSword(swordId) {
+    if (this.state.swords.some((s) => s.id === swordId)) {
+      this.state.boss.swordId = swordId;
+      if (this.sound) this.sound.playClick();
+    }
+  }
+
+  attackDragon(useUltimate) {
+    const b = this.state.boss;
+    if (!b.active || b.victory || b.defeat) return { ok: false };
+    const sw = this.getBossSword();
+    if (!sw) return { ok: false };
+
+    const val = this.getSwordValue(sw);
+    const atk = DATA.getBossAttackPower(val);
+    let dmg = 0;
+    if (useUltimate) {
+      if (sw.level < 30) return { ok: false, reason: '需 +30 弑龙终极剑解锁' };
+      if (b.ultCooldown > 0) return { ok: false, reason: '技能冷却中' };
+      dmg = atk * 3;
+      b.ultCooldown = 3.5;
+      this.flashColor = '#fde047';
+      this.flashAlpha = 0.45;
+      this.triggerShake(0.32, 12);
+      if (this.sound) this.sound.playSlash(true);
+      this.spawnSparks(195, 250, 36, '#fde047');
+      this.addFloater('弑龙圣斩！-' + dmg, 195, 200, '#fde047', 21);
+    } else {
+      dmg = atk;
+      this.triggerShake(0.1, 5);
+      if (this.sound) this.sound.playSlash(false);
+      this.spawnSparks(195 + (this.rng() - 0.5) * 90, 240 + (this.rng() - 0.5) * 50, 14, '#fb7185');
+      this.addFloater('-' + dmg, 195 + (this.rng() - 0.5) * 60, 215, '#fbbf24', 17);
+    }
+
+    this.bossSlashAnim = 1.0;
+    this.bossHitFlash = 1.0;
+    b.hp = Math.max(0, b.hp - dmg);
+    b.slashes++;
+    b.totalDamage += dmg;
+
+    if (b.hp <= 0) {
+      b.active = false;
+      b.victory = true;
+      this.state.dragonDefeated = true;
+      if (this.sound) this.sound.playFrenzyStart();
+      this.spawnSparks(195, 250, 48, '#fde047');
+      this.save();
+      return { ok: true, damage: dmg, victory: true };
+    }
+    return { ok: true, damage: dmg, hpLeft: b.hp };
+  }
+
+  continueEndlessMode() {
+    this.state.boss.victory = false;
+    this.state.boss.active = false;
+    this.state.endlessMode = true;
+    this._advanceToNextDay(true, { totalTribute: DATA.getTributeTarget(24), target: DATA.getTributeTarget(24), goldReward: 0 }, false);
+    this.state.dayReport = null;
+    this.showToast('已进入无尽模式！挑战更高贡额与神剑极限', '#fde047');
+    this.save();
+  }
+
+  // 2秒浏览器模拟激励视频
+  startSimulatedAd(reason, onReward, onCancel) {
+    this.simAd = {
+      reason: reason || '激励视频奖励',
+      remaining: 2.0,
+      onReward,
+      onCancel
+    };
+  }
+
+  cancelSimulatedAd() {
+    if (!this.simAd) return;
+    const cb = this.simAd.onCancel;
+    this.simAd = null;
+    if (cb) cb('已取消观看');
+  }
+
+  // 每帧更新
+  update(dt) {
+    const step = Math.min(0.05, Math.max(0, dt || 0));
+
+    if (this.hammerAnim > 0) this.hammerAnim = Math.max(0, this.hammerAnim - step * 6.5);
+    if (this.bossSlashAnim > 0) this.bossSlashAnim = Math.max(0, this.bossSlashAnim - step * 5.0);
+    if (this.bossHitFlash > 0) this.bossHitFlash = Math.max(0, this.bossHitFlash - step * 4.5);
+    if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - step);
+    if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - step * 1.4);
+    if (this.toastTimer > 0) {
+      this.toastTimer -= step;
+      if (this.toastTimer <= 0) this.toast = null;
+    }
+
+    // 模拟激励视频倒计时
+    if (this.simAd) {
+      this.simAd.remaining -= step;
+      if (this.simAd.remaining <= 0) {
+        const cb = this.simAd.onReward;
+        this.simAd = null;
+        if (cb) cb();
+      }
+    }
+
+    // 入神 4 秒倒计时
+    if (this.state.frenzy.active) {
+      this.state.frenzy.timeLeft -= step;
+      if (this.state.frenzy.timeLeft <= 0) {
+        const swId = this.state.frenzy.swordId;
+        const tookDamage = this.state.frenzy.tookDamage;
+        this.state.frenzy.active = false;
+        this.state.frenzy.timeLeft = 0;
+        this.state.frenzy.swordId = null;
+
+        // 连星锤印：入神结束时未受损伤，额外 +1 级
+        if (!tookDamage && this.hasRelic('star_hammer')) {
+          const sw = this.state.swords.find((s) => s.id === swId);
+          if (sw) {
+            sw.level += 1;
+            const val = this.getSwordValue(sw);
+            sw.peakValue = Math.max(sw.peakValue, val);
+            if (sw.level > this.state.stats.maxSwordLevel) this.state.stats.maxSwordLevel = sw.level;
+            if (val > this.state.stats.maxSwordValue) this.state.stats.maxSwordValue = val;
+            this.addFloater('连星锤印！无伤入神 +1 级', 195, 270, '#fde047', 16);
+          }
+        }
+        this.save();
+      }
+    }
+
+    // 屠龙终局战倒计时、巨龙吐息 & 终极技冷却
+    if (this.state.boss.active) {
+      const b = this.state.boss;
+      if (b.ultCooldown > 0) {
+        b.ultCooldown = Math.max(0, b.ultCooldown - step);
+      }
+      b.dragonAtkTimer = (b.dragonAtkTimer || 2.8) - step;
+      if (b.dragonAtkTimer <= 0) {
+        b.dragonAtkTimer = 2.8;
+        let incoming = 65;
+        if (b.shield > 0) {
+          const absorbed = Math.min(b.shield, incoming);
+          b.shield -= absorbed;
+          incoming -= absorbed;
+        }
+        if (incoming > 0) {
+          b.playerHp = Math.max(0, b.playerHp - incoming);
+          this.triggerShake(0.18, 7);
+          this.addFloater('龙焰 -' + incoming, 195, 420, '#ef4444', 15);
+        }
+      }
+      b.timeLeft -= step;
+      if ((b.timeLeft <= 0 || b.playerHp <= 0) && b.hp > 0) {
+        b.active = false;
+        b.defeat = true;
+        if (this.sound) this.sound.playDragonRoar();
+        this.save();
+      }
+    }
+
+    // 粒子
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += p.gravity * dt;
-      p.life -= dt;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      p.vy += 420 * step;
+      p.life -= step;
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
-    // 飘字更新
-    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
-      const ft = this.floatingTexts[i];
-      ft.y += ft.vy * dt;
-      ft.life -= dt;
-      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
-    }
-
-    // 试剑台更新
-    if (this.activeTab === 'trial') {
-      this.trial.spawnTimer -= dt;
-      if (this.trial.spawnTimer <= 0 && this.trial.targets.length < 3) {
-        this._spawnTrialTarget();
-        this.trial.spawnTimer = 0.75;
-      }
-      for (let i = 0; i < this.trial.targets.length; i++) {
-        const tgt = this.trial.targets[i];
-        tgt.scale = Math.min(1, tgt.scale + dt * 5);
-        tgt.swayPhase += dt * 2.2;
-      }
-      for (let i = this.trial.halves.length - 1; i >= 0; i--) {
-        const h = this.trial.halves[i];
-        h.x += h.vx * dt;
-        h.y += h.vy * dt;
-        h.vy += 380 * dt;
-        h.rot += h.vrot * dt;
-        h.life -= dt;
-        if (h.life <= 0) this.trial.halves.splice(i, 1);
-      }
-      for (let i = this.trial.trails.length - 1; i >= 0; i--) {
-        this.trial.trails[i].life -= dt;
-        if (this.trial.trails[i].life <= 0) this.trial.trails.splice(i, 1);
-      }
+    // 飘字
+    for (let i = this.floaters.length - 1; i >= 0; i--) {
+      const f = this.floaters[i];
+      f.y -= 42 * step;
+      f.life -= step;
+      if (f.life <= 0) this.floaters.splice(i, 1);
     }
   }
 
-  // ---- 辅助反馈 ----
-  showToast(text) {
-    this.toast = { text, life: 2.3 };
+  triggerShake(duration, mag) {
+    this.shakeTime = Math.max(this.shakeTime, duration);
+    this.shakeMag = Math.max(this.shakeMag, mag);
   }
 
-  _addFloatingText(x, y, text, color, size) {
-    // 向上错开已有飘字，避免重叠遮挡剑身
-    for (let i = 0; i < this.floatingTexts.length; i++) {
-      const ft = this.floatingTexts[i];
-      if (Math.abs(ft.y - y) < 24 && Math.abs(ft.x - x) < 90) {
-        ft.y -= 24;
-      }
+  spawnSparks(x, y, count, color) {
+    for (let i = 0; i < count; i++) {
+      const angle = this.rng() * Math.PI * 2;
+      const speed = 70 + this.rng() * 210;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 90,
+        size: 2 + this.rng() * 3,
+        color,
+        life: 0.35 + this.rng() * 0.35,
+        maxLife: 0.7
+      });
     }
-    if (this.floatingTexts.length >= 3) {
-      this.floatingTexts.shift();
-    }
-    this.floatingTexts.push({
+  }
+
+  addFloater(text, x, y, color, size) {
+    this.floaters.push({
+      text,
       x,
       y,
-      vy: -36,
-      text,
       color: color || '#ffffff',
-      size: size || 16,
+      size: size || 15,
       life: 1.05,
       maxLife: 1.05
     });
   }
 
-  _spawnSparks(x, y, count, color, speed) {
-    for (let i = 0; i < count; i++) {
-      const ang = this.rng() * Math.PI * 2;
-      const spd = (0.35 + this.rng() * 0.75) * speed;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 45,
-        gravity: 340,
-        size: 1.8 + this.rng() * 2.8,
-        color,
-        life: 0.35 + this.rng() * 0.45,
-        maxLife: 0.8
-      });
-    }
-  }
-
-  // ---- 存档 / 读档 ----
-  serialize() {
-    return {
-      v: 1,
-      gold: this.gold,
-      scales: this.scales,
-      day: this.day,
-      dayEarned: this.dayEarned,
-      dayTribute: this.dayTribute,
-      forgesToday: this.forgesToday,
-      totalForged: this.totalForged,
-      totalShattered: this.totalShattered,
-      bestTier: this.bestTier,
-      swordTier: this.swordTier,
-      temp: Math.round(this.temp),
-      tranceGauge: this.tranceGauge,
-      tranceHitsLeft: this.tranceHitsLeft,
-      upgrades: this.upgrades,
-      relics: this.relics,
-      codex: this.codex,
-      commissions: this.commissions,
-      ghostShop: {
-        day: this.ghostShop.day,
-        items: this.ghostShop.items,
-        open: false
-      }
-    };
-  }
-
-  deserialize(data) {
-    if (!data || typeof data !== 'object') return false;
-    if (typeof data.gold === 'number') this.gold = data.gold;
-    if (typeof data.scales === 'number') this.scales = data.scales;
-    if (typeof data.day === 'number') this.day = Math.max(1, data.day);
-    if (typeof data.dayEarned === 'number') this.dayEarned = data.dayEarned;
-    this.dayTribute = typeof data.dayTribute === 'number' ? data.dayTribute : getDailyTribute(this.day);
-    if (typeof data.forgesToday === 'number') this.forgesToday = data.forgesToday;
-    if (typeof data.totalForged === 'number') this.totalForged = data.totalForged;
-    if (typeof data.totalShattered === 'number') this.totalShattered = data.totalShattered;
-    if (typeof data.bestTier === 'number') this.bestTier = data.bestTier;
-    if (typeof data.swordTier === 'number') this.swordTier = Math.max(0, Math.min(SWORDS.length - 1, data.swordTier));
-    if (typeof data.temp === 'number') this.temp = Math.max(0, Math.min(100, data.temp));
-    if (typeof data.tranceGauge === 'number') this.tranceGauge = Math.max(0, Math.min(100, data.tranceGauge));
-    if (typeof data.tranceHitsLeft === 'number') this.tranceHitsLeft = Math.max(0, data.tranceHitsLeft);
-    if (data.upgrades && typeof data.upgrades === 'object') {
-      for (let i = 0; i < UPGRADES.length; i++) {
-        const id = UPGRADES[i].id;
-        if (typeof data.upgrades[id] === 'number') {
-          this.upgrades[id] = data.upgrades[id];
-        }
-      }
-    }
-    if (Array.isArray(data.relics)) this.relics = data.relics.slice();
-    if (data.codex && typeof data.codex === 'object') this.codex = Object.assign({}, data.codex);
-    if (Array.isArray(data.commissions) && data.commissions.length > 0) {
-      this.commissions = data.commissions;
-    } else {
-      this._refreshCommissions(true);
-    }
-    if (data.ghostShop && data.ghostShop.day === this.day) {
-      this.ghostShop = {
-        day: data.ghostShop.day,
-        items: data.ghostShop.items || [],
-        open: false
-      };
-    }
-    return true;
+  showToast(text, color) {
+    this.toast = { text, color: color || '#fde047' };
+    this.toastTimer = 2.4;
   }
 
   save() {
-    if (this.platform && this.platform.storage) {
-      this.platform.storage.set(SAVE_KEY, this.serialize());
+    if (!this.platform || !this.platform.storage) return false;
+    try {
+      const copy = clonePlain(this.state);
+      // 落盘时不保留大快照
+      copy.prevStrikeSnapshot = null;
+      return this.platform.storage.set(SAVE_KEY, copy);
+    } catch (e) {
+      return false;
     }
   }
 
   load() {
-    if (this.platform && this.platform.storage) {
+    if (!this.platform || !this.platform.storage) return false;
+    try {
       const saved = this.platform.storage.get(SAVE_KEY);
-      if (saved) this.deserialize(saved);
-    }
+      if (saved && saved.version === 2 && Array.isArray(saved.swords)) {
+        this.state = Object.assign(this.state, saved);
+        return true;
+      }
+    } catch (e) {}
+    return false;
   }
 }
 
-module.exports = { ForgeEngine, SAVE_KEY };
+module.exports = { ForgeTaxEngine, SAVE_KEY };
