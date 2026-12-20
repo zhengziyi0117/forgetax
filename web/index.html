@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>铁匠造剑铺 · 网页预览版</title>
+  <link rel="icon" href="../minigame/assets/avatar.jpg" type="image/jpeg" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 50% 20%, #261812 0%, #0d0907 75%);
+      color: #f3e4cc;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .shell {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      padding: 16px;
+    }
+    .phone-frame {
+      width: 390px;
+      height: 844px;
+      max-height: 94vh;
+      aspect-ratio: 390 / 844;
+      background: #120e0c;
+      border-radius: 34px;
+      padding: 8px;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 0 2px rgba(212, 154, 69, 0.35);
+      position: relative;
+    }
+    #game-stage {
+      width: 100%;
+      height: 100%;
+      border-radius: 26px;
+      overflow: hidden;
+      background: #120e0c;
+      position: relative;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      user-select: none;
+      cursor: pointer;
+    }
+    .side-panel {
+      width: 280px;
+      background: rgba(28, 20, 16, 0.85);
+      border: 1px solid rgba(212, 154, 69, 0.28);
+      border-radius: 16px;
+      padding: 20px;
+      line-height: 1.6;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .brand img {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 2px solid #d49a45;
+      object-fit: cover;
+    }
+    .brand h1 { font-size: 18px; color: #ffe08a; }
+    .brand p { font-size: 12px; color: #a8957e; }
+    .tips { list-style: none; font-size: 13px; color: #d8c7b0; }
+    .tips li { margin-bottom: 8px; padding-left: 14px; position: relative; }
+    .tips li::before { content: "✦"; position: absolute; left: 0; color: #e0a943; }
+    .meta {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 220, 170, 0.12);
+      font-size: 11px;
+      color: #8f7d6b;
+    }
+    @media (max-width: 760px) {
+      .side-panel { display: none; }
+      .shell { padding: 0; width: 100%; height: 100%; }
+      .phone-frame {
+        width: 100vw;
+        height: 100vh;
+        max-height: none;
+        border-radius: 0;
+        padding: 0;
+        box-shadow: none;
+      }
+      #game-stage { border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="phone-frame">
+      <div id="game-stage">
+        <canvas id="game-canvas"></canvas>
+      </div>
+    </div>
+    <aside class="side-panel">
+      <div class="brand">
+        <img src="../minigame/assets/avatar.jpg" alt="铁匠造剑铺" />
+        <div>
+          <h1>铁匠造剑铺</h1>
+          <p>微信小游戏同源网页预览</p>
+        </div>
+      </div>
+      <ul class="tips">
+        <li><b>鼓风升温</b>：拉动风箱将炉温升至 80°C+ 白炽态，显著提高成功率。</li>
+        <li><b>节奏落锤</b>：盯准游标命中<b>黄金区</b>连击攒满「入神」槽，触发数锤绝对免碎。</li>
+        <li><b>明牌博弈</b>：随时可收剑售卖或交付江湖委托，碎剑时可用裂龙鳞或 2 秒模拟激励视频挽回。</li>
+        <li><b>幽灵商人</b>：每逢第 3、6、9 日来访，出售稀有遗物与特惠裂龙鳞。</li>
+        <li><b>十二名剑 & 试剑台</b>：收录剑冢图鉴后，可在试剑台滑动挥剑斩竹试锋。</li>
+      </ul>
+      <div class="meta">
+        AppID: wx8e52128359dceac9<br/>
+        核心引擎直载 <code>../minigame/src/*.js</code>（零代码重复）
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    (async function boot() {
+      window.__TIEJIANG_ASSET_BASE__ = '../minigame/';
+      const MODULE_FILES = ['data', 'audio', 'platform', 'engine', 'renderer', 'main'];
+      const sources = {};
+      await Promise.all(
+        MODULE_FILES.map(async (name) => {
+          const res = await fetch('../minigame/src/' + name + '.js?v=' + Date.now());
+          if (!res.ok) throw new Error('Failed to load module: ' + name);
+          sources[name] = await res.text();
+        })
+      );
+
+      const cache = {};
+      function requireModule(id) {
+        const key = id.replace(/^\.\//, '').replace(/\.js$/, '');
+        if (cache[key]) return cache[key].exports;
+        if (!sources[key]) throw new Error('Unknown module: ' + id);
+        const mod = { exports: {} };
+        cache[key] = mod;
+        const fn = new Function('require', 'module', 'exports', sources[key] + '\n//# sourceURL=' + key + '.js');
+        fn(requireModule, mod, mod.exports);
+        return mod.exports;
+      }
+
+      const platform = requireModule('./platform');
+      const { startGame } = requireModule('./main');
+      startGame(platform);
+    })().catch((err) => {
+      console.error('[Tiejiang Boot Error]', err);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "description": "铁匠造剑铺 微信小游戏项目配置",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "preview-screenshots"
+      },
+      {
+        "type": "file",
+        "value": ".DS_Store"
+      }
+    ]
+  },
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": false,
+    "newFeature": true,
+    "autoAudits": false,
+    "showShadowRootInWxmlPanel": false,
+    "compileHotReLoad": false,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "game",
+  "libVersion": "3.5.8",
+  "appid": "wx8e52128359dceac9",
+  "projectname": "tiejiang-zaojianpu",
+  "condition": {}
+}
