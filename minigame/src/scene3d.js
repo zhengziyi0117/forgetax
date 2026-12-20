@@ -660,14 +660,22 @@ function buildSculptedDragonHead(THREE, tex, isBoss) {
     wingShape.quadraticCurveTo(0.65, -0.35, 0, -0.65);
     wingShape.closePath();
     const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1 });
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0x1e0b0f, roughness: 0.72, metalness: 0.15, side: THREE.DoubleSide });
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: 0x2a0e14,
+      map: (tex.dragonScales && tex.dragonScales.map) || null,
+      bumpMap: (tex.dragonScales && tex.dragonScales.bumpMap) || null,
+      bumpScale: 0.03,
+      roughness: 0.94,
+      metalness: 0.04,
+      envMapIntensity: 0.22,
+      side: THREE.DoubleSide
+    });
     wingR = new THREE.Mesh(wingGeo, wingMat);
-    wingR.position.set(0.45, -0.25, -1.25);
-    wingR.rotation.y = -0.38;
-    wingL = wingR.clone();
-    wingL.scale.x = -1;
-    wingL.position.set(-0.45, -0.25, -1.25);
-    wingL.rotation.y = 0.38;
+    wingR.position.set(0.48, -0.22, -0.78);
+    wingR.rotation.y = -0.32;
+    wingL = new THREE.Mesh(wingGeo, wingMat);
+    wingL.position.set(-0.48, -0.22, -0.78);
+    wingL.rotation.y = Math.PI + 0.32;
     g.add(wingL, wingR);
   }
 
@@ -682,7 +690,7 @@ class WorkshopScene3D {
     this.view = view;
     this.engine = engine;
 
-    this.station = 'forge';
+    this.station = 'panorama';
     this.time = 0;
     this.shakeTime = 0;
     this.shakeAmp = 0;
@@ -694,22 +702,21 @@ class WorkshopScene3D {
     this.preheatAnim = { active: false, t: 0 };
     this.bossSlashAnim = { active: false, t: 0, isUltimate: false };
 
-    // Camera presets tuned tightly for 390x844 vertical framing
+    // 16:9 Landscape Panoramic Workshop camera presets (Steam ForgeTax single-screen framing)
     this.cameraTargets = {
-      forge:   { pos: new THREE.Vector3(0.08, 2.24, 3.55), look: new THREE.Vector3(0.02, 1.14, 0.0), fov: 48 },
-      furnace: { pos: new THREE.Vector3(-0.75, 1.98, 1.75), look: new THREE.Vector3(-3.38, 1.48, -0.92), fov: 48 },
-      altar:   { pos: new THREE.Vector3(0.0, 2.18, 1.08), look: new THREE.Vector3(0.0, 1.66, -2.85), fov: 50 },
-      relics:  { pos: new THREE.Vector3(0.28, 2.18, 0.80), look: new THREE.Vector3(3.38, 1.96, -0.90), fov: 52 },
-      boss:    { pos: new THREE.Vector3(0.0, 2.05, 3.35), look: new THREE.Vector3(0.0, 1.75, -2.45), fov: 50 }
+      panorama: { pos: new THREE.Vector3(0.0, 2.26, 3.72), look: new THREE.Vector3(0.0, 1.46, -0.95), fov: 52 },
+      relics:   { pos: new THREE.Vector3(1.12, 2.02, 1.52), look: new THREE.Vector3(3.05, 1.88, -1.18), fov: 46 },
+      boss:     { pos: new THREE.Vector3(0.0, 2.05, 3.12), look: new THREE.Vector3(0.0, 1.75, -2.55), fov: 52 }
     };
-    this.camPos = this.cameraTargets.forge.pos.clone();
-    this.camLook = this.cameraTargets.forge.look.clone();
+    this.camPos = this.cameraTargets.panorama.pos.clone();
+    this.camLook = this.cameraTargets.panorama.look.clone();
 
     // Dynamic state caches
     this.lastSwordSig = '';
     this.lastAltarSig = '';
     this.lastShopSig = '';
     this.lastRackSig = '';
+    this.lastSpareSig = '';
     this.lastBossSwordSig = '';
 
     // Particle pools
@@ -730,6 +737,8 @@ class WorkshopScene3D {
     this._buildFurnace();
     this._buildAltarAndDragon();
     this._buildRelicMachine();
+    this._buildSwordRack();
+    this._buildGhostMerchant();
     this._buildBossArena();
     this._buildAmbientEmbers();
     this._initHudOverlay();
@@ -796,7 +805,7 @@ class WorkshopScene3D {
 
     // Strong flickering furnace hearth light (left)
     this.furnaceLight = new THREE.PointLight(0xff6b1a, 4.6, 11.5, 1.4);
-    this.furnaceLight.position.set(-2.65, 1.55, -0.55);
+    this.furnaceLight.position.set(-2.55, 1.62, -0.58);
     this.scene.add(this.furnaceLight);
 
     // Warm front bounce fill for anvil & sword metallic bevels
@@ -806,7 +815,7 @@ class WorkshopScene3D {
 
     // Impact flash light on anvil strike
     this.impactLight = new THREE.PointLight(0xffd166, 0, 6.0, 1.6);
-    this.impactLight.position.set(0, 1.55, 0.25);
+    this.impactLight.position.set(0, 1.55, 0.62);
     this.scene.add(this.impactLight);
 
     // Cool steel-blue rim light from upper right so forged metal edges pop
@@ -820,8 +829,8 @@ class WorkshopScene3D {
     this.scene.add(this.dragonLight);
 
     // Relic vending machine warm museum interior light
-    this.relicLight = new THREE.PointLight(0xfde68a, 2.0, 6.0, 1.4);
-    this.relicLight.position.set(2.85, 1.95, -0.55);
+    this.relicLight = new THREE.PointLight(0xfde68a, 2.4, 6.8, 1.35);
+    this.relicLight.position.set(2.58, 2.02, -0.58);
     this.scene.add(this.relicLight);
   }
 
@@ -913,7 +922,7 @@ class WorkshopScene3D {
         new THREE.PlaneGeometry(0.76, 0.96),
         new THREE.MeshStandardMaterial({ map: t.calendar, roughness: 0.85, metalness: 0.02 })
       );
-      calMesh.position.set(-1.62, 2.28, -3.28);
+      calMesh.position.set(-1.68, 2.52, -3.26);
       calMesh.rotation.z = 0.03;
       this.scene.add(calMesh);
     }
@@ -967,6 +976,7 @@ class WorkshopScene3D {
     const THREE = this.THREE;
     const t = this.tex;
     this.anvilGroup = new THREE.Group();
+    this.anvilGroup.position.set(0, 0, 0.52);
     this.scene.add(this.anvilGroup);
 
     const oakMat = new THREE.MeshStandardMaterial({
@@ -1091,7 +1101,7 @@ class WorkshopScene3D {
 
     // 3. Cross-Peen Blacksmith Hammer (right side, matching ForgeTax's wrapped handle!)
     this.hammerPivot = new THREE.Group();
-    this.hammerPivot.position.set(0.92, 1.76, 0.18);
+    this.hammerPivot.position.set(1.26, 1.46, 0.22);
     this.anvilGroup.add(this.hammerPivot);
 
     // Contoured ergonomic oak handle (LatheGeometry)
@@ -1142,15 +1152,15 @@ class WorkshopScene3D {
     strikeCap.position.set(-0.78, -0.18, 0);
     this.hammerPivot.add(strikeCap);
 
-    this.hammerPivot.rotation.set(0.12, -0.18, -0.44);
+    this.hammerPivot.rotation.set(0.12, -0.18, -0.26);
   }
 
   _buildFurnace() {
     const THREE = this.THREE;
     const t = this.tex;
     this.furnaceGroup = new THREE.Group();
-    this.furnaceGroup.position.set(-3.38, 0, -0.92);
-    this.furnaceGroup.rotation.y = Math.PI * 0.34;
+    this.furnaceGroup.position.set(-3.16, 0, -1.16);
+    this.furnaceGroup.rotation.y = Math.PI * 0.17;
     this.scene.add(this.furnaceGroup);
 
     const stoneMat = new THREE.MeshStandardMaterial({
@@ -1493,8 +1503,8 @@ class WorkshopScene3D {
     const THREE = this.THREE;
     const t = this.tex;
     this.relicGroup = new THREE.Group();
-    this.relicGroup.position.set(3.38, 0, -0.90);
-    this.relicGroup.rotation.y = -Math.PI * 0.34;
+    this.relicGroup.position.set(3.05, 0, -1.16);
+    this.relicGroup.rotation.y = -Math.PI * 0.17;
     this.scene.add(this.relicGroup);
 
     const oakMat = new THREE.MeshStandardMaterial({
@@ -1535,6 +1545,14 @@ class WorkshopScene3D {
     const baseCab = new THREE.Mesh(new THREE.BoxGeometry(2.38, 1.05, 1.08), oakMat);
     baseCab.position.set(0, 0.525, 0);
     this.relicGroup.add(baseCab);
+    const machineHit = new THREE.Mesh(
+      new THREE.BoxGeometry(2.46, 1.15, 1.2),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    machineHit.position.set(0, 0.58, 0.04);
+    machineHit.userData.pickId = 'relic_machine';
+    this.relicGroup.add(machineHit);
+    this.pickTargets.push(machineHit);
 
     const counterSlab = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.10, 1.18), ironMat);
     counterSlab.position.set(0, 1.08, 0.03);
@@ -1642,6 +1660,99 @@ class WorkshopScene3D {
     }
   }
 
+  _buildSwordRack() {
+    const THREE = this.THREE;
+    const t = this.tex;
+    this.swordRackGroup = new THREE.Group();
+    this.swordRackGroup.position.set(-1.92, 0, -0.35);
+    this.swordRackGroup.rotation.y = 0.28;
+    this.scene.add(this.swordRackGroup);
+
+    const oakMat = new THREE.MeshStandardMaterial({
+      color: 0x472d1b,
+      map: t.oakWood.map || null,
+      bumpMap: t.oakWood.bumpMap || null,
+      bumpScale: 0.02,
+      roughness: 0.82
+    });
+    const ironMat = new THREE.MeshStandardMaterial({
+      color: 0x2d323b,
+      map: t.forgedIron.map || null,
+      roughness: 0.42,
+      metalness: 0.86
+    });
+
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 0.42), oakMat);
+    base.position.set(0, 0.04, 0);
+    base.receiveShadow = true;
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.86, 0.08), oakMat);
+    postL.position.set(-0.40, 0.46, -0.10);
+    const postR = postL.clone();
+    postR.position.x = 0.40;
+    const barTop = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.07, 0.12), oakMat);
+    barTop.position.set(0, 0.82, -0.10);
+    const ironTrim = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.025, 0.14), ironMat);
+    ironTrim.position.set(0, 0.86, -0.10);
+    this.swordRackGroup.add(base, postL, postR, barTop, ironTrim);
+
+    this.spareSwordsMount = new THREE.Group();
+    this.swordRackGroup.add(this.spareSwordsMount);
+  }
+
+  _buildGhostMerchant() {
+    const THREE = this.THREE;
+    this.ghostGroup = new THREE.Group();
+    this.ghostGroup.position.set(-1.84, 1.38, -2.08);
+    this.ghostGroup.rotation.y = 0.36;
+    this.ghostGroup.visible = false;
+    this.scene.add(this.ghostGroup);
+
+    const cloakMat = new THREE.MeshStandardMaterial({
+      color: 0x67e8f9,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 0.65,
+      transparent: true,
+      opacity: 0.48,
+      roughness: 0.4
+    });
+    const voidMat = new THREE.MeshBasicMaterial({ color: 0x030712 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.25, metalness: 0.9 });
+
+    // Hooded floating cloak
+    const robe = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.95, 14, 1, true), cloakMat);
+    robe.position.y = 0.0;
+    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), cloakMat);
+    hood.position.set(0, 0.56, 0);
+    const faceVoid = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), voidMat);
+    faceVoid.position.set(0, 0.55, 0.08);
+    this.ghostGroup.add(robe, hood, faceVoid);
+
+    // Floating brass spirit lantern
+    const lantern = new THREE.Group();
+    lantern.position.set(-0.34, 0.35, 0.14);
+    const lFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.18, 6), brassMat);
+    const lCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xa5f3fc })
+    );
+    lantern.add(lFrame, lCore);
+    this.ghostGroup.add(lantern);
+    this.ghostLantern = lantern;
+
+    this.ghostLight = new THREE.PointLight(0x22d3ee, 1.4, 4.2, 1.6);
+    this.ghostLight.position.set(0, 0.45, 0.25);
+    this.ghostGroup.add(this.ghostLight);
+
+    const ghostHit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 1.35, 0.7),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    ghostHit.position.set(0, 0.25, 0);
+    ghostHit.userData.pickId = 'ghost_merchant';
+    this.ghostGroup.add(ghostHit);
+    this.pickTargets.push(ghostHit);
+  }
+
   _buildBossArena() {
     const THREE = this.THREE;
     const t = this.tex;
@@ -1652,7 +1763,7 @@ class WorkshopScene3D {
     // Full Sculpted 3D Boss Dragon (with wings, curved horns, glowing throat!)
     this.bossDragon = buildSculptedDragonHead(THREE, t, true);
     this.bossDragon.scale.setScalar(1.38);
-    this.bossDragon.position.set(0, 1.82, -2.55);
+    this.bossDragon.position.set(0, 1.86, -1.65);
     this.bossGroup.add(this.bossDragon);
 
     // Hitbox for tapping dragon directly
@@ -1722,6 +1833,9 @@ class WorkshopScene3D {
   attachHudCanvas(hudCanvas) {
     const THREE = this.THREE;
     if (!hudCanvas) return;
+    if (this.hudTexture) {
+      this.hudTexture.dispose();
+    }
     this.hudTexture = new THREE.CanvasTexture(hudCanvas);
     this.hudTexture.minFilter = THREE.LinearFilter;
     this.hudTexture.magFilter = THREE.LinearFilter;
@@ -1729,14 +1843,26 @@ class WorkshopScene3D {
     if (THREE.sRGBEncoding) {
       this.hudTexture.encoding = THREE.sRGBEncoding;
     }
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.hudTexture,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false
-    });
-    this.hudQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
-    this.hudScene.add(this.hudQuad);
+    if (this.hudQuad) {
+      this.hudQuad.material.map = this.hudTexture;
+      this.hudQuad.material.needsUpdate = true;
+    } else {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.hudTexture,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      });
+      this.hudQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+      this.hudScene.add(this.hudQuad);
+    }
+  }
+
+  resize() {
+    this.renderer.setSize(this.view.screenW, this.view.screenH, false);
+    this.renderer.setPixelRatio(this.view.dpr);
+    this.camera.aspect = this.view.screenW / Math.max(1, this.view.screenH);
+    this.camera.updateProjectionMatrix();
   }
 
   markHudDirty() {
@@ -1744,14 +1870,15 @@ class WorkshopScene3D {
   }
 
   setStation(station) {
-    if (this.cameraTargets[station]) {
-      this.station = station;
+    const mapped = (station === 'forge' || station === 'furnace' || station === 'altar') ? 'panorama' : station;
+    if (this.cameraTargets[mapped]) {
+      this.station = mapped;
     }
   }
 
   snapCamera() {
     const bossActive = !!(this.engine.state.boss && this.engine.state.boss.active);
-    const preset = this.cameraTargets[bossActive ? 'boss' : this.station] || this.cameraTargets.forge;
+    const preset = this.cameraTargets[bossActive ? 'boss' : this.station] || this.cameraTargets.panorama;
     this.camPos.copy(preset.pos);
     this.camLook.copy(preset.look);
     this.camera.fov = preset.fov;
@@ -1854,8 +1981,13 @@ class WorkshopScene3D {
     if (!hits.length) return null;
     for (let i = 0; i < hits.length; i++) {
       const id = hits[i].object && hits[i].object.userData && hits[i].object.userData.pickId;
+      if (id === 'bell') return 'bell';
+    }
+    for (let i = 0; i < hits.length; i++) {
+      const id = hits[i].object && hits[i].object.userData && hits[i].object.userData.pickId;
       if (!id) continue;
       if (id === 'dragon_boss' && (!this.engine.state.boss || !this.engine.state.boss.active)) continue;
+      if (id === 'ghost_merchant' && !(this.engine.state.ghostMerchant && this.engine.state.ghostMerchant.active)) continue;
       return id;
     }
     return null;
@@ -1873,7 +2005,7 @@ class WorkshopScene3D {
     const sel = this.engine.getSelectedSword();
 
     // 1. Sync active sword on Anvil & Furnace
-    const swSig = sel ? `${sel.id}:${sel.level}:${sel.preheatCharges}:${this.engine.isFrenzyActiveOn(sel) ? 1 : 0}` : 'none';
+    const swSig = sel ? `${sel.id}:${sel.level}:${sel.preheatLeft}:${this.engine.isFrenzyActiveOn(sel) ? 1 : 0}` : 'none';
     if (swSig !== this.lastSwordSig) {
       this.lastSwordSig = swSig;
       this._clearGroup(this.anvilSwordMount);
@@ -1894,7 +2026,7 @@ class WorkshopScene3D {
         if (isFrenzy) {
           ud.bladeMat.emissive.setHex(0xffb703);
           ud.bladeMat.emissiveIntensity = 1.05 + Math.sin(this.time * 16) * 0.25;
-        } else if (sel.preheatCharges > 0) {
+        } else if (sel.preheatLeft > 0) {
           ud.bladeMat.emissive.setHex(0xff5500);
           ud.bladeMat.emissiveIntensity = 0.65 + Math.sin(this.time * 6) * 0.14;
         } else {
@@ -1903,7 +2035,7 @@ class WorkshopScene3D {
         }
       }
     }
-    this.furnaceSwordMount.visible = !!(sel && (this.station === 'furnace' || this.preheatAnim.active));
+    this.furnaceSwordMount.visible = !!(sel && this.preheatAnim.active);
 
     // 2. Sync Swords physically laid out on Tribute Altar
     const altarSwords = st.swords.filter((s) => s.onAltar);
@@ -1954,14 +2086,31 @@ class WorkshopScene3D {
       }
     }
 
-    // 5. Sync Dragon Boss Mode & Hero Sword
+    // 4b. Sync Spare Swords on Physical 3D Sword Rack
+    const spares = st.swords.filter((s) => !s.onAltar && (!sel || s.id !== sel.id)).slice(0, 4);
+    const spareSig = spares.map((s) => s.id + ':' + s.level).join(',');
+    if (spareSig !== this.lastSpareSig && this.spareSwordsMount) {
+      this.lastSpareSig = spareSig;
+      this._clearGroup(this.spareSwordsMount);
+      for (let i = 0; i < spares.length; i++) {
+        const sw = buildSculptedSword(THREE, this.tex, spares[i].level, { scale: 0.46 });
+        const rx = -0.30 + i * 0.20;
+        sw.position.set(rx, 0.56, -0.02);
+        sw.rotation.set(0.16, 0, Math.PI / 2);
+        this.spareSwordsMount.add(sw);
+      }
+    }
+
+    // 5. Sync Dragon Boss Mode, Ghost Merchant & Hero Sword
     const bossActive = !!(st.boss && st.boss.active);
     this.bossGroup.visible = bossActive;
-    this.anvilGroup.visible = !bossActive && this.station !== 'altar' && this.station !== 'relics';
-    if (this.hammerPivot) this.hammerPivot.visible = !bossActive && this.station === 'forge';
+    this.anvilGroup.visible = !bossActive;
+    if (this.hammerPivot) this.hammerPivot.visible = !bossActive;
     this.altarGroup.visible = !bossActive;
     this.furnaceGroup.visible = !bossActive;
     this.relicGroup.visible = !bossActive;
+    if (this.swordRackGroup) this.swordRackGroup.visible = !bossActive;
+    if (this.ghostGroup) this.ghostGroup.visible = !bossActive && !!(this.engine.state.ghostMerchant && this.engine.state.ghostMerchant.active);
 
     if (bossActive) {
       const bSw = st.swords.find((s) => s.id === st.boss.selectedSwordId) || st.swords[0];
@@ -1988,12 +2137,18 @@ class WorkshopScene3D {
     const bossActive = !!(st.boss && st.boss.active);
 
     // 1. Smooth Camera Panning + Frenzy Push-In + Shake
-    const preset = this.cameraTargets[bossActive ? 'boss' : this.station] || this.cameraTargets.forge;
+    const preset = this.cameraTargets[bossActive ? 'boss' : this.station] || this.cameraTargets.panorama;
     const desiredPos = preset.pos.clone();
     const desiredLook = preset.look.clone();
-    if (!bossActive && this.station === 'forge' && isFrenzy) {
-      desiredPos.z -= 0.42;
-      desiredPos.y -= 0.14;
+    if (!bossActive && this.station === 'panorama' && isFrenzy) {
+      desiredPos.z -= 0.62;
+      desiredPos.y -= 0.18;
+      desiredLook.y -= 0.16;
+      desiredLook.z += 0.65;
+    }
+    if (this.ghostGroup && this.ghostGroup.visible) {
+      this.ghostGroup.position.y = 1.38 + Math.sin(this.time * 2.2) * 0.08;
+      if (this.ghostLantern) this.ghostLantern.position.y = 0.35 + Math.cos(this.time * 3.1) * 0.04;
     }
     const lerpRate = Math.min(1, dt * 6.5);
     this.camPos.lerp(desiredPos, lerpRate);
@@ -2048,10 +2203,10 @@ class WorkshopScene3D {
       const p = Math.min(1, this.hammerAnim.t / this.hammerAnim.duration);
       if (p < 0.28) {
         const k = p / 0.28;
-        this.hammerPivot.rotation.z = -0.44 - k * 0.68;
+        this.hammerPivot.rotation.z = -0.26 - k * 0.72;
       } else if (p < 0.50) {
         const k = (p - 0.28) / 0.22;
-        this.hammerPivot.rotation.z = -1.12 + k * 1.72;
+        this.hammerPivot.rotation.z = -0.98 + k * 1.48;
       } else {
         if (!this.hammerAnim.hitTriggered) {
           this.hammerAnim.hitTriggered = true;
@@ -2059,20 +2214,20 @@ class WorkshopScene3D {
           this.shakeTime = this.hammerAnim.outcome === 'destroy' ? 0.42 : (this.hammerAnim.outcome === 'great' ? 0.24 : 0.12);
           this.shakeAmp = this.hammerAnim.outcome === 'destroy' ? 0.11 : (this.hammerAnim.outcome === 'great' ? 0.065 : 0.03);
           const sparkCol = this.hammerAnim.outcome === 'great' ? 0xfef08a : (this.hammerAnim.outcome === 'destroy' ? 0xf43f5e : (this.hammerAnim.isFrenzy ? 0xffd166 : 0xff8c2b));
-          this._spawnSparks(new this.THREE.Vector3(0.08, 1.24, 0.04), this.hammerAnim.outcome === 'great' ? 32 : 18, sparkCol);
+          this._spawnSparks(new this.THREE.Vector3(0.08, 1.24, 0.56), this.hammerAnim.outcome === 'great' ? 32 : 18, sparkCol);
           if (this.hammerAnim.outcome === 'destroy') {
-            this._spawnShatterShards(new this.THREE.Vector3(0.05, 1.25, 0), 0xf43f5e);
+            this._spawnShatterShards(new this.THREE.Vector3(0.05, 1.25, 0.52), 0xf43f5e);
           }
         }
         const k = (p - 0.50) / 0.50;
-        this.hammerPivot.rotation.z = 0.60 - k * 1.04;
+        this.hammerPivot.rotation.z = 0.50 - k * 0.76;
       }
       if (p >= 1) {
         this.hammerAnim.active = false;
-        this.hammerPivot.rotation.z = -0.44;
+        this.hammerPivot.rotation.z = -0.26;
       }
     } else {
-      this.hammerPivot.rotation.z = -0.44 + Math.sin(this.time * 2.1) * 0.035;
+      this.hammerPivot.rotation.z = -0.26 + Math.sin(this.time * 2.1) * 0.035;
     }
 
     if (this.flashIntensity > 0) {
@@ -2161,8 +2316,8 @@ class WorkshopScene3D {
       if (bUd.jawGroup) bUd.jawGroup.rotation.x = 0.22 + Math.sin(this.time * 3.8) * 0.14;
       if (bUd.wingL && bUd.wingR) {
         const flap = Math.sin(this.time * 3.4) * 0.28;
-        bUd.wingL.rotation.y = 0.38 + flap;
-        bUd.wingR.rotation.y = -0.38 - flap;
+        bUd.wingL.rotation.y = Math.PI + 0.32 + flap;
+        bUd.wingR.rotation.y = -0.32 - flap;
       }
 
       if (this.bossSlashAnim.active) {
