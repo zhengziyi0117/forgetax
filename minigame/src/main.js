@@ -1,30 +1,91 @@
 'use strict';
 
+const THREE = require('../libs/three.min');
 const { SoundEngine } = require('./audio');
 const { ForgeTaxEngine } = require('./engine');
-const { ForgeTaxRenderer } = require('./renderer');
+const { WorkshopScene3D } = require('./scene3d');
+const { Hud2D } = require('./hud2d');
 
 function startGame(platform) {
-  const view = platform.createMainCanvas();
+  const view = platform.createMainCanvas({ webgl: true });
   if (!view) return null;
 
   const sound = new SoundEngine(platform);
   const engine = new ForgeTaxEngine(platform, sound);
-  const renderer = new ForgeTaxRenderer(view, engine);
-
-  // 暴露调试钩子（仅浏览器预览与自动化验收使用）
-  if (typeof window !== 'undefined') {
-    window.__FORGETAX__ = { engine, renderer, view };
+  const scene3d = new WorkshopScene3D(THREE, platform, view, engine);
+  const hud = new Hud2D(platform, view, engine);
+  if (hud.canvas) {
+    scene3d.attachHudCanvas(hud.canvas);
   }
 
-  function handleTap(x, y) {
-    sound.unlock();
-    const hit = renderer.hitTest(x, y);
-    if (!hit) return;
+  let station = 'forge';
+  let merchantOpen = false;
 
-    const id = hit.id;
-    const d = hit.data || {};
+  function setStation(next) {
+    if (next === 'forge' || next === 'furnace' || next === 'altar' || next === 'relics' || next === 'boss') {
+      station = next;
+      merchantOpen = false;
+      engine.activeTab = next === 'furnace' ? 'forge' : next;
+      engine.floaters = [];
+      scene3d.setStation(next);
+    }
+  }
 
+  function performStrike() {
+    const sw = engine.getSelectedSword();
+    const wasFrenzy = !!(sw && engine.isFrenzyActiveOn(sw));
+    const res = engine.strikeSelectedSword();
+    if (res && res.ok) {
+      const nowFrenzy = !!(sw && engine.isFrenzyActiveOn(sw));
+      scene3d.triggerHammerStrike(res.outcome || 'success', wasFrenzy || nowFrenzy);
+    }
+    return res;
+  }
+
+  function performPreheat() {
+    const res = engine.preheatSelectedSword();
+    if (res && res.ok) {
+      scene3d.triggerPreheat();
+    }
+    return res;
+  }
+
+  function performRingBell() {
+    const res = engine.ringTributeBell();
+    if (res && res.ok) {
+      scene3d.triggerBellRing(!res.passed);
+      if (res.bossStarted) {
+        setStation('boss');
+      }
+    }
+    return res;
+  }
+
+  function performBossAttack(useUltimate) {
+    const res = engine.attackDragon(useUltimate);
+    if (res && res.ok) {
+      scene3d.triggerBossSlash(!!useUltimate);
+    }
+    return res;
+  }
+
+  // Expose debug / verification hook on browser
+  if (typeof window !== 'undefined') {
+    window.__FORGETAX__ = {
+      engine,
+      scene3d,
+      hud,
+      view,
+      setStation,
+      openMerchant: (open) => { merchantOpen = !!open; },
+      performStrike,
+      performPreheat,
+      performRingBell,
+      performBossAttack
+    };
+  }
+
+  function handleHudAction(id, d) {
     if (id === 'toggle_mute') {
       sound.setMuted(!sound.muted);
       return;
@@ -34,67 +95,33 @@ function startGame(platform) {
       return;
     }
 
-    // 底部/快捷页签（切换页签时清空飘字与火花，避免遮挡目标页）
-    if (id === 'tab_forge' || id === 'tab_relics' || id === 'tab_altar' || id === 'tab_merchant') {
-      engine.activeTab = id.replace('tab_', '');
-      engine.floaters = [];
-      engine.particles = [];
-      sound.playClick();
-      return;
-    }
+    // 4-Station camera switcher + Ghost Merchant
+    if (id === 'station_furnace' || id === 'goto_furnace') { setStation('furnace'); sound.playClick(); return; }
+    if (id === 'station_forge') { setStation('forge'); sound.playClick(); return; }
+    if (id === 'station_altar') { setStation('altar'); sound.playClick(); return; }
+    if (id === 'station_relics') { setStation('relics'); sound.playClick(); return; }
+    if (id === 'open_merchant') { merchantOpen = !merchantOpen; sound.playClick(); return; }
+    if (id === 'close_merchant') { merchantOpen = false; sound.playClick(); return; }
 
-    // 初始三选一遗物
-    if (id === 'pick_starter') {
-      engine.selectStarterRelic(d.relicId);
-      return;
-    }
+    // Day 1 Starter Relic 3-choose-1
+    if (id === 'pick_starter') { engine.selectStarterRelic(d.relicId); return; }
 
-    // 打铁主界面
-    if (id === 'strike') {
-      engine.strikeSelectedSword();
-      return;
-    }
-    if (id === 'preheat') {
-      engine.preheatSelectedSword();
-      return;
-    }
-    if (id === 'select_sword') {
-      engine.selectSword(d.swordId);
-      return;
-    }
+    // Forging & Furnace
+    if (id === 'strike') { performStrike(); return; }
+    if (id === 'preheat') { performPreheat(); return; }
+    if (id === 'select_sword') { engine.selectSword(d.swordId); return; }
     if (id === 'toggle_altar_selected') {
       const sw = engine.getSelectedSword();
       if (sw) engine.toggleSwordOnAltar(sw.id);
       return;
     }
-    if (id === 'use_regret') {
-      engine.useRegretClock();
-      return;
-    }
-    if (id === 'use_stardust') {
-      engine.useCoolStardust();
-      return;
-    }
+    if (id === 'use_regret') { engine.useRegretClock(); return; }
+    if (id === 'use_stardust') { engine.useCoolStardust(); return; }
 
-    // 遗物售卖机 & 遗物架
-    if (id === 'inspect_relic') {
-      engine.inspectedRelicId = (engine.inspectedRelicId === d.relicId) ? null : d.relicId;
-      sound.playClick();
-      return;
-    }
-    if (id === 'buy_relic_open') {
-      engine.openSwordPaymentForRelic(d.relicId);
-      return;
-    }
-    if (id === 'toggle_pay_sword') {
-      engine.togglePaymentSword(d.swordId);
-      return;
-    }
-    if (id === 'close_pay_modal') {
-      engine.swordPaymentModal = null;
-      sound.playClick();
-      return;
-    }
+    // Relic Vending Machine & 8-slot Rack
+    if (id === 'buy_relic_open') { engine.openSwordPaymentForRelic(d.relicId); return; }
+    if (id === 'toggle_pay_sword') { engine.togglePaymentSword(d.swordId); return; }
+    if (id === 'close_pay_modal') { engine.swordPaymentModal = null; sound.playClick(); return; }
     if (id === 'confirm_pay_relic') {
       if (engine.swordPaymentModal) {
         engine.buyShopRelic(engine.swordPaymentModal.relicId, engine.swordPaymentModal.selectedIds);
@@ -111,43 +138,93 @@ function startGame(platform) {
       }
       return;
     }
-    if (id === 'close_replace_modal') {
-      engine.relicReplaceModal = null;
-      sound.playClick();
-      return;
-    }
-    if (id === 'reroll_gold') {
-      engine.rerollRelicShop(false);
-      return;
-    }
-    if (id === 'reroll_ad') {
-      engine.rerollRelicShop(true);
-      return;
-    }
+    if (id === 'close_replace_modal') { engine.relicReplaceModal = null; sound.playClick(); return; }
+    if (id === 'reroll_gold') { engine.rerollRelicShop(false); return; }
+    if (id === 'reroll_ad') { engine.rerollRelicShop(true); return; }
 
-    // 碎剑挽回弹窗
+    // Shatter Rescue modal
     if (id === 'rescue_scale') { engine.rescueWithDragonScale(); return; }
     if (id === 'rescue_clock') { engine.useRegretClock(); return; }
     if (id === 'rescue_ad') { engine.rescueWithRewardedAd(); return; }
     if (id === 'confirm_shatter') { engine.confirmShatter(); return; }
 
-    // 贡台 & 贡铃
+    // Tribute Altar & Brass Bell
     if (id === 'toggle_altar') { engine.toggleSwordOnAltar(d.swordId); return; }
-    if (id === 'ring_bell') { engine.ringTributeBell(); return; }
+    if (id === 'ring_bell') { performRingBell(); return; }
     if (id === 'close_day_report') { engine.state.dayReport = null; sound.playClick(); return; }
 
-    // 幽灵商人
+    // Ghost Merchant
     if (id === 'buy_ghost') { engine.buyGhostItem(d.itemId); return; }
 
-    // 屠龙终局战
-    if (id === 'boss_attack') { engine.attackDragon(false); return; }
-    if (id === 'boss_ultimate') { engine.attackDragon(true); return; }
+    // Day 24 Dragon Boss Finale
+    if (id === 'boss_attack') { performBossAttack(false); return; }
+    if (id === 'boss_ultimate') { performBossAttack(true); return; }
     if (id === 'boss_select_sword') { engine.selectBossSword(d.swordId); return; }
-    if (id === 'retry_boss') { engine.startDragonBoss(); return; }
-    if (id === 'continue_endless') { engine.continueEndlessMode(); return; }
+    if (id === 'retry_boss') { engine.startDragonBoss(); setStation('boss'); return; }
+    if (id === 'continue_endless') { engine.continueEndlessMode(); setStation('forge'); return; }
 
-    // 重开
-    if (id === 'restart_run') { engine.restartRun(); return; }
+    // Restart
+    if (id === 'restart_run') {
+      engine.restartRun();
+      merchantOpen = false;
+      setStation('forge');
+      return;
+    }
+  }
+
+  function handleTap(x, y) {
+    sound.unlock();
+
+    // 1. HUD hit-test first (modals, buttons, sword rack, camera tabs)
+    const hit = hud.hitTest(x, y);
+    if (hit) {
+      handleHudAction(hit.id, hit.data || {});
+      return;
+    }
+
+    // 2. If a modal is open, don't raycast through it into the 3D scene
+    if (hud.hasBlockingModal()) return;
+
+    // 3. Raycaster 3D object picking!
+    const ndcX = (x / view.logicalW) * 2 - 1;
+    const ndcY = -(y / view.logicalH) * 2 + 1;
+    const pickId = scene3d.pickAt(ndcX, ndcY);
+
+    if (pickId === 'anvil') {
+      if (station !== 'forge') setStation('forge');
+      else performStrike();
+      return;
+    }
+    if (pickId === 'furnace') {
+      if (station !== 'furnace') setStation('furnace');
+      else performPreheat();
+      return;
+    }
+    if (pickId === 'bell') {
+      performRingBell();
+      return;
+    }
+    if (pickId === 'altar') {
+      if (station !== 'altar') {
+        setStation('altar');
+      } else {
+        const sw = engine.getSelectedSword();
+        if (sw) engine.toggleSwordOnAltar(sw.id);
+      }
+      return;
+    }
+    if (pickId && pickId.indexOf('relic_slot_') === 0) {
+      const idx = parseInt(pickId.replace('relic_slot_', ''), 10);
+      const slot = engine.state.shopRelics[idx];
+      if (slot && !slot.bought) {
+        engine.openSwordPaymentForRelic(slot.id);
+      }
+      return;
+    }
+    if (pickId === 'dragon_boss' && engine.state.boss && engine.state.boss.active) {
+      performBossAttack(false);
+      return;
+    }
   }
 
   platform.bindInput(view, {
@@ -161,13 +238,25 @@ function startGame(platform) {
     const now = Date.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
     lastTs = now;
+
     engine.update(dt);
-    renderer.render(dt);
+    if (engine.state.boss && engine.state.boss.active && station !== 'boss') {
+      station = 'boss';
+      scene3d.setStation('boss');
+    } else if ((!engine.state.boss || !engine.state.boss.active) && station === 'boss') {
+      station = 'forge';
+      scene3d.setStation('forge');
+    }
+
+    scene3d.update(dt);
+    hud.render(station, merchantOpen);
+    scene3d.markHudDirty();
+    scene3d.render();
     platform.requestFrame(loop);
   }
   platform.requestFrame(loop);
 
-  return { engine, renderer, view };
+  return { engine, scene3d, hud, view };
 }
 
 module.exports = { startGame };

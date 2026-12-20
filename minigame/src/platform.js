@@ -13,7 +13,7 @@ function getViewportMetrics() {
     const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const screenW = info.windowWidth || 390;
     const screenH = info.windowHeight || 844;
-    const dpr = Math.min(info.pixelRatio || 2, 3);
+    const dpr = Math.min(info.pixelRatio || 2, 2);
     let topSafe = (info.safeArea && info.safeArea.top) ? info.safeArea.top : (info.statusBarHeight || 24);
     try {
       if (typeof wx.getMenuButtonBoundingClientRect === 'function') {
@@ -32,13 +32,61 @@ function getViewportMetrics() {
     const host = document.getElementById('game-stage');
     const screenW = host ? host.clientWidth : Math.min(window.innerWidth, 430);
     const screenH = host ? host.clientHeight : Math.min(window.innerHeight, 860);
-    const dpr = Math.min(window.devicePixelRatio || 2, 3);
+    const dpr = Math.min(window.devicePixelRatio || 2, 2);
     return { screenW, screenH, dpr, topSafe: 10, bottomSafe: 10 };
   }
   return { screenW: 390, screenH: 844, dpr: 1, topSafe: 10, bottomSafe: 10 };
 }
 
-function createMainCanvas() {
+function ensureThreeShims(canvas) {
+  if (!canvas) return;
+  if (!canvas.style) {
+    canvas.style = { width: '', height: '' };
+  }
+  if (typeof canvas.addEventListener !== 'function') {
+    canvas.addEventListener = function () {};
+  }
+  if (typeof canvas.removeEventListener !== 'function') {
+    canvas.removeEventListener = function () {};
+  }
+  if (typeof canvas.setAttribute !== 'function') {
+    canvas.setAttribute = function () {};
+  }
+  if (typeof globalThis !== 'undefined' && isWeChat) {
+    if (typeof globalThis.window === 'undefined') {
+      globalThis.window = globalThis;
+    }
+    if (typeof globalThis.document === 'undefined') {
+      globalThis.document = {
+        createElement: function (tag) {
+          if (tag === 'canvas') return createOffscreenCanvas(256, 256);
+          return { style: {}, addEventListener: function () {}, removeEventListener: function () {} };
+        },
+        createElementNS: function (_ns, tag) {
+          if (tag === 'canvas') return createOffscreenCanvas(256, 256);
+          return { style: {}, addEventListener: function () {}, removeEventListener: function () {} };
+        }
+      };
+    }
+  }
+}
+
+function createOffscreenCanvas(w, h) {
+  let c = null;
+  if (isWeChat) {
+    c = wx.createCanvas();
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+  } else if (isBrowser) {
+    c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+  }
+  return c;
+}
+
+function createMainCanvas(opts) {
+  const useWebGL = !!(opts && opts.webgl);
   const metrics = getViewportMetrics();
   const logicalW = 390;
   const aspect = metrics.screenH / Math.max(1, metrics.screenW);
@@ -66,7 +114,8 @@ function createMainCanvas() {
     return null;
   }
 
-  const ctx = canvas.getContext('2d');
+  ensureThreeShims(canvas);
+  const ctx = useWebGL ? null : canvas.getContext('2d');
   return {
     canvas,
     ctx,
@@ -223,7 +272,6 @@ function showRewardedVideoAd(reason, callbacks) {
   if (isWeChat && typeof wx.createRewardedVideoAd === 'function') {
     const adUnitId = AD_UNIT_IDS.rewardedRescue;
     if (!adUnitId || adUnitId.indexOf('xxxx') !== -1) {
-      // 未配置正式广告位时，在开发者工具内降级走演示倒计时，方便测试
       if (onSimulate) {
         onSimulate(reason, onReward, onCancel);
         return;
@@ -266,7 +314,6 @@ function showRewardedVideoAd(reason, callbacks) {
     }
   }
 
-  // 浏览器预览环境：走 2 秒画布内模拟激励视频
   if (onSimulate) {
     onSimulate(reason, onReward, onCancel);
   } else {
@@ -308,6 +355,8 @@ module.exports = {
   isWeChat,
   isBrowser,
   AD_UNIT_IDS,
+  ensureThreeShims,
+  createOffscreenCanvas,
   createMainCanvas,
   bindInput,
   storage,
