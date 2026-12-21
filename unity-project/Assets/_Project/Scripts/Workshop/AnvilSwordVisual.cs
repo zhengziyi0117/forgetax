@@ -30,12 +30,12 @@ namespace ForgeTax.Workshop
         public List<string> formMeshIds = new List<string>();
 
         [Header("Sprite layout (anvil broad-face)")]
-        [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(72f, 90f, -8f);
-        [SerializeField] private float _spriteScale = 1.02f;
+        [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(52f, 0f, -90f);
+        [SerializeField] private float _spriteScale = 0.56f;
 
         [Header("Hammer Animation")]
-        [SerializeField] private float _hammerRestAngle = -38f;
-        [SerializeField] private float _hammerHitAngle = 8f;
+        [SerializeField] private float _hammerRestAngle = 0f;
+        [SerializeField] private float _hammerHitAngle = 28f;
         [SerializeField] private float _hammerReturnSpeed = 22f;
 
         private float _swingProgress;
@@ -379,11 +379,11 @@ namespace ForgeTax.Workshop
             {
                 _swingProgress = Mathf.Max(0f, _swingProgress - Time.deltaTime * _hammerReturnSpeed);
                 float angle = Mathf.Lerp(_hammerRestAngle, _hammerHitAngle, Mathf.Sin(_swingProgress * Mathf.PI));
-                hammerPivot.localRotation = Quaternion.Euler(angle, 0f, 0f);
+                hammerPivot.localRotation = Quaternion.Euler(0f, 0f, angle);
             }
             else
             {
-                hammerPivot.localRotation = Quaternion.Euler(_hammerRestAngle, 0f, 0f);
+                hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _hammerRestAngle);
             }
         }
     }

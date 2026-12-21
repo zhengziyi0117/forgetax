@@ -19,6 +19,10 @@ namespace ForgeTax.UI
         public RectTransform handle;
         public float handleRange = 46f;
         public float deadZone = 0.08f;
+        public Image backgroundImage;
+        public Image handleImage;
+        [Range(0.15f, 1f)] public float idleAlpha = 0.34f;
+        [Range(0.35f, 1f)] public float activeAlpha = 0.80f;
 
         private int _activePointerId = int.MinValue;
         private Vector2 _value;
@@ -30,6 +34,9 @@ namespace ForgeTax.UI
         private void Awake()
         {
             if (background == null) background = transform as RectTransform;
+            if (backgroundImage == null && background != null) backgroundImage = background.GetComponent<Image>();
+            if (handleImage == null && handle != null) handleImage = handle.GetComponent<Image>();
+            ApplyVisualAlpha(false);
         }
 
         private void OnDisable()
@@ -70,6 +77,7 @@ namespace ForgeTax.UI
         {
             if (_activePointerId != int.MinValue && _activePointerId != pointerId) return;
             _activePointerId = pointerId;
+            ApplyVisualAlpha(true);
             UpdateStick(screenPos, cam);
         }
 
@@ -93,8 +101,10 @@ namespace ForgeTax.UI
                 return;
             }
 
+            // Always measure relative to rect.center so center touch yields (0,0) regardless of pivot.
+            Vector2 delta = localPoint - background.rect.center;
             float radius = Mathf.Max(16f, handleRange);
-            Vector2 clamped = Vector2.ClampMagnitude(localPoint, radius);
+            Vector2 clamped = Vector2.ClampMagnitude(delta, radius);
             Vector2 norm = clamped / radius;
             if (norm.magnitude < deadZone)
             {
@@ -109,6 +119,23 @@ namespace ForgeTax.UI
             }
         }
 
+        private void ApplyVisualAlpha(bool active)
+        {
+            float a = active ? activeAlpha : idleAlpha;
+            if (backgroundImage != null)
+            {
+                Color c = backgroundImage.color;
+                c.a = a;
+                backgroundImage.color = c;
+            }
+            if (handleImage != null)
+            {
+                Color c = handleImage.color;
+                c.a = Mathf.Clamp01(a + 0.14f);
+                handleImage.color = c;
+            }
+        }
+
         public void ResetStick()
         {
             _activePointerId = int.MinValue;
@@ -117,6 +144,7 @@ namespace ForgeTax.UI
             {
                 handle.anchoredPosition = Vector2.zero;
             }
+            ApplyVisualAlpha(false);
         }
     }
 }

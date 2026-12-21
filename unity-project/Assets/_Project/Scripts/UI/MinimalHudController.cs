@@ -74,6 +74,8 @@ namespace ForgeTax.UI
         public Text starterHintBannerText;
         public GameObject aimPromptRoot;
         public Text aimPromptText;
+        public Image crosshairImage;
+        public RectTransform crosshairRect;
         public Text toastText;
 
         [Header("Contextual Bottom-Right Action Buttons (Hidden While Roaming)")]
@@ -272,11 +274,11 @@ namespace ForgeTax.UI
             if (topCornerStripRect != null)
                 topCornerStripRect.anchoredPosition = new Vector2(18f + leftInset, -(14f + topInset));
             if (stationLabelRect != null)
-                stationLabelRect.anchoredPosition = new Vector2(-topRightOffset, -(14f + topInset));
+                stationLabelRect.gameObject.SetActive(false); // Keep top-right 100% clear for WeChat capsule
             if (topBannerRect != null)
-                topBannerRect.anchoredPosition = new Vector2(0f, -(64f + topInset));
+                topBannerRect.anchoredPosition = new Vector2(0f, -(14f + topInset));
             if (virtualJoystickRect != null)
-                virtualJoystickRect.anchoredPosition = new Vector2(36f + leftInset, 28f + bottomInset);
+                virtualJoystickRect.anchoredPosition = new Vector2(140f + leftInset, 130f + bottomInset);
             if (bottomActionBarRect != null)
                 bottomActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 22f + bottomInset);
             if (relicActionBarRect != null)
@@ -337,11 +339,21 @@ namespace ForgeTax.UI
             _proximityInteractable = nearby;
             _activeContextTarget = aimed != null ? aimed : nearby;
 
+            bool hasAim = aimed != null && (_controller == null || !_controller.HasBlockingModalOpen());
+            if (crosshairRect != null)
+            {
+                crosshairRect.localScale = hasAim ? Vector3.one * 1.45f : Vector3.one;
+            }
+            if (crosshairImage != null)
+            {
+                crosshairImage.color = hasAim
+                    ? new Color(1.0f, 0.88f, 0.46f, 0.95f)
+                    : new Color(1.0f, 1.0f, 1.0f, 0.55f);
+            }
             if (aimPromptRoot != null && aimPromptText != null)
             {
-                bool showAim = aimed != null && _controller != null && !_controller.HasBlockingModalOpen();
-                aimPromptRoot.SetActive(showAim);
-                if (showAim)
+                aimPromptRoot.SetActive(hasAim);
+                if (hasAim)
                 {
                     aimPromptText.text = !string.IsNullOrEmpty(aimed.actionHint) ? aimed.actionHint : aimed.displayName;
                 }
@@ -395,22 +407,24 @@ namespace ForgeTax.UI
             var st = engine.State;
             bool needStarter = st.StarterRelicChoices != null && st.StarterRelicChoices.Count > 0;
 
-            if (cornerInfoText != null)
+            string shortStation;
+            switch (station)
             {
-                string mode = st.EndlessMode ? "无尽" : $"契约 {st.Day}/{ForgeData.ContractDays}";
-                cornerInfoText.text =
-                    $"第 {st.Day} 天 ({mode})  ·  金币 {ForgeData.FormatGold(st.Gold)} G  ·  遗物 {st.Relics.Count}/{ForgeData.MaxRelicSlots}  ·  怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
+                case WorkshopStation.AnvilAndProbBoard: shortStation = "铁砧区"; break;
+                case WorkshopStation.FurnaceAndCalendar: shortStation = "熔炉区"; break;
+                case WorkshopStation.DragonAltarAndBell: shortStation = "巨龙祭坛"; break;
+                default: shortStation = "商摊区"; break;
             }
 
-            if (stationNameText != null)
+            if (cornerInfoText != null)
             {
-                switch (station)
-                {
-                    case WorkshopStation.AnvilAndProbBoard: stationNameText.text = "工坊 · 铁砧区"; break;
-                    case WorkshopStation.FurnaceAndCalendar: stationNameText.text = "工坊 · 熔炉区"; break;
-                    case WorkshopStation.DragonAltarAndBell: stationNameText.text = "工坊 · 巨龙祭坛"; break;
-                    default: stationNameText.text = "工坊 · 贩卖机商摊"; break;
-                }
+                cornerInfoText.text =
+                    $"第 {st.Day} 天 · {shortStation}  |  {ForgeData.FormatGold(st.Gold)} G  ·  遗物 {st.Relics.Count}/{ForgeData.MaxRelicSlots}  ·  怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
+            }
+
+            if (stationLabelRect != null)
+            {
+                stationLabelRect.gameObject.SetActive(false);
             }
 
             if (starterHintBanner != null)
@@ -418,7 +432,7 @@ namespace ForgeTax.UI
                 starterHintBanner.SetActive(needStarter);
                 if (needStarter && starterHintBannerText != null)
                 {
-                    starterHintBannerText.text = "走向右前方遗物台，点击底座挑选初始遗物";
+                    starterHintBannerText.text = "前往遗物台 · 3选1";
                 }
             }
 

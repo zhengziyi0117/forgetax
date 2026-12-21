@@ -158,15 +158,9 @@ namespace ForgeTax.Workshop
                     statusBadgeText.text = $"【熔炉预热护盾：剩余 {sw.PreheatLeft} 锤免碎】";
                     statusBadgeText.color = new Color(1f, 0.56f, 0.20f, 1f);
                 }
-                else if (sw.Strikes == 0)
-                {
-                    statusBadgeText.text = "点「熔炉预热」前3锤免碎  ·  点铁砧或「锻造」落锤";
-                    statusBadgeText.color = new Color(0.78f, 0.82f, 0.88f, 1f);
-                }
                 else
                 {
-                    statusBadgeText.text = $"已锻打 {sw.Strikes} 锤  ·  点铁砧或长按「锻造」连打";
-                    statusBadgeText.color = new Color(0.75f, 0.78f, 0.82f, 1f);
+                    statusBadgeText.text = string.Empty;
                 }
             }
 

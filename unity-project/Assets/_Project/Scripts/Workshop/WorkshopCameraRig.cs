@@ -21,9 +21,9 @@ namespace ForgeTax.Workshop
     public sealed class WorkshopCameraRig : MonoBehaviour
     {
         [Header("First-Person Spawn & Movement")]
-        [SerializeField] private Vector3 _spawnPosition = new Vector3(0.35f, 1.62f, -0.35f);
-        [SerializeField] private float _spawnYaw = 14f;
-        [SerializeField] private float _spawnPitch = 6f;
+        [SerializeField] private Vector3 _spawnPosition = new Vector3(0.05f, 1.66f, -0.88f);
+        [SerializeField] private float _spawnYaw = 2f;
+        [SerializeField] private float _spawnPitch = 5f;
         [SerializeField] private float _moveSpeed = 2.65f;
         [SerializeField] private float _lookSensitivity = 0.22f;
         [SerializeField] private float _minPitch = -35f;
@@ -36,8 +36,8 @@ namespace ForgeTax.Workshop
         [SerializeField] private float _maxZ = 2.55f;
 
         [Header("FOV & Feel")]
-        [SerializeField] private float _baseFov = 52f;
-        [SerializeField] private float _frenzyFov = 56f;
+        [SerializeField] private float _baseFov = 54f;
+        [SerializeField] private float _frenzyFov = 58f;
         [SerializeField] private float _fovSmoothSpeed = 7f;
 
         // Station anchor points in world XZ for proximity/look context detection

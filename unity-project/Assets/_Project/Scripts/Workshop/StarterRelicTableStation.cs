@@ -35,6 +35,18 @@ namespace ForgeTax.Workshop
             CaptureBasePositions();
         }
 
+        private void Start()
+        {
+            if (!_activeChoice)
+            {
+                ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
+                if (ctrl != null && ctrl.Engine != null)
+                {
+                    Refresh(ctrl.Engine);
+                }
+            }
+        }
+
         private void CaptureBasePositions()
         {
             if (_basePosCaptured || floatingCrystals == null) return;
@@ -121,7 +133,7 @@ namespace ForgeTax.Workshop
                     interactables[i].kind = InteractableKind.StarterRelic;
                     interactables[i].slotIndex = i;
                     interactables[i].displayName = def.Name;
-                    interactables[i].actionHint = $"点击拿取：{def.Name} · {def.ShortDesc}";
+                    interactables[i].actionHint = $"{def.Name} · {def.ShortDesc}";
                 }
             }
         }

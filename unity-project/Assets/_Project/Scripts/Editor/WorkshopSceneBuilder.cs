@@ -33,89 +33,138 @@ namespace ForgeTax.Editor
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Warm mobile-readable forge atmosphere (brightened for Linear WebGL mobile screens)
+            // Warm mobile-readable forge atmosphere (crisp PBR brick walls, ZERO murky fog)
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.24f, 0.21f, 0.20f);
-            RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(0.07f, 0.06f, 0.08f);
-            RenderSettings.fogDensity = 0.028f;
+            RenderSettings.ambientLight = new Color(0.44f, 0.37f, 0.31f);
+            DynamicGI.UpdateEnvironment();
+            RenderSettings.fog = false;
+            RenderSettings.fogColor = new Color(0.08f, 0.06f, 0.06f);
+            RenderSettings.fogDensity = 0.001f;
 
             Font uiFont = ForgeFontProvider.GetFont();
 
-            // Shared URP Lit materials (fallback to Standard if URP not yet bound)
-            Material matDarkForgeStone = CreateUrpMaterial("Mat_DarkForgeStone", new Color(0.11f, 0.11f, 0.13f), 0.06f, 0.22f);
-            Material matAnvilIron = CreateUrpMaterial("Mat_AnvilCastIron", new Color(0.15f, 0.16f, 0.18f), 0.78f, 0.36f);
-            Material matHammerIron = CreateUrpMaterial("Mat_HammerCastIron", new Color(0.14f, 0.15f, 0.17f), 0.82f, 0.38f);
-            Material matHammerLeather = CreateUrpMaterial("Mat_HammerLeather", new Color(0.16f, 0.11f, 0.08f), 0.05f, 0.24f);
-            Material matCarvedStone = CreateUrpMaterial("Mat_CarvedGrayStone", new Color(0.56f, 0.55f, 0.53f), 0.04f, 0.20f);
-            Material matMatteIronBar = CreateUrpMaterial("Mat_MatteForgedIron", new Color(0.14f, 0.15f, 0.17f), 0.62f, 0.24f);
-            Material matAltarWood = CreateUrpMaterial("Mat_AltarDarkWood", new Color(0.15f, 0.11f, 0.09f), 0.04f, 0.26f);
-            Material matBellBase = CreateUrpMaterial("Mat_BellDarkBase", new Color(0.10f, 0.10f, 0.12f), 0.25f, 0.28f);
-            Material matBrass = CreateUrpMaterial("Mat_Brass", new Color(0.85f, 0.66f, 0.22f), 0.90f, 0.72f);
-            Material matBlade = CreateUrpMaterial("Mat_SwordBlade", new Color(0.75f, 0.78f, 0.84f), 0.92f, 0.78f);
+            // Shared URP Lit PBR materials with 1024^2 Albedo + Normal maps bound via BindPbrMaps()
+            Material matDarkForgeStone = CreateUrpMaterial("Mat_DarkForgeStone", new Color(0.68f, 0.58f, 0.50f), 0.04f, 0.20f);
+            BindPbrMaps(matDarkForgeStone, "brick", 0.04f, 0.22f, new Vector2(3.6f, 1.9f), 0.34f);
+
+            Material matFloorStone = CreateUrpMaterial("Mat_FloorForgeStone", new Color(0.46f, 0.41f, 0.37f), 0.06f, 0.20f);
+            BindPbrMaps(matFloorStone, "brick", 0.06f, 0.20f, new Vector2(4.2f, 4.2f), 0.16f);
+
+            Material matCeilingStone = CreateUrpMaterial("Mat_CeilingForgeStone", new Color(0.30f, 0.27f, 0.25f), 0.04f, 0.16f);
+            BindPbrMaps(matCeilingStone, "brick", 0.04f, 0.16f, new Vector2(3.5f, 3.5f));
+
+            Material matAnvilIron = CreateUrpMaterial("Mat_AnvilCastIron", new Color(0.24f, 0.26f, 0.30f), 0.72f, 0.48f);
+            BindPbrMaps(matAnvilIron, "metal", 0.74f, 0.44f, new Vector2(2.0f, 2.0f));
+
+            Material matHammerIron = CreateUrpMaterial("Mat_HammerCastIron", new Color(0.28f, 0.30f, 0.34f), 0.78f, 0.50f);
+            BindPbrMaps(matHammerIron, "metal", 0.80f, 0.48f, new Vector2(2.0f, 2.0f));
+
+            Material matHammerLeather = CreateUrpMaterial("Mat_HammerLeather", new Color(0.72f, 0.52f, 0.34f), 0.04f, 0.30f);
+            BindPbrMaps(matHammerLeather, "wood", 0.04f, 0.30f, new Vector2(1.5f, 1.5f));
+
+            Material matCarvedStone = CreateUrpMaterial("Mat_CarvedGrayStone", new Color(0.68f, 0.65f, 0.61f), 0.04f, 0.22f);
+            BindPbrMaps(matCarvedStone, "brick", 0.04f, 0.22f, new Vector2(1.6f, 1.6f));
+
+            Material matMatteIronBar = CreateUrpMaterial("Mat_MatteForgedIron", new Color(0.36f, 0.38f, 0.42f), 0.68f, 0.34f);
+            BindPbrMaps(matMatteIronBar, "metal", 0.68f, 0.34f, new Vector2(2.0f, 2.0f));
+
+            Material matAltarWood = CreateUrpMaterial("Mat_AltarDarkWood", new Color(0.82f, 0.62f, 0.44f), 0.04f, 0.28f);
+            BindPbrMaps(matAltarWood, "wood", 0.04f, 0.28f, new Vector2(1.8f, 1.8f), 0.26f);
+
+            Material matBellBase = CreateUrpMaterial("Mat_BellDarkBase", new Color(0.30f, 0.32f, 0.36f), 0.52f, 0.36f);
+            BindPbrMaps(matBellBase, "metal", 0.52f, 0.36f, new Vector2(1.5f, 1.5f));
+
+            Material matBrass = CreateUrpMaterial("Mat_Brass", new Color(0.94f, 0.76f, 0.32f), 0.86f, 0.72f);
+            BindPbrMaps(matBrass, "metal", 0.86f, 0.72f, new Vector2(2.0f, 2.0f));
+
+            Material matBlade = CreateUrpMaterial("Mat_SwordBlade", new Color(0.80f, 0.83f, 0.88f), 0.90f, 0.78f);
+            BindPbrMaps(matBlade, "metal", 0.90f, 0.78f, new Vector2(2.0f, 2.0f));
+
             Material matPitchBlack = CreateUrpMaterial("Mat_PitchBlack", new Color(0.01f, 0.01f, 0.01f), 0.0f, 0.0f);
-            Material matFurnaceGlow = CreateUrpMaterial("Mat_FurnaceEmbers", new Color(0.95f, 0.30f, 0.05f), 0.0f, 0.1f, new Color(1f, 0.35f, 0.06f) * 2.5f);
-            Material matDragonRed = CreateUrpMaterial("Mat_DragonRed", new Color(0.85f, 0.05f, 0.05f), 0.0f, 0.4f, new Color(1f, 0.08f, 0.05f) * 2.5f);
-            Material matVendingBody = CreateUrpMaterial("Mat_VendingIndustrial", new Color(0.18f, 0.24f, 0.26f), 0.65f, 0.40f);
+            Material matFurnaceGlow = CreateUrpMaterial("Mat_FurnaceEmbers", new Color(0.98f, 0.36f, 0.06f), 0.0f, 0.12f, new Color(1f, 0.38f, 0.08f) * 2.6f);
+            Material matDragonRed = CreateUrpMaterial("Mat_DragonRed", new Color(0.88f, 0.06f, 0.05f), 0.0f, 0.40f, new Color(1f, 0.08f, 0.05f) * 2.5f);
+
+            Material matVendingBody = CreateUrpMaterial("Mat_VendingIndustrial", new Color(0.34f, 0.44f, 0.46f), 0.62f, 0.42f);
+            BindPbrMaps(matVendingBody, "metal", 0.62f, 0.42f, new Vector2(2.0f, 2.0f));
+
             Material matVendingGlass = CreateUrpMaterial("Mat_VendingGlassBay", new Color(0.88f, 0.78f, 0.56f), 0.10f, 0.65f, new Color(0.95f, 0.82f, 0.52f) * 0.65f);
             Material matGhost = CreateUrpMaterial("Mat_GhostMerchant", new Color(0.55f, 0.80f, 0.95f), 0.0f, 0.35f, new Color(0.35f, 0.65f, 0.85f) * 0.9f);
 
-            // 1. Workshop Room Shell (Dark charcoal/slate forge stone, zero bright red brick)
+            // 1. Workshop Room Shell (Warm aged masonry brick walls + stone floor, shadowCastingMode.Off so interior lights & directional fill reach the brick walls!)
             CreateAnchorRoot("WorkshopRoom", Vector3.zero, out GameObject roomPlaceholder);
-            CreatePrimitive("Floor", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, -0.1f, 0), new Vector3(9f, 0.2f, 9f), matDarkForgeStone);
-            CreatePrimitive("Ceiling", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 4.1f, 0), new Vector3(9f, 0.2f, 9f), matDarkForgeStone);
-            CreatePrimitive("Wall_North_Anvil", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, 4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone);
-            CreatePrimitive("Wall_West_Furnace", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(-4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 9f), matDarkForgeStone);
-            CreatePrimitive("Wall_South_Dragon", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, -4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone);
-            CreatePrimitive("Wall_East_Vending", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 9f), matDarkForgeStone);
+            GameObject[] shellParts = new GameObject[]
+            {
+                CreatePrimitive("Floor", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, -0.1f, 0), new Vector3(9f, 0.2f, 9f), matFloorStone),
+                CreatePrimitive("Ceiling", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 4.1f, 0), new Vector3(9f, 0.2f, 9f), matCeilingStone),
+                CreatePrimitive("Wall_North_Anvil", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, 4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone),
+                CreatePrimitive("Wall_West_Furnace", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(-4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 9f), matDarkForgeStone),
+                CreatePrimitive("Wall_South_Dragon", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, -4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone),
+                CreatePrimitive("Wall_East_Vending", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 9f), matDarkForgeStone)
+            };
+            foreach (GameObject sp in shellParts)
+            {
+                var r = sp.GetComponent<Renderer>();
+                if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
 
-            // 2. First-Person Camera Rig (Tight Steam ft-2 / ft-5 framing: FOV 39, positioned so wall board + anvil + sword fill 16:9 without floor/stump)
+            // 2. First-Person Camera Rig (Clean 1280x720 framing: full unclipped calendar + prob board + anvil + hand-painted sword + starter relic table)
             GameObject rigObj = new GameObject("WorkshopCameraRig");
-            rigObj.transform.position = new Vector3(0.35f, 1.62f, -0.35f);
-            rigObj.transform.eulerAngles = new Vector3(6f, 14f, 0f);
+            rigObj.transform.position = new Vector3(0.05f, 1.66f, -0.88f);
+            rigObj.transform.eulerAngles = new Vector3(5f, 2f, 0f);
             WorkshopCameraRig cameraRig = rigObj.AddComponent<WorkshopCameraRig>();
 
             GameObject camObj = new GameObject("Main Camera");
             camObj.tag = "MainCamera";
             camObj.transform.SetParent(rigObj.transform, false);
             Camera cam = camObj.AddComponent<Camera>();
-            cam.fieldOfView = 52f;
+            cam.fieldOfView = 54f;
             cam.nearClipPlane = 0.1f;
             cam.farClipPlane = 40f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.03f, 0.03f, 0.04f);
             camObj.AddComponent<AudioListener>();
 
-            // 3. Station 0 (North +Z): Dark Cast-Iron Anvil (no wooden stump) + Sword + Grounded Cast-Iron Hammer + Wall Probability Board + 7x5 Calendar
+            // 3. Station 0 (North +Z): Dark Cast-Iron Anvil (no wooden stump) + Hand-Painted Sword Sprite + Grounded Single Hammer + Wall Probability Board + 7x5 Calendar
             GameObject stationAnvil = new GameObject("Station0_AnvilAndProbBoard");
-            GameObject anvilRootObj = CreateAnchorRoot("Anvil", new Vector3(0f, 0f, 2.0f), out GameObject anvilPh, stationAnvil.transform);
-            CreateInteractHitVolume(anvilRootObj.transform, "Anvil_InteractHit", new Vector3(0.10f, 0.65f, 0f), new Vector3(1.72f, 1.30f, 1.12f), InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
-            // Dark weathered cast-iron anvil body, top working face (y=1.18), and horn — wooden stump Anvil_Base removed completely
+            GameObject anvilRootObj = CreateAnchorRoot("Anvil", new Vector3(-0.15f, 0f, 1.95f), out GameObject anvilPh, stationAnvil.transform);
+            CreateInteractHitVolume(anvilRootObj.transform, "Anvil_InteractHit", new Vector3(0.08f, 0.65f, 0f), new Vector3(1.75f, 1.32f, 1.12f), InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
+            // Sleek tapered forged-iron anvil pedestal under Anvil.obj's anvil_body (replaces unwanted wooden stump)
+            CreatePrimitive("Anvil_CastIronBase", PrimitiveType.Cube, anvilRootObj.transform, new Vector3(0.02f, 0.32f, 0f), new Vector3(0.54f, 0.52f, 0.34f), matAnvilIron);
+            CreatePrimitive("Anvil_CastIronFoot", PrimitiveType.Cube, anvilRootObj.transform, new Vector3(0.02f, 0.06f, 0f), new Vector3(0.82f, 0.12f, 0.48f), matAnvilIron);
+            // Graybox fallback placeholder (hidden once Anvil.obj binds)
             CreatePrimitive("Anvil_Waist", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 0.68f, 0f), new Vector3(0.76f, 0.42f, 0.44f), matAnvilIron);
             GameObject anvilTopObj = CreatePrimitive("Anvil_Top", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 1.03f, 0f), new Vector3(1.22f, 0.30f, 0.50f), matAnvilIron);
             AddInteractable(anvilTopObj, InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
             CreatePrimitive("Anvil_Horn", PrimitiveType.Cylinder, anvilPh.transform, new Vector3(0.74f, 1.05f, 0f), new Vector3(0.22f, 0.24f, 0.22f), matAnvilIron, new Vector3(0f, 0f, 90f));
 
-            // Sword centered on anvil face (anvil at z=2, top face y=1.18); placeholder until form sprite/mesh swap
-            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(0.04f, 1.24f, 2.0f), out GameObject swordPh, stationAnvil.transform);
-            swordPh.transform.localEulerAngles = new Vector3(22f, 0f, 0f);
+            // Hand-painted 2D Sword Sprite resting squarely on top of the forged-iron anvil face (matching Steam ForgeTax / v9)
+            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(-0.18f, 1.25f, 1.93f), out GameObject swordPh, stationAnvil.transform);
+            swordRoot.transform.localEulerAngles = new Vector3(52f, 0f, -90f);
+            swordRoot.transform.localScale = Vector3.one * 0.56f;
             GameObject bladeObj = CreatePrimitive("SwordBlade", PrimitiveType.Cube, swordPh.transform, new Vector3(0.15f, 0.03f, 0f), new Vector3(1.05f, 0.05f, 0.22f), matBlade);
             AddInteractable(bladeObj, InteractableKind.Anvil, 0, "铁砧剑胚", "点击锻造 · 长按连打");
-            CreatePrimitive("SwordGuard", PrimitiveType.Cube, swordPh.transform, new Vector3(-0.38f, 0.03f, 0f), new Vector3(0.08f, 0.07f, 0.42f), matBrass);
-            CreatePrimitive("SwordHandle", PrimitiveType.Cylinder, swordPh.transform, new Vector3(-0.55f, 0.03f, 0f), new Vector3(0.06f, 0.16f, 0.06f), matHammerLeather, new Vector3(0, 0, 90));
+            swordPh.SetActive(false);
 
-            // Dark cast-iron heavy forge hammer resting solidly grounded on the right horn/rear of the anvil (y=1.18, zero floating gap)
-            GameObject hammerRoot = CreateAnchorRoot("Hammer", new Vector3(0.56f, 1.18f, 1.92f), out GameObject hammerPh, stationAnvil.transform);
-            hammerPh.transform.localEulerAngles = new Vector3(0f, -24f, -14f);
+            GameObject swordSpriteObj = new GameObject("SwordSprite");
+            swordSpriteObj.transform.SetParent(swordRoot.transform, false);
+            swordSpriteObj.transform.localPosition = Vector3.zero;
+            swordSpriteObj.transform.localRotation = Quaternion.identity;
+            swordSpriteObj.transform.localScale = Vector3.one;
+            SpriteRenderer swordSr = swordSpriteObj.AddComponent<SpriteRenderer>();
+            swordSr.sprite = LoadStarterSwordSprite();
+            swordSr.sortingOrder = 5;
+            Shader spriteShader = Shader.Find("Sprites/Default");
+            if (spriteShader != null) swordSr.sharedMaterial = new Material(spriteShader);
+
+            // Single textured blacksmith hammer resting cleanly on the right horn of the anvil (100% clear of wall prob board)
+            GameObject hammerRoot = CreateAnchorRoot("Hammer", new Vector3(0.56f, 1.16f, 1.98f), out GameObject hammerPh, stationAnvil.transform);
             CreatePrimitive("HammerHead", PrimitiveType.Cube, hammerPh.transform, new Vector3(0f, 0.08f, 0f), new Vector3(0.30f, 0.16f, 0.17f), matHammerIron);
-            CreatePrimitive("HammerCollar", PrimitiveType.Cube, hammerPh.transform, new Vector3(0f, 0.18f, 0f), new Vector3(0.10f, 0.05f, 0.10f), matHammerIron);
-            CreatePrimitive("HammerHandle", PrimitiveType.Cylinder, hammerPh.transform, new Vector3(0f, 0.42f, 0f), new Vector3(0.048f, 0.24f, 0.048f), matHammerLeather);
-            CreatePrimitive("HammerLeatherWrap", PrimitiveType.Cylinder, hammerPh.transform, new Vector3(0f, 0.56f, 0f), new Vector3(0.054f, 0.11f, 0.054f), matHammerLeather);
+            CreatePrimitive("HammerHandle", PrimitiveType.Cylinder, hammerPh.transform, new Vector3(0.24f, 0.06f, 0f), new Vector3(0.048f, 0.26f, 0.048f), matHammerLeather, new Vector3(0f, 0f, 90f));
 
             // Spark particle system over anvil
             GameObject sparkObj = new GameObject("AnvilSparks");
             sparkObj.transform.SetParent(stationAnvil.transform, false);
-            sparkObj.transform.position = new Vector3(0f, 1.24f, 2.0f);
+            sparkObj.transform.position = new Vector3(-0.10f, 1.26f, 1.95f);
             ParticleSystem sparks = sparkObj.AddComponent<ParticleSystem>();
             var mainPs = sparks.main;
             mainPs.playOnAwake = false;
@@ -129,14 +178,17 @@ namespace ForgeTax.Editor
             shapePs.shapeType = ParticleSystemShapeType.Hemisphere;
             shapePs.radius = 0.15f;
 
-            // Main directional fill + bright rim spotlight over anvil + cool steel rim + sword glow light
-            CreateLight("Workshop_MainFillLight", LightType.Directional, new Vector3(0f, 4.5f, 0f), new Vector3(42f, -24f, 0f), new Color(0.98f, 0.93f, 0.86f), 0.95f, 30f, stationAnvil.transform);
-            CreateLight("Anvil_RimSpotLight", LightType.Spot, new Vector3(-0.35f, 3.1f, 1.35f), new Vector3(68f, 8f, 0f), new Color(1f, 0.86f, 0.68f), 8.5f, 11f, stationAnvil.transform);
-            CreateLight("Anvil_SteelRimLight", LightType.Point, new Vector3(1.15f, 2.18f, 1.45f), Vector3.zero, new Color(0.80f, 0.87f, 0.96f), 4.4f, 7.0f, stationAnvil.transform);
-            Light swordLight = CreateLight("Sword_GlowLight", LightType.Point, new Vector3(0f, 1.38f, 2.0f), Vector3.zero, new Color(1f, 0.58f, 0.24f), 1.35f, 4.2f, stationAnvil.transform);
+            // Warm forge lighting: shadow-free directional fill illuminating masonry brick walls + anvil warm spot + forge glow + relic table key light
+            Light mainFill = CreateLight("Workshop_MainFillLight", LightType.Directional, new Vector3(0f, 4.5f, 0f), new Vector3(28f, 6f, 0f), new Color(1.0f, 0.90f, 0.78f), 1.15f, 30f, stationAnvil.transform);
+            mainFill.shadows = LightShadows.None;
+            CreateLight("Anvil_RimSpotLight", LightType.Spot, new Vector3(-0.20f, 3.1f, 1.05f), new Vector3(60f, 4f, 0f), new Color(1f, 0.86f, 0.64f), 11.5f, 12f, stationAnvil.transform);
+            CreateLight("NorthWall_ForgeGlow", LightType.Point, new Vector3(0.0f, 2.25f, 2.55f), Vector3.zero, new Color(1.0f, 0.78f, 0.52f), 4.5f, 10.0f, stationAnvil.transform);
+            CreateLight("RelicTable_WarmKeyLight", LightType.Point, new Vector3(1.75f, 1.95f, 1.05f), Vector3.zero, new Color(1.0f, 0.90f, 0.74f), 4.5f, 7.5f, stationAnvil.transform);
+            Light swordLight = CreateLight("Sword_GlowLight", LightType.Point, new Vector3(-0.10f, 1.40f, 1.95f), Vector3.zero, new Color(1f, 0.62f, 0.28f), 1.55f, 4.5f, stationAnvil.transform);
 
             AnvilSwordVisual anvilVisual = stationAnvil.AddComponent<AnvilSwordVisual>();
             anvilVisual.bladeRenderer = bladeObj.GetComponent<Renderer>();
+            anvilVisual.swordSprite = swordSr;
             anvilVisual.formMeshFilter = bladeObj.GetComponent<MeshFilter>();
             anvilVisual.swordRoot = swordRoot.transform;
             anvilVisual.hammerPivot = hammerRoot.transform;
@@ -305,12 +357,11 @@ namespace ForgeTax.Editor
 
             // Save scene & add to EditorBuildSettings
 
-            // Auto-bind ALL sculpted OBJ 3D models from Assets/_Project/Models/
+            // Auto-bind sculpted OBJ 3D models with per-part PBR materials (NO Sword.obj over hand-painted sprite, NO duplicate AssetSwapAnchor spawn!)
             var stationBindings = new (string objName, string modelFile, Material mat, Vector3 localPos, Vector3 localEuler, Vector3 localScale)[]
             {
                 ("Anvil", "Anvil.obj", matAnvilIron, Vector3.zero, Vector3.zero, Vector3.one),
-                ("Sword", "Sword.obj", matBlade, Vector3.zero, new Vector3(22f, 0f, 0f), Vector3.one),
-                ("Hammer", "Hammer.obj", matHammerIron, new Vector3(0f, 0.34f, 0f), new Vector3(0f, -24f, -14f), Vector3.one),
+                ("Hammer", "Hammer.obj", matHammerIron, new Vector3(0.06f, 0.04f, 0.0f), new Vector3(8f, -15f, -78f), Vector3.one * 0.82f),
                 ("Furnace", "Furnace.obj", matDarkForgeStone, Vector3.zero, Vector3.zero, Vector3.one),
                 ("DragonBars", "DragonBars.obj", matMatteIronBar, Vector3.zero, Vector3.zero, Vector3.one),
                 ("TributeBell", "TributeBell.obj", matBrass, Vector3.zero, Vector3.zero, Vector3.one),
@@ -323,15 +374,28 @@ namespace ForgeTax.Editor
                 if (go != null)
                 {
                     var inst = TryAttachObjModel(go.transform, b.modelFile, b.mat, b.localPos, b.localEuler, b.localScale);
-                    var anchor = go.GetComponent<AssetSwapAnchor>();
-                    if (inst != null && anchor != null && anchor.placeholderRoot != null)
+                    if (inst != null)
                     {
-                        anchor.placeholderRoot.SetActive(false);
+                        AssignPerPartMaterials(inst, b.objName, matDarkForgeStone, matCarvedStone, matAnvilIron, matHammerIron, matHammerLeather, matAltarWood, matBrass, matMatteIronBar, matVendingBody, matFurnaceGlow, matGhost);
+                        if (b.objName == "Anvil")
+                        {
+                            // Remove wooden stump & bands from Anvil.obj so clean cast-iron base + anvil_body matches ForgeTax / v9
+                            foreach (Transform child in inst.GetComponentsInChildren<Transform>(true))
+                            {
+                                string n = child.name.ToLowerInvariant();
+                                if (n.Contains("stump"))
+                                {
+                                    child.gameObject.SetActive(false);
+                                }
+                            }
+                        }
                     }
-                    if (inst != null && b.objName == "Sword" && anvilVisual != null)
+                    var anchor = go.GetComponent<AssetSwapAnchor>();
+                    if (inst != null && anchor != null)
                     {
-                        var mr = inst.GetComponentInChildren<Renderer>();
-                        if (mr != null) anvilVisual.bladeRenderer = mr;
+                        anchor.boundSceneModel = inst;
+                        anchor.customModelPrefab = null;
+                        if (anchor.placeholderRoot != null) anchor.placeholderRoot.SetActive(false);
                     }
                 }
             }
@@ -393,22 +457,28 @@ namespace ForgeTax.Editor
         private static DiegeticWallProbBoard BuildWallProbBoard(Transform parent, Font font)
         {
             // Full Steam ForgeTax ft-2 / ft-5 World-Space Probability Board behind the anvil
-            GameObject canvasObj = CreateWorldCanvas("WallProbBoard_Canvas", parent, new Vector3(0.42f, 2.24f, 4.22f), Vector3.zero, new Vector2(920, 480), 0.0024f);
+            GameObject canvasObj = CreateWorldCanvas("WallProbBoard_Canvas", parent, new Vector3(0.24f, 2.22f, 4.22f), Vector3.zero, new Vector2(920, 480), 0.00235f);
             AddPanelBg(canvasObj.transform, new Color(0.11f, 0.09f, 0.08f, 0.94f));
 
             DiegeticWallProbBoard board = canvasObj.AddComponent<DiegeticWallProbBoard>();
 
-            // Row 1: Sword form name (left) + "+Level" (right)
-            board.swordNameText = AddText(canvasObj.transform, "SwordName", "粗铁剑胚", font, 44, TextAnchor.MiddleLeft, new Color(0.96f, 0.95f, 0.92f), new Vector2(-130, 188), new Vector2(580, 62));
-            board.swordLevelText = AddText(canvasObj.transform, "SwordLevel", "+0", font, 44, TextAnchor.MiddleRight, new Color(0.96f, 0.89f, 0.66f), new Vector2(315, 188), new Vector2(210, 62));
-            board.headerText = AddText(canvasObj.transform, "HeaderSummary", "", font, 16, TextAnchor.MiddleCenter, new Color(0.75f, 0.72f, 0.68f, 0.0f), new Vector2(0, 224), new Vector2(840, 22));
+            // Row 1: Sword form name (left) + "+Level" (right) — verticalOverflow = Overflow so CJK line-height never truncates!
+            board.swordNameText = AddText(canvasObj.transform, "SwordName", "粗铁剑胚", font, 40, TextAnchor.MiddleLeft, new Color(0.98f, 0.96f, 0.92f), new Vector2(-130, 186), new Vector2(580, 72));
+            board.swordNameText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.swordLevelText = AddText(canvasObj.transform, "SwordLevel", "+0", font, 40, TextAnchor.MiddleRight, new Color(0.98f, 0.89f, 0.62f), new Vector2(315, 186), new Vector2(210, 72));
+            board.swordLevelText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.headerText = AddText(canvasObj.transform, "HeaderSummary", "", font, 16, TextAnchor.MiddleCenter, new Color(0.75f, 0.72f, 0.68f, 0.0f), new Vector2(0, 224), new Vector2(840, 26));
 
             // Row 2: TRIBUTE VALUE + GREAT +2 / +X G · 2.5x (left)  |  Large Gold Value (right)
-            board.tributeHeaderText = AddText(canvasObj.transform, "TributeHeader", "TRIBUTE VALUE", font, 20, TextAnchor.MiddleLeft, new Color(0.64f, 0.61f, 0.56f), new Vector2(-240, 132), new Vector2(360, 28));
-            board.tributeValueText = AddText(canvasObj.transform, "TributeValue", "320 G", font, 58, TextAnchor.MiddleRight, Color.white, new Vector2(180, 114), new Vector2(480, 74));
+            board.tributeHeaderText = AddText(canvasObj.transform, "TributeHeader", "TRIBUTE VALUE", font, 19, TextAnchor.MiddleLeft, new Color(0.70f, 0.66f, 0.60f), new Vector2(-240, 132), new Vector2(360, 36));
+            board.tributeHeaderText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.tributeValueText = AddText(canvasObj.transform, "TributeValue", "320 G", font, 52, TextAnchor.MiddleRight, Color.white, new Vector2(180, 114), new Vector2(480, 86));
+            board.tributeValueText.verticalOverflow = VerticalWrapMode.Overflow;
 
-            board.greatBadgeText = AddText(canvasObj.transform, "GreatBadge", "GREAT +2", font, 26, TextAnchor.MiddleLeft, new Color(0.78f, 0.62f, 1.00f), new Vector2(-240, 92), new Vector2(360, 36));
-            board.greatBonusText = AddText(canvasObj.transform, "GreatBonus", "+192 G  ·  2.5x", font, 22, TextAnchor.MiddleLeft, new Color(0.91f, 0.88f, 0.83f), new Vector2(-240, 54), new Vector2(420, 34));
+            board.greatBadgeText = AddText(canvasObj.transform, "GreatBadge", "GREAT +2", font, 24, TextAnchor.MiddleLeft, new Color(0.82f, 0.66f, 1.00f), new Vector2(-240, 92), new Vector2(360, 44));
+            board.greatBadgeText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.greatBonusText = AddText(canvasObj.transform, "GreatBonus", "+192 G  ·  2.5x", font, 21, TextAnchor.MiddleLeft, new Color(0.92f, 0.89f, 0.84f), new Vector2(-240, 54), new Vector2(420, 40));
+            board.greatBonusText.verticalOverflow = VerticalWrapMode.Overflow;
 
             // Row 3: Glowing green FRENZY label + timer/charge readout + 10-pip Frenzy bar (right)
             board.frenzyBannerText = AddText(canvasObj.transform, "FrenzyBanner", "FRENZY", font, 28, TextAnchor.MiddleCenter, new Color(0.50f, 0.96f, 0.66f), new Vector2(10, 56), new Vector2(180, 36));
@@ -428,13 +498,18 @@ namespace ForgeTax.Editor
                 board.frenzyPipImages[i] = img;
             }
 
-            // Row 4: 5-column color-coded odds (破坏 / 损伤 / 维持 / 成功 / 大成功)
+            // Row 4: 5-column color-coded odds (破坏 / 损伤 / 维持 / 成功 / 大成功) — crisp big numbers, Overflow enabled!
             float colY = -44f;
-            board.destroyPctText = AddText(canvasObj.transform, "Destroy", "破坏\n0.0%", font, 26, TextAnchor.MiddleCenter, new Color(1.00f, 0.42f, 0.36f), new Vector2(-340, colY), new Vector2(160, 74));
-            board.damagePctText = AddText(canvasObj.transform, "Damage", "损伤\n14.3%", font, 26, TextAnchor.MiddleCenter, new Color(1.00f, 0.66f, 0.32f), new Vector2(-170, colY), new Vector2(160, 74));
-            board.maintainPctText = AddText(canvasObj.transform, "Maintain", "维持\n23.8%", font, 26, TextAnchor.MiddleCenter, new Color(0.62f, 0.90f, 0.49f), new Vector2(0, colY), new Vector2(160, 74));
-            board.successPctText = AddText(canvasObj.transform, "Success", "成功\n52.4%", font, 26, TextAnchor.MiddleCenter, new Color(0.48f, 0.83f, 1.00f), new Vector2(170, colY), new Vector2(160, 74));
-            board.greatPctText = AddText(canvasObj.transform, "Great", "大成功\n9.5%", font, 26, TextAnchor.MiddleCenter, new Color(1.00f, 0.85f, 0.36f), new Vector2(340, colY), new Vector2(160, 74));
+            board.destroyPctText = AddText(canvasObj.transform, "Destroy", "破坏\n0.0%", font, 28, TextAnchor.MiddleCenter, new Color(1.00f, 0.42f, 0.36f), new Vector2(-340, colY), new Vector2(166, 92));
+            board.damagePctText = AddText(canvasObj.transform, "Damage", "损伤\n0.0%", font, 28, TextAnchor.MiddleCenter, new Color(1.00f, 0.66f, 0.32f), new Vector2(-170, colY), new Vector2(166, 92));
+            board.maintainPctText = AddText(canvasObj.transform, "Maintain", "维持\n0.0%", font, 28, TextAnchor.MiddleCenter, new Color(0.62f, 0.90f, 0.49f), new Vector2(0, colY), new Vector2(166, 92));
+            board.successPctText = AddText(canvasObj.transform, "Success", "成功\n0.0%", font, 28, TextAnchor.MiddleCenter, new Color(0.48f, 0.83f, 1.00f), new Vector2(170, colY), new Vector2(166, 92));
+            board.greatPctText = AddText(canvasObj.transform, "Great", "大成功\n0.0%", font, 28, TextAnchor.MiddleCenter, new Color(1.00f, 0.85f, 0.36f), new Vector2(340, colY), new Vector2(166, 92));
+            board.destroyPctText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.damagePctText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.maintainPctText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.successPctText.verticalOverflow = VerticalWrapMode.Overflow;
+            board.greatPctText.verticalOverflow = VerticalWrapMode.Overflow;
 
             // Row 5: Real 5-segment proportional horizontal color bar
             GameObject barContainer = CreateUiRect("ProbBar_Container", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -118), new Vector2(832, 26), new Vector2(0.5f, 0.5f));
@@ -471,7 +546,7 @@ namespace ForgeTax.Editor
         private static DiegeticCalendarBoard BuildCalendarBoard(Transform parent, Font font)
         {
             // Full 7-column x 5-row (30-Day) Paper Calendar mounted left of the probability board (matches ft-2.jpg)
-            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-1.58f, 2.15f, 4.22f), Vector3.zero, new Vector2(760, 620), 0.0021f);
+            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-1.74f, 2.18f, 4.22f), Vector3.zero, new Vector2(760, 620), 0.00202f);
             AddPanelBg(canvasObj.transform, new Color(0.88f, 0.83f, 0.73f, 0.97f));
 
             DiegeticCalendarBoard cal = canvasObj.AddComponent<DiegeticCalendarBoard>();
@@ -648,8 +723,8 @@ namespace ForgeTax.Editor
         private static StarterRelicTableStation BuildStarterRelicTable(Material matWood, Material matStone, Material matBrass, Font font)
         {
             GameObject root = new GameObject("Station_StarterRelicTable");
-            root.transform.position = new Vector3(1.75f, 0f, 2.05f);
-            root.transform.eulerAngles = new Vector3(0f, -28f, 0f);
+            root.transform.position = new Vector3(1.80f, 0f, 2.28f);
+            root.transform.eulerAngles = new Vector3(0f, -24f, 0f);
 
             StarterRelicTableStation st = root.AddComponent<StarterRelicTableStation>();
             st.tableVisualRoot = root;
@@ -664,7 +739,7 @@ namespace ForgeTax.Editor
             GameObject signCanvas = CreateWorldCanvas("StarterTableSign_Canvas", root.transform, new Vector3(0f, 0.62f, -0.38f), Vector3.zero, new Vector2(560, 90), 0.0022f, true);
             st.tableSignRoot = signCanvas;
             AddPanelBg(signCanvas.transform, new Color(0.12f, 0.09f, 0.06f, 0.92f));
-            st.tableSignText = AddText(signCanvas.transform, "SignTitle", "第 1 天免费初始遗物台（点击 3D 底座拿取）", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.38f), Vector2.zero, new Vector2(540, 76));
+            st.tableSignText = AddText(signCanvas.transform, "SignTitle", "第 1 天 · 初始遗物台", font, 26, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.38f), Vector2.zero, new Vector2(540, 76));
 
             Color[] crystalColors = new Color[]
             {
@@ -700,22 +775,28 @@ namespace ForgeTax.Editor
                 CreatePrimitive("PlinthCollar_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.15f, 0f), new Vector3(0.32f, 0.014f, 0.32f), matBrass);
                 CreatePrimitive("PlinthCup_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.175f, 0f), new Vector3(0.18f, 0.016f, 0.18f), matBrass);
 
-                // Floating sculpted octahedron diamond relic crystal
-                Material matCrystal = CreateUrpMaterial("Mat_StarterRelicCrystal_" + i, crystalColors[i], 0.30f, 0.88f, crystalColors[i] * 1.65f);
-                GameObject crystal = CreateSculptedCrystal("RelicCrystal_" + i, ped.transform, new Vector3(0f, 0.38f, 0f), new Vector3(0.15f, 0.24f, 0.15f), matCrystal);
+                // Crafted distinct 3D fantasy blacksmith relic artifact (NOT a crude octahedron on a grey can!)
+                Material matCore = CreateUrpMaterial("Mat_StarterRelicCore_" + i, crystalColors[i], 0.25f, 0.90f, crystalColors[i] * 1.85f);
+                Material matRelicIron = CreateUrpMaterial("Mat_StarterRelicIron_" + i, new Color(0.32f, 0.34f, 0.38f), 0.82f, 0.52f);
+                BindPbrMaps(matRelicIron, "metal", 0.72f, 0.54f, new Vector2(2f, 2f), 0.28f);
+                GameObject artifact = CreateCraftedRelicArtifact(i, ped.transform, new Vector3(0f, 0.36f, 0f), matRelicIron, matBrass, matStone, matCore, out Renderer coreRenderer);
 
                 // Local-space point light illuminating this pedestal on Station_StarterRelicTable
-                Light pedLight = CreateLocalLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.45f, -0.22f), crystalColors[i], 2.0f, 2.6f, ped.transform);
+                Light pedLight = CreateLocalLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.50f, -0.26f), Color.Lerp(crystalColors[i], new Color(1f, 0.86f, 0.62f), 0.45f), 2.0f, 2.6f, ped.transform);
 
-                // Crisp world-space Chinese plaque above crystal
-                GameObject plaque = CreateWorldCanvas("RelicPlaque_" + i, ped.transform, new Vector3(0f, 0.72f, -0.02f), Vector3.zero, new Vector2(310, 170), 0.00165f, true);
-                AddPanelBg(plaque.transform, new Color(0.06f, 0.07f, 0.11f, 0.90f));
-                Text nameTxt = AddText(plaque.transform, "RelicName", "遗物名称", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.40f), new Vector2(0f, 46f), new Vector2(290f, 50f));
+                // Crisp world-space Chinese plaque above artifact (pre-populated with real starter relic fallback; live-updated on Frame 1)
+                RelicDef previewDef = i < ForgeData.Relics.Length ? ForgeData.Relics[i] : null;
+                string defaultName = previewDef != null ? previewDef.Name : "工坊遗物";
+                string defaultDesc = previewDef != null ? previewDef.ShortDesc : "点击底座拿取此遗物";
+
+                GameObject plaque = CreateWorldCanvas("RelicPlaque_" + i, ped.transform, new Vector3(0f, 0.78f, -0.02f), Vector3.zero, new Vector2(310, 170), 0.00165f, true);
+                AddPanelBg(plaque.transform, new Color(0.08f, 0.07f, 0.09f, 0.92f));
+                Text nameTxt = AddText(plaque.transform, "RelicName", defaultName, font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.40f), new Vector2(0f, 46f), new Vector2(290f, 50f));
                 nameTxt.resizeTextForBestFit = true;
                 nameTxt.resizeTextMinSize = 16;
                 nameTxt.resizeTextMaxSize = 24;
 
-                Text descTxt = AddText(plaque.transform, "RelicDesc", "效果说明", font, 18, TextAnchor.UpperCenter, Color.white, new Vector2(0f, -24f), new Vector2(288f, 96f));
+                Text descTxt = AddText(plaque.transform, "RelicDesc", defaultDesc, font, 18, TextAnchor.UpperCenter, Color.white, new Vector2(0f, -24f), new Vector2(288f, 96f));
                 descTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
                 descTxt.verticalOverflow = VerticalWrapMode.Truncate;
                 descTxt.resizeTextForBestFit = true;
@@ -723,8 +804,8 @@ namespace ForgeTax.Editor
                 descTxt.resizeTextMaxSize = 18;
 
                 st.pedestalRoots[i] = ped;
-                st.floatingCrystals[i] = crystal.transform;
-                st.crystalRenderers[i] = crystal.GetComponent<Renderer>();
+                st.floatingCrystals[i] = artifact.transform;
+                st.crystalRenderers[i] = coreRenderer;
                 st.pedestalLights[i] = pedLight;
                 st.nameTexts[i] = nameTxt;
                 st.descTexts[i] = descTxt;
@@ -785,12 +866,14 @@ namespace ForgeTax.Editor
             Sprite joyKnobSprite = LoadUiSprite("Assets/_Project/Resources/UI/JoystickKnob.png");
             Sprite crosshairSprite = LoadUiSprite("Assets/_Project/Resources/UI/CrosshairDot.png");
 
-            // 1. Subtle tiny circular aim crosshair dot (non-raycast)
-            GameObject crosshairObj = CreateUiRect("CenterCrosshair", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(14, 14), new Vector2(0.5f, 0.5f));
+            // 1. Subtle tiny circular aim crosshair dot (non-raycast; scales & warms when aiming at a 3D interactable)
+            GameObject crosshairObj = CreateUiRect("CenterCrosshair", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(13, 13), new Vector2(0.5f, 0.5f));
             Image crosshairImg = crosshairObj.AddComponent<Image>();
             crosshairImg.sprite = crosshairSprite;
-            crosshairImg.color = Color.white;
+            crosshairImg.color = new Color(1f, 1f, 1f, 0.55f);
             crosshairImg.raycastTarget = false;
+            hud.crosshairImage = crosshairImg;
+            hud.crosshairRect = crosshairObj.GetComponent<RectTransform>();
 
             // 2. Compact aim prompt pill just below center crosshair (non-raycast)
             GameObject aimPrompt = CreateUiRect("AimPromptPill", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -46), new Vector2(540, 44), new Vector2(0.5f, 0.5f));
@@ -805,48 +888,64 @@ namespace ForgeTax.Editor
             hud.aimPromptText.resizeTextMaxSize = 18;
             aimPrompt.SetActive(false);
 
-            // 3. Top-Left minimal status strip (safe-area aware)
-            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, -14), new Vector2(680, 42), new Vector2(0, 1));
-            AddPanelBg(topBar.transform, new Color(0.05f, 0.05f, 0.08f, 0.62f));
+            // 3. Top-Left compact auto-sized status pill (merges Day + Station + Gold + Relics + Rage so Top-Right stays 100% empty for WeChat capsule!)
+            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, -14), new Vector2(460, 36), new Vector2(0, 1));
+            Image topBarBg = topBar.AddComponent<Image>();
+            topBarBg.color = new Color(0.06f, 0.05f, 0.07f, 0.68f);
+            topBarBg.raycastTarget = false;
+            HorizontalLayoutGroup topLayout = topBar.AddComponent<HorizontalLayoutGroup>();
+            topLayout.padding = new RectOffset(14, 14, 4, 4);
+            topLayout.childAlignment = TextAnchor.MiddleLeft;
+            topLayout.childControlWidth = true;
+            topLayout.childControlHeight = true;
+            topLayout.childForceExpandWidth = false;
+            topLayout.childForceExpandHeight = false;
+            ContentSizeFitter topFitter = topBar.AddComponent<ContentSizeFitter>();
+            topFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            topFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
             hud.topCornerStripRect = topBar.GetComponent<RectTransform>();
-            hud.cornerInfoText = AddText(topBar.transform, "CornerInfo", "第 1 天 · 金币 0 G", font, 18, TextAnchor.MiddleLeft, new Color(1f, 0.92f, 0.72f), new Vector2(14, 0), new Vector2(656, 36));
+            hud.cornerInfoText = AddText(topBar.transform, "CornerInfo", "第 1 天 · 铁砧区  |  0 G  ·  遗物 0/8  ·  怒气 0/3", font, 16, TextAnchor.MiddleLeft, new Color(0.98f, 0.91f, 0.74f), Vector2.zero, new Vector2(430, 28));
             hud.cornerInfoText.raycastTarget = false;
 
-            // 4. Top-Right contextual location pill (shifted left of WeChat capsule button via ApplySafeArea)
-            GameObject stationLbl = CreateUiRect("StationLabel", canvasObj.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-188, -14), new Vector2(220, 42), new Vector2(1, 1));
-            AddPanelBg(stationLbl.transform, new Color(0.05f, 0.05f, 0.08f, 0.62f));
+            // 4. Keep Top-Right 100% empty for WeChat landscape capsule (legacy StationLabel disabled)
+            GameObject stationLbl = CreateUiRect("StationLabel", canvasObj.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-188, -14), new Vector2(180, 36), new Vector2(1, 1));
             hud.stationLabelRect = stationLbl.GetComponent<RectTransform>();
-            hud.stationNameText = AddText(stationLbl.transform, "StationName", "工坊 · 铁砧区", font, 18, TextAnchor.MiddleCenter, Color.white, Vector2.zero, new Vector2(204, 36));
+            hud.stationNameText = AddText(stationLbl.transform, "StationText", "", font, 16, TextAnchor.MiddleCenter, new Color(0.88f, 0.92f, 1f), Vector2.zero, new Vector2(160, 28));
             hud.stationNameText.raycastTarget = false;
+            stationLbl.SetActive(false);
 
-            // 5. Non-blocking Top Starter Relic Hint Banner (NO giant fullscreen black startup modal!)
-            GameObject bannerObj = CreateUiRect("StarterHintBanner", canvasObj.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -64), new Vector2(620, 42), new Vector2(0.5f, 1));
+            // 5. Slim Top-Center Guide Banner (high near top edge, NEVER touches WallProbBoard, auto-hides after picking starter relic)
+            GameObject bannerObj = CreateUiRect("StarterHintBanner", canvasObj.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(248, 34), new Vector2(0.5f, 1));
             Image bannerBg = bannerObj.AddComponent<Image>();
-            bannerBg.color = new Color(0.24f, 0.16f, 0.05f, 0.86f);
+            bannerBg.color = new Color(0.22f, 0.15f, 0.06f, 0.78f);
             bannerBg.raycastTarget = false;
             hud.topBannerRect = bannerObj.GetComponent<RectTransform>();
             hud.starterHintBanner = bannerObj;
-            hud.starterHintBannerText = AddText(bannerObj.transform, "StarterHintText", "走向右前方遗物台，点击选择今日免费初始遗物（3选1）", font, 17, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.56f), Vector2.zero, new Vector2(596, 36));
+            hud.starterHintBannerText = AddText(bannerObj.transform, "StarterHintText", "前往遗物台 · 3选1", font, 16, TextAnchor.MiddleCenter, new Color(0.98f, 0.89f, 0.56f), Vector2.zero, new Vector2(232, 28));
             hud.starterHintBannerText.raycastTarget = false;
 
-            // 6. Bottom-Left Circular Translucent Forged-Iron & Aged-Brass Virtual Joystick (zero square box, zero "移动" text)
-            GameObject joyBgObj = CreateUiRect("MobileVirtualJoystick", canvasObj.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(36, 28), new Vector2(148, 148), new Vector2(0, 0));
+            // 6. Bottom-Left Low-Saturation Translucent Circular Joystick (generous safe margin at 140,130; subtle 34% idle alpha -> 80% when pressed)
+            GameObject joyBgObj = CreateUiRect("MobileVirtualJoystick", canvasObj.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(140, 130), new Vector2(140, 140), new Vector2(0.5f, 0.5f));
             Image joyBgImg = joyBgObj.AddComponent<Image>();
             joyBgImg.sprite = joyRingSprite;
-            joyBgImg.color = Color.white;
+            joyBgImg.color = new Color(0.84f, 0.78f, 0.68f, 0.34f);
             joyBgImg.raycastTarget = true;
             hud.virtualJoystickRect = joyBgObj.GetComponent<RectTransform>();
 
-            GameObject joyKnobObj = CreateUiRect("JoystickKnob", joyBgObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(62, 62), new Vector2(0.5f, 0.5f));
+            GameObject joyKnobObj = CreateUiRect("JoystickKnob", joyBgObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56, 56), new Vector2(0.5f, 0.5f));
             Image knobImg = joyKnobObj.AddComponent<Image>();
             knobImg.sprite = joyKnobSprite;
-            knobImg.color = Color.white;
+            knobImg.color = new Color(0.88f, 0.80f, 0.66f, 0.48f);
             knobImg.raycastTarget = false;
 
             MobileVirtualJoystick joy = joyBgObj.AddComponent<MobileVirtualJoystick>();
             joy.background = joyBgObj.GetComponent<RectTransform>();
             joy.handle = joyKnobObj.GetComponent<RectTransform>();
-            joy.handleRange = 46f;
+            joy.backgroundImage = joyBgImg;
+            joy.handleImage = knobImg;
+            joy.idleAlpha = 0.34f;
+            joy.activeAlpha = 0.80f;
+            joy.handleRange = 44f;
             hud.virtualJoystick = joy;
 
             // Attach WeChatTouchBridge directly on MinimalHUD_Canvas (Path B fallback + post-InitSDK WXTouchInputOverride refresh)
@@ -1175,13 +1274,19 @@ namespace ForgeTax.Editor
         private static Material CreateUrpMaterial(string name, Color baseColor, float metallic, float smoothness, Color? emission = null)
         {
             string path = MaterialsDir + "/" + name + ".mat";
-            Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (existing != null) return existing;
-
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool isNew = (mat == null);
+            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null) shader = Shader.Find("Standard");
-
-            Material mat = new Material(shader);
+            if (isNew)
+            {
+                mat = new Material(shader);
+            }
+            else if (shader != null && mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
@@ -1191,7 +1296,13 @@ namespace ForgeTax.Editor
                 mat.EnableKeyword("_EMISSION");
                 mat.SetColor("_EmissionColor", emission.Value);
             }
-            AssetDatabase.CreateAsset(mat, path);
+            else
+            {
+                mat.DisableKeyword("_EMISSION");
+                if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.black);
+            }
+            if (isNew) AssetDatabase.CreateAsset(mat, path);
+            else EditorUtility.SetDirty(mat);
             return mat;
         }
 
@@ -1263,19 +1374,36 @@ namespace ForgeTax.Editor
         private static Texture2D LoadPbrTexture(string fileName, bool isNormalMap)
         {
             string path = TexturesDir + "/" + fileName;
-            if (isNormalMap)
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer != null)
             {
-                var importer = AssetImporter.GetAtPath(path) as TextureImporter;
-                if (importer != null && importer.textureType != TextureImporterType.NormalMap)
+                bool dirty = false;
+                if (isNormalMap && importer.textureType != TextureImporterType.NormalMap)
                 {
                     importer.textureType = TextureImporterType.NormalMap;
-                    importer.SaveAndReimport();
+                    dirty = true;
                 }
+                if (importer.mipmapEnabled)
+                {
+                    importer.mipmapEnabled = false;
+                    dirty = true;
+                }
+                if (importer.maxTextureSize > 512)
+                {
+                    importer.maxTextureSize = 512;
+                    dirty = true;
+                }
+                if (importer.textureCompression != TextureImporterCompression.Uncompressed)
+                {
+                    importer.textureCompression = TextureImporterCompression.Uncompressed;
+                    dirty = true;
+                }
+                if (dirty) importer.SaveAndReimport();
             }
             return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         }
 
-        private static void BindPbrMaps(Material mat, string prefix, float metallic, float smoothness, Vector2 tiling)
+        private static void BindPbrMaps(Material mat, string prefix, float metallic, float smoothness, Vector2 tiling, float warmBounce = 0.24f)
         {
             if (mat == null) return;
             Texture2D albedo = LoadPbrTexture(prefix + "_albedo.jpg", false);
@@ -1284,6 +1412,14 @@ namespace ForgeTax.Editor
             {
                 if (mat.HasProperty("_BaseMap")) { mat.SetTexture("_BaseMap", albedo); mat.SetTextureScale("_BaseMap", tiling); }
                 if (mat.HasProperty("_MainTex")) { mat.SetTexture("_MainTex", albedo); mat.SetTextureScale("_MainTex", tiling); }
+                if (false && warmBounce > 0.001f && mat.HasProperty("_EmissionMap") && mat.HasProperty("_EmissionColor"))
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetTexture("_EmissionMap", albedo);
+                    mat.SetTextureScale("_EmissionMap", tiling);
+                    Color baseCol = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : Color.white;
+                    mat.SetColor("_EmissionColor", new Color(baseCol.r * warmBounce, baseCol.g * warmBounce * 0.92f, baseCol.b * warmBounce * 0.84f, 1f));
+                }
             }
             if (normal != null && mat.HasProperty("_BumpMap"))
             {
@@ -1314,13 +1450,146 @@ namespace ForgeTax.Editor
                     r.sharedMaterial = fallbackMat;
                 }
             }
-            // Attach to AssetSwapAnchor on parent if present so user can still 1-click swap later
+            // Bind as pre-placed scene model on AssetSwapAnchor (NEVER set customModelPrefab here or ExecuteAlways will spawn a duplicate!)
             var anchor = parent.GetComponent<AssetSwapAnchor>();
             if (anchor != null)
             {
-                anchor.customModelPrefab = prefab;
+                anchor.boundSceneModel = inst;
+                anchor.customModelPrefab = null;
             }
             return inst;
+        }
+
+        private static Sprite LoadStarterSwordSprite()
+        {
+            string assetPath = "Assets/_Project/Resources/Swords/worn_sword.png";
+            var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer != null && importer.textureType != TextureImporterType.Sprite)
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spritePixelsPerUnit = 256f;
+                importer.alphaIsTransparency = true;
+                importer.mipmapEnabled = false;
+                importer.SaveAndReimport();
+            }
+            Sprite sp = AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+            if (sp != null) return sp;
+            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+            if (tex != null)
+            {
+                return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 256f);
+            }
+            return null;
+        }
+
+        private static void AssignPerPartMaterials(
+            GameObject modelRoot,
+            string stationName,
+            Material matBrick,
+            Material matCarvedStone,
+            Material matAnvilIron,
+            Material matHammerIron,
+            Material matHammerWood,
+            Material matAltarWood,
+            Material matBrass,
+            Material matMatteIron,
+            Material matVendingBody,
+            Material matFurnaceGlow,
+            Material matGhost)
+        {
+            if (modelRoot == null) return;
+            foreach (var mr in modelRoot.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                string part = mr.gameObject.name.ToLowerInvariant();
+                Material chosen = null;
+                if (part.Contains("coal") || part.Contains("ember")) chosen = matFurnaceGlow;
+                else if (part.Contains("brass") || part.Contains("grip_ring") || part.Contains("dome") || part.Contains("bay_frame") || part.Contains("pommel") || part.Contains("crossguard")) chosen = matBrass;
+                else if (part.Contains("handle") || part.Contains("grip")) chosen = matHammerWood;
+                else if (part.Contains("counter") || part.Contains("slot_trim") || part.Contains("wood")) chosen = matAltarWood;
+                else if (part.Contains("hearth") || part.Contains("arch_stone")) chosen = matBrick;
+                else if (part.Contains("stone_surround")) chosen = matCarvedStone;
+                else if (part.Contains("cloak") || part.Contains("pack") || part.Contains("ghost")) chosen = matGhost;
+                else if (part.Contains("anvil_body")) chosen = matAnvilIron;
+                else if (part.Contains("head") && stationName == "Hammer") chosen = matHammerIron;
+                else if (part.Contains("chassis")) chosen = matVendingBody;
+                else if (part.Contains("iron_bar") || part.Contains("grate") || part.Contains("protruding") || part.Contains("base") || part.Contains("plunger")) chosen = matMatteIron;
+
+                if (chosen != null)
+                {
+                    mr.sharedMaterial = chosen;
+                }
+            }
+        }
+
+        private static GameObject CreateCraftedRelicArtifact(
+            int slotIndex,
+            Transform parent,
+            Vector3 localPos,
+            Material matIron,
+            Material matBrass,
+            Material matStone,
+            Material matCore,
+            out Renderer coreRenderer)
+        {
+            GameObject root = new GameObject("RelicArtifact_" + slotIndex);
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPos;
+            root.transform.localScale = Vector3.one * 1.18f;
+            coreRenderer = null;
+
+            if (slotIndex == 0)
+            {
+                // Slot 0: Forged Runic Medallion Ring — 8-segment forged-iron ring + 4 brass clasps + warm amber ember core
+                int segs = 8;
+                float ringR = 0.145f;
+                for (int s = 0; s < segs; s++)
+                {
+                    float ang = (s / (float)segs) * Mathf.PI * 2f;
+                    float deg = -s * (360f / segs);
+                    Vector3 p = new Vector3(Mathf.Cos(ang) * ringR, Mathf.Sin(ang) * ringR, 0f);
+                    CreatePrimitive("RingSeg_" + s, PrimitiveType.Cube, root.transform, p, new Vector3(0.036f, 0.125f, 0.036f), matIron, new Vector3(0f, 0f, deg));
+                }
+                for (int c = 0; c < 4; c++)
+                {
+                    float ang = c * Mathf.PI * 0.5f;
+                    Vector3 p = new Vector3(Mathf.Cos(ang) * ringR, Mathf.Sin(ang) * ringR, 0f);
+                    CreatePrimitive("RingClasp_" + c, PrimitiveType.Cube, root.transform, p, new Vector3(0.056f, 0.056f, 0.054f), matBrass, new Vector3(0f, 0f, 45f));
+                }
+                CreatePrimitive("MedallionLoop", PrimitiveType.Cylinder, root.transform, new Vector3(0f, 0.185f, 0f), new Vector3(0.05f, 0.02f, 0.05f), matBrass, new Vector3(90f, 0f, 0f));
+                GameObject core = CreateSculptedCrystal("EmberCore", root.transform, Vector3.zero, new Vector3(0.085f, 0.115f, 0.085f), matCore);
+                coreRenderer = core.GetComponent<Renderer>();
+            }
+            else if (slotIndex == 1)
+            {
+                // Slot 1: Enchanted Forge Lantern — brass base & stepped dome roof + 4 wrought-iron pillars + bail handle + soul flame core
+                CreatePrimitive("LanternBase", PrimitiveType.Cylinder, root.transform, new Vector3(0f, -0.115f, 0f), new Vector3(0.20f, 0.022f, 0.20f), matBrass);
+                CreatePrimitive("LanternFoot", PrimitiveType.Cylinder, root.transform, new Vector3(0f, -0.145f, 0f), new Vector3(0.14f, 0.018f, 0.14f), matIron);
+                CreatePrimitive("LanternRoof", PrimitiveType.Cylinder, root.transform, new Vector3(0f, 0.115f, 0f), new Vector3(0.21f, 0.022f, 0.21f), matBrass);
+                CreatePrimitive("LanternCap", PrimitiveType.Cylinder, root.transform, new Vector3(0f, 0.155f, 0f), new Vector3(0.12f, 0.024f, 0.12f), matIron);
+                CreatePrimitive("LanternFinial", PrimitiveType.Sphere, root.transform, new Vector3(0f, 0.195f, 0f), new Vector3(0.05f, 0.05f, 0.05f), matBrass);
+                for (int p = 0; p < 4; p++)
+                {
+                    float ang = (p * 90f + 45f) * Mathf.Deg2Rad;
+                    Vector3 pos = new Vector3(Mathf.Cos(ang) * 0.085f, 0f, Mathf.Sin(ang) * 0.085f);
+                    CreatePrimitive("LanternPillar_" + p, PrimitiveType.Cylinder, root.transform, pos, new Vector3(0.020f, 0.115f, 0.020f), matIron);
+                }
+                GameObject flame = CreateSculptedCrystal("LanternFlame", root.transform, new Vector3(0f, -0.005f, 0f), new Vector3(0.072f, 0.110f, 0.072f), matCore);
+                coreRenderer = flame.GetComponent<Renderer>();
+            }
+            else
+            {
+                // Slot 2: Runic Forgemaster Chalice — stepped brass foot + stem + iron-trimmed cup + crowned amethyst crystal + twin filigree bands
+                CreatePrimitive("ChaliceFoot", PrimitiveType.Cylinder, root.transform, new Vector3(0f, -0.145f, 0f), new Vector3(0.17f, 0.018f, 0.17f), matBrass);
+                CreatePrimitive("ChaliceStem", PrimitiveType.Cylinder, root.transform, new Vector3(0f, -0.085f, 0f), new Vector3(0.045f, 0.065f, 0.045f), matBrass);
+                CreatePrimitive("ChaliceNode", PrimitiveType.Sphere, root.transform, new Vector3(0f, -0.085f, 0f), new Vector3(0.075f, 0.055f, 0.075f), matIron);
+                CreatePrimitive("ChaliceCup", PrimitiveType.Cylinder, root.transform, new Vector3(0f, 0.005f, 0f), new Vector3(0.16f, 0.055f, 0.16f), matIron);
+                CreatePrimitive("ChaliceRim", PrimitiveType.Cylinder, root.transform, new Vector3(0f, 0.055f, 0f), new Vector3(0.185f, 0.014f, 0.185f), matBrass);
+                CreatePrimitive("FiligreeBandA", PrimitiveType.Cube, root.transform, new Vector3(0f, 0.115f, 0f), new Vector3(0.24f, 0.016f, 0.022f), matBrass, new Vector3(0f, 25f, 28f));
+                CreatePrimitive("FiligreeBandB", PrimitiveType.Cube, root.transform, new Vector3(0f, 0.115f, 0f), new Vector3(0.24f, 0.016f, 0.022f), matBrass, new Vector3(0f, -25f, -28f));
+                GameObject gem = CreateSculptedCrystal("ChaliceGem", root.transform, new Vector3(0f, 0.125f, 0f), new Vector3(0.082f, 0.130f, 0.082f), matCore);
+                coreRenderer = gem.GetComponent<Renderer>();
+            }
+            return root;
         }
 
         private static GameObject CreateProceduralLathePart(string name, Transform parent, Vector2[] profile, int radialSegments, Material mat)
