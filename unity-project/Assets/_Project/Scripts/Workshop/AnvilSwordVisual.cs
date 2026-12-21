@@ -18,9 +18,9 @@ namespace ForgeTax.Workshop
         public Transform hammerPivot;
         public ParticleSystem sparkParticles;
         public Light swordGlowLight;
-        [Tooltip("Optional additive rainbow stripe overlay on the sword (great success).")]
+        [Tooltip("Optional additive rainbow gradient overlay on the sword (great success). Auto-created if null.")]
         public SpriteRenderer rainbowOverlay;
-        [Tooltip("Optional world-space label shown on great success (GREAT / 2.5x).")]
+        [Tooltip("Optional world-space label shown on great success (GREAT / 2.5x). Auto-created if null.")]
         public TextMesh greatSuccessLabel;
 
         [Header("Form Meshes (optional fallback)")]
@@ -29,7 +29,7 @@ namespace ForgeTax.Workshop
         public List<string> formMeshIds = new List<string>();
 
         [Header("Sprite layout (anvil broad-face)")]
-        [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(72f, 90f, -8f); // more face-on toward camera
+        [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(72f, 90f, -8f);
         [SerializeField] private float _spriteScale = 1.02f;
 
         [Header("Hammer Animation")]
@@ -45,6 +45,7 @@ namespace ForgeTax.Workshop
         private bool _rainbowActive;
         private readonly Dictionary<string, Mesh> _meshById = new Dictionary<string, Mesh>();
         private readonly Dictionary<string, Sprite> _spriteById = new Dictionary<string, Sprite>();
+        private readonly Dictionary<string, Sprite> _rainbowSpriteById = new Dictionary<string, Sprite>();
 
         private void Awake()
         {
@@ -65,10 +66,112 @@ namespace ForgeTax.Workshop
                 if (formMeshes[i] != null && !string.IsNullOrEmpty(formMeshIds[i]))
                     _meshById[formMeshIds[i]] = formMeshes[i];
             }
+            EnsureRainbowVisuals();
+        }
+
+        private void EnsureRainbowVisuals()
+        {
+            if (rainbowOverlay == null && swordSprite != null)
+            {
+                var go = new GameObject("RainbowOverlay");
+                go.transform.SetParent(swordSprite.transform, false);
+                go.transform.localPosition = new Vector3(0f, 0f, -0.01f);
+                go.transform.localRotation = Quaternion.identity;
+                go.transform.localScale = Vector3.one;
+                rainbowOverlay = go.AddComponent<SpriteRenderer>();
+                rainbowOverlay.sortingLayerID = swordSprite.sortingLayerID;
+                rainbowOverlay.sortingOrder = swordSprite.sortingOrder + 1;
+                var shader = Shader.Find("Sprites/Default");
+                if (shader != null) rainbowOverlay.material = new Material(shader);
+                go.SetActive(false);
+            }
+            if (greatSuccessLabel == null && swordRoot != null)
+            {
+                var go = new GameObject("GreatSuccessLabel");
+                go.transform.SetParent(swordRoot.parent != null ? swordRoot.parent : transform, false);
+                go.transform.localPosition = swordRoot.localPosition + new Vector3(0f, 0.34f, 0.12f);
+                go.transform.localRotation = Quaternion.Euler(-8f, 0f, 0f);
+                go.transform.localScale = Vector3.one * 0.045f;
+                greatSuccessLabel = go.AddComponent<TextMesh>();
+                greatSuccessLabel.text = "GREAT / 2.5x";
+                greatSuccessLabel.fontSize = 64;
+                greatSuccessLabel.fontStyle = FontStyle.Bold;
+                greatSuccessLabel.anchor = TextAnchor.MiddleCenter;
+                greatSuccessLabel.alignment = TextAlignment.Center;
+                greatSuccessLabel.color = new Color(0.96f, 0.91f, 1.0f, 1f);
+                go.SetActive(false);
+            }
+        }
+
+        private Sprite GetOrCreateRainbowSprite(string formId, Sprite baseSprite)
+        {
+            if (string.IsNullOrEmpty(formId)) return baseSprite;
+            if (_rainbowSpriteById.TryGetValue(formId, out var cached) && cached != null)
+                return cached;
+
+            // 1. Prefer pre-baked luminous rainbow sprite if shipped (e.g. coral_altar_blade_rainbow)
+            var loaded = Resources.Load<Sprite>("Swords/" + formId + "_rainbow");
+            if (loaded == null)
+            {
+                var rtex = Resources.Load<Texture2D>("Swords/" + formId + "_rainbow");
+                if (rtex != null)
+                {
+                    rtex.filterMode = FilterMode.Bilinear;
+                    loaded = Sprite.Create(rtex, new Rect(0, 0, rtex.width, rtex.height), new Vector2(0.5f, 0.5f), 256f);
+                }
+            }
+            if (loaded != null)
+            {
+                _rainbowSpriteById[formId] = loaded;
+                return loaded;
+            }
+
+            // 2. Otherwise synthesize a smooth diagonal neon-rainbow gradient masked to the sword silhouette
+            if (baseSprite == null || baseSprite.texture == null) return baseSprite;
+            var srcTex = baseSprite.texture;
+            if (!srcTex.isReadable) return baseSprite;
+
+            int w = srcTex.width;
+            int h = srcTex.height;
+            var pixels = srcTex.GetPixels();
+            var outPixels = new Color[pixels.Length];
+            for (int y = 0; y < h; y++)
+            {
+                float ny = (float)y / Mathf.Max(1, h - 1);
+                for (int x = 0; x < w; x++)
+                {
+                    int idx = y * w + x;
+                    Color p = pixels[idx];
+                    if (p.a <= 0.02f)
+                    {
+                        outPixels[idx] = Color.clear;
+                        continue;
+                    }
+                    float nx = (float)x / Mathf.Max(1, w - 1);
+                    float hue = Mathf.Repeat(ny * 1.45f + nx * 0.75f, 1f);
+                    Color neon = Color.HSVToRGB(hue, 0.85f, 1f);
+                    float lum = 0.299f * p.r + 0.587f * p.g + 0.114f * p.b;
+                    float boost = 0.65f + 0.55f * lum;
+                    outPixels[idx] = new Color(
+                        Mathf.Clamp01(neon.r * boost),
+                        Mathf.Clamp01(neon.g * boost),
+                        Mathf.Clamp01(neon.b * boost),
+                        p.a);
+                }
+            }
+            var gradTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            gradTex.filterMode = FilterMode.Bilinear;
+            gradTex.wrapMode = TextureWrapMode.Clamp;
+            gradTex.SetPixels(outPixels);
+            gradTex.Apply();
+            var genSprite = Sprite.Create(gradTex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), baseSprite.pixelsPerUnit);
+            _rainbowSpriteById[formId] = genSprite;
+            return genSprite;
         }
 
         public void UpdateSwordAppearance(Sword sword, bool frenzyActive)
         {
+            EnsureRainbowVisuals();
             bool hasSword = sword != null;
             if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(hasSword && swordSprite == null);
             if (swordSprite != null) swordSprite.gameObject.SetActive(hasSword);
@@ -147,16 +250,12 @@ namespace ForgeTax.Workshop
             if (rainbowOverlay != null)
             {
                 rainbowOverlay.gameObject.SetActive(_rainbowActive);
-                if (_rainbowActive)
+                if (_rainbowActive && swordSprite != null && swordSprite.sprite != null)
                 {
-                    // Match sword sprite alpha so stripes follow the blade silhouette (not a rectangle).
-                    if (swordSprite != null && swordSprite.sprite != null && rainbowOverlay.sprite != swordSprite.sprite)
-                        rainbowOverlay.sprite = swordSprite.sprite;
-                    float hue = (_rainbowTimer * 1.8f) % 1f;
-                    // Soft additive tint; scene setup should use an additive/transparent material.
-                    var c = Color.HSVToRGB(hue, 0.85f, 1f);
-                    c.a = 0.55f;
-                    rainbowOverlay.color = c;
+                    var rbSpr = GetOrCreateRainbowSprite(_loadedFormId, swordSprite.sprite);
+                    if (rainbowOverlay.sprite != rbSpr) rainbowOverlay.sprite = rbSpr;
+                    float fade = Mathf.Clamp01(1.0f - Mathf.Max(0f, (_rainbowTimer - 1.1f) / 0.5f));
+                    rainbowOverlay.color = new Color(1f, 1f, 1f, 0.92f * fade);
                 }
             }
             if (greatSuccessLabel != null)
@@ -260,7 +359,12 @@ namespace ForgeTax.Workshop
             if (_rainbowActive)
             {
                 _rainbowTimer += Time.deltaTime;
-                if (_rainbowTimer > 1.6f) _rainbowActive = false;
+                if (_rainbowTimer > 1.6f)
+                {
+                    _rainbowActive = false;
+                    if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
+                    if (greatSuccessLabel != null) greatSuccessLabel.gameObject.SetActive(false);
+                }
             }
             if (hammerPivot == null) return;
             if (_swingProgress > 0f)

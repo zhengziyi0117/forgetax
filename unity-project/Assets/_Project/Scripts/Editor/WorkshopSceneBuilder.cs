@@ -421,6 +421,13 @@ namespace ForgeTax.Editor
             hud.secondaryActionButton = CreateButton(bottomBar.transform, "SecondaryBtn", "熔炉预热", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(140, 0), new Vector2(230, 52), new Color(0.14f, 0.36f, 0.52f, 0.90f), out hud.secondaryActionLabel);
             hud.tertiaryActionButton = CreateButton(bottomBar.transform, "TertiaryBtn", "发条回溯", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(380, 0), new Vector2(210, 52), new Color(0.24f, 0.18f, 0.34f, 0.88f), out hud.tertiaryActionLabel);
 
+            // Dedicated non-conflicting relic action strip above bottom bar (Crystal Ball + Two-Faced Altar)
+            GameObject relicBar = CreateUiRect("RelicActionBar", canvasObj.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 86), new Vector2(660, 48), new Vector2(0.5f, 0));
+            hud.crystalBallActionButton = CreateButton(relicBar.transform, "CrystalBallBtn", "水晶球揭示", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-160, 0), new Vector2(300, 44), new Color(0.20f, 0.34f, 0.54f, 0.92f), out hud.crystalBallActionLabel);
+            hud.discardAltarActionButton = CreateButton(relicBar.transform, "DiscardAltarBtn", "丢弃双面祭坛", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(160, 0), new Vector2(300, 44), new Color(0.46f, 0.18f, 0.32f, 0.92f), out hud.discardAltarActionLabel);
+            hud.crystalBallActionButton.gameObject.SetActive(false);
+            hud.discardAltarActionButton.gameObject.SetActive(false);
+
             // Modal 1: Day 1 Free 3-Choose-1 Starter Relic
             hud.starterRelicPanel = CreateModalBox(canvasObj.transform, "StarterRelicModal", "第 1 天免费初始遗物（三选一）", font, new Vector2(780, 320));
             hud.starterRelicButtons = new Button[3];

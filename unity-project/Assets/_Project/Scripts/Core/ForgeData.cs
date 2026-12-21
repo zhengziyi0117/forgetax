@@ -270,7 +270,7 @@ namespace ForgeTax.Core
             new RelicDef("fate_carving_knife", "削命之刃", RelicArchetype.Fallback, RelicRarity.Rare, 1, 8, true, "削",
                 "On purchase, permanently…", "On purchase, permanently remove 1 base ticket of the displayed result for this run. Consumed immediately; takes no relic slot."),
             new RelicDef("dopamine_syringe", "多巴胺注射器", RelicArchetype.Deck, RelicRarity.Legendary, 4, 16, true, "多",
-                "Only Break and Great tic…", "Only Break and Great tickets remain during Frenzy. Frenzy's innate protection from Break is lost. Each uninterrupted strike: speed +5%, Break chance -5%. Each stacks up to 50%. Pausing resets both."),
+                "Only Break and Great tic…", "Only Break and Great tickets remain during Frenzy. Frenzy's innate protection from Break is lost. Each uninterrupted strike: speed +5%, Break chance -5%. Each stacks up to 50%. Pausing resets both.", RelicUnlockKind.Achievement),
         };
 
         public static readonly string[] StarterPoolIds = new string[]
@@ -295,6 +295,8 @@ namespace ForgeTax.Core
                 "回溯上一锤结果（可撤回碎剑或损伤掉级）。", 3),
             new GhostItemDef("cool_stardust", "冷却的星屑", "尘", 0.45, 720, 2,
                 "立即为当前剑充能+3格入神槽（入神中不可用）。", 6),
+            new GhostItemDef("basic_iron_sword", "基础铁剑", "铁", 0.40, 700, 2,
+                "立即获得一把 +0 基础铁剑，直接入手。冥界常客牌每买2把送1把。", 3),
             new GhostItemDef("merchant_sword", "商人特供剑", "剑", 0.40, 700, 2,
                 "立即获得一把商人系剑（世界树/鱼剑/葬仪，同级价值×2），直接入手。", 3),
             new GhostItemDef("ticket_damage", "损伤签牌", "伤", 1.50, 0, 1,

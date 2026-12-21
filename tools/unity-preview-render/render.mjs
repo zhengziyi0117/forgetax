@@ -276,7 +276,7 @@ if (view === 'anvil') {
   let bladeLen = 1.90;
   let bladeWid = 0.62;
   if (wideForms.test(swordForm)) { bladeLen = 1.92; bladeWid = 0.90; }
-  else if (midForms.test(swordForm)) { bladeLen = 1.92; bladeWid = 0.88; }
+  else if (midForms.test(swordForm)) { bladeLen = 1.96; bladeWid = 1.02; }
   else if (/iron_sword|worn_sword|refined_sword|biting_blade|angry_hunk|awakening_blade/.test(swordForm)) {
     bladeLen = 1.88; bladeWid = 0.86;
   }
@@ -286,7 +286,7 @@ if (view === 'anvil') {
   swordObj.rotation.x = -Math.PI / 2 + 0.48;
   swordObj.rotation.z = -0.08;
   const anvilTopY = 1.24;
-  swordObj.position.set(0.12, anvilTopY + 0.06, 0.12);
+  swordObj.position.set(0.02, anvilTopY + 0.06, 0.12);
   scene.add(swordObj);
 
   if (params.get('rainbow') === '1') {
@@ -298,7 +298,8 @@ if (view === 'anvil') {
       scene.add(L);
     });
     try {
-      const rainTex = await loadTex('/Textures/Swords/' + swordForm + '_rainbow.png', THREE.ClampToEdgeWrapping);
+      const rainTex = await loadTex('/Textures/Swords/' + swordForm + '_rainbow.png', true, 1, 1, false);
+      rainTex.wrapS = rainTex.wrapT = THREE.ClampToEdgeWrapping;
       rainTex.center.set(0.5, 0.5);
       rainTex.rotation = -Math.PI / 2;
       rainTex.needsUpdate = true;
@@ -324,15 +325,15 @@ if (view === 'anvil') {
       new THREE.PlaneGeometry(1.15, 0.28),
       new THREE.MeshBasicMaterial({ map: greatTex, transparent: true, depthWrite: false, side: THREE.DoubleSide })
     );
-    greatLabel.position.set(0.12, 1.58, 0.55);
+    greatLabel.position.set(0.02, 1.58, 0.55);
     greatLabel.rotation.x = -0.15;
     scene.add(greatLabel);
   }
 
-  // Large mallet leaning at right rear of anvil (ft-2) — behind, not covering sword
-  hammerObj.position.set(1.58, 1.45, 0.42);
-  hammerObj.rotation.set(0.20, -0.58, -1.08);
-  hammerObj.scale.setScalar(1.85);
+  // Full angled mallet resting at right rear of anvil (ft-2) — completely inside frame, not touching sword
+  hammerObj.position.set(1.34, 1.42, 0.18);
+  hammerObj.rotation.set(0.16, -0.42, -0.46);
+  hammerObj.scale.setScalar(1.38);
   scene.add(hammerObj);
 
   // Pale striped left-edge object in v5 was this furnace shelf — omit from scene (ft-2 left is clean).
@@ -384,7 +385,9 @@ if (view === 'anvil') {
       21: [639,52,86,189,34, 1596123],
     };
     const lvNum = parseInt(String(formLevel).replace(/[^0-9]/g,''), 10) || 12;
-    const row = TICKETS[lvNum] || TICKETS[12];
+    const baseRow = TICKETS[lvNum] || TICKETS[12];
+    const isFrenzy = params.get('frenzy') === '1';
+    const row = isFrenzy ? [0, baseRow[1], baseRow[2], baseRow[3], baseRow[4], baseRow[5]] : baseRow;
     const sum = row[0]+row[1]+row[2]+row[3]+row[4];
     const pct = (n) => ((1000*n/sum)/10).toFixed(1) + '%';
     const merchantForms = new Set([
@@ -396,13 +399,14 @@ if (view === 'anvil') {
     const isMerchant = merchantForms.has(swordForm) || params.get('merchant') === '1';
     const showGreat = params.get('great') !== '0';
     let tribute = row[5] * (isMerchant ? 2 : 1);
+    const greatMult = parseFloat(params.get('greatMult') || '2.5');
     let greatBonus = 0;
     let multLabel = '1.0x';
     if (showGreat) {
-      const before = tribute;
       tribute = Math.round(tribute * (2.5 / (1.5 * 1.5)));
-      greatBonus = tribute - before;
-      multLabel = '2.5x';
+      // Exact Steam ForgeTax formula (verified on ft-2: 92,264 - 92,264/2.5 = 55,358; ft-5: 4,894,927 - 4,894,927/3.45 = 3,476,151)
+      greatBonus = Math.round(tribute - tribute / greatMult);
+      multLabel = greatMult.toFixed(greatMult % 1 === 0 ? 1 : (Math.round(greatMult * 100) % 10 === 0 ? 1 : 2)) + 'x';
     }
     // +bonus · mult under GREAT
     ctx.fillStyle = '#e8e0d4';
@@ -417,20 +421,32 @@ if (view === 'anvil') {
     ctx.font = 'bold 68px sans-serif';
     ctx.fillText(tribute.toLocaleString('en-US') + ' G', w - 40, 150);
 
-    // Charge cells top-right (ft-2: 1/10 for coffin, vary by param)
-    const charge = parseInt(params.get('charge') || (lvNum >= 21 ? '0' : '1'), 10);
-    ctx.fillStyle = '#c8c0b4';
+    // Charge cells top-right (dynamic per state: ft-2 1/10, ft-5 10/10 FRENZY 3.1s)
+    const chargeParam = params.get('charge');
+    const charge = isFrenzy ? 10 : (chargeParam !== null ? parseInt(chargeParam, 10) : (lvNum >= 21 ? 10 : 1));
+    ctx.fillStyle = isFrenzy ? '#80f5a8' : '#c8c0b4';
     ctx.font = 'bold 22px sans-serif';
-    ctx.fillText(charge + ' / 10', w - 40, 188);
+    ctx.fillText(isFrenzy ? '3.1s · 10 / 10' : (charge + ' / 10'), w - 40, 188);
     const cellW = 18, cellH = 14, gap = 4;
     const totalCellsW = 10 * cellW + 9 * gap;
     const cellStartX = w - 40 - totalCellsW;
     for (let i = 0; i < 10; i++) {
-      ctx.fillStyle = i < charge ? '#ff9d3b' : '#2a2420';
+      ctx.fillStyle = i < charge ? (isFrenzy ? '#ffb84d' : '#ff9d3b') : '#2a2420';
+      if (isFrenzy) { ctx.shadowColor = '#ffaa33'; ctx.shadowBlur = 8; }
       ctx.fillRect(cellStartX + i * (cellW + gap), 200, cellW, cellH);
-      ctx.strokeStyle = '#5a5048';
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = isFrenzy ? '#ffe099' : '#5a5048';
       ctx.lineWidth = 1;
       ctx.strokeRect(cellStartX + i * (cellW + gap), 200, cellW, cellH);
+    }
+    if (isFrenzy) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#62f29c';
+      ctx.shadowColor = '#30d878';
+      ctx.shadowBlur = 14;
+      ctx.font = 'bold 34px sans-serif';
+      ctx.fillText('FRENZY', w / 2, 246);
+      ctx.shadowBlur = 0;
     }
 
     const cols = [
@@ -809,30 +825,34 @@ if (view === 'anvil') {
   ghostObj.rotation.y = 0.42;
   ghostObj.scale.setScalar(0.92);
 
-  // Bottom-left gold coin + 0 (ft-1)
-  const dGoldTex = makeCanvasTex(360, 100, (ctx, w, h) => {
+  // Bottom-left gold coin + 0 (ft-1) — cleanly inside viewport with safe margin
+  const dGoldAmt = params.get('gold') || '0';
+  const dGoldTex = makeCanvasTex(320, 96, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-    // coin
-    const cx = 36, cy = h / 2, r = 28;
+    const cx = 38, cy = h / 2, r = 26;
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fillStyle = '#e8c44a'; ctx.fill();
     ctx.strokeStyle = '#a07820'; ctx.lineWidth = 4; ctx.stroke();
-    ctx.fillStyle = '#6b4a10'; ctx.font = 'bold 28px sans-serif';
+    ctx.beginPath(); ctx.arc(cx, cy, r - 7, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f4de80'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = '#6b4a10'; ctx.font = 'bold 26px serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('G', cx, cy + 1);
     ctx.textAlign = 'left';
-    ctx.font = 'bold 42px sans-serif';
-    ctx.fillStyle = '#fff6d8';
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 6;
-    ctx.strokeText('12,000', 74, h / 2 + 2);
-    ctx.fillText('12,000', 74, h / 2 + 2);
+    ctx.font = 'bold 48px sans-serif';
+    ctx.fillStyle = '#fff8e2';
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 6;
+    const dn = Number(dGoldAmt);
+    const dLabel = Number.isFinite(dn) ? dn.toLocaleString('en-US') : String(dGoldAmt);
+    ctx.strokeText(dLabel, 78, h / 2 + 2);
+    ctx.fillText(dLabel, 78, h / 2 + 2);
   });
   const dGold = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.72, 0.20),
+    new THREE.PlaneGeometry(0.36, 0.108),
     new THREE.MeshBasicMaterial({ map: dGoldTex, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide })
   );
-  // HUD in camera space (ft-1 bottom-left coin + amount) — always in frame
-  dGold.position.set(-0.78, -0.48, -1.15); // camera local: left, down, in front (-Z)
+  // Camera-space bottom-left: at z=-1.15, frustum halfW=0.868, halfH=0.488 -> left edge=-0.81, bottom=-0.454 (clean margin!)
+  dGold.position.set(-0.63, -0.40, -1.15);
   camera.add(dGold);
   if (!scene.children.includes(camera)) scene.add(camera);
 }
