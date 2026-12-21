@@ -241,36 +241,79 @@ if (view === 'anvil') {
   const swordMat = new THREE.MeshBasicMaterial({
     map: swordTex, transparent: true, alphaTest: 0.08, side: THREE.DoubleSide, depthWrite: false
   });
-  const bladeLen = 1.85; // span most of anvil left-right without overflowing UI
-  const bladeWid = 0.72;
+  // Wide forms (coffin/citadel/tree) need a broader plane so painted width isn't letterboxed.
+  const wideForms = /coffin|tombstone|citadel|fortress|yggdrasil|tree_that|graveyard|uprooted|gears_of_ruin|continent|mountain/;
+  const midForms = /coral|jaw|scythe|whale|kraken|gate_torn|double_plated/;
+  let bladeLen = 1.92;
+  let bladeWid = 0.78;
+  if (wideForms.test(swordForm)) { bladeLen = 1.98; bladeWid = 1.05; }
+  else if (midForms.test(swordForm)) { bladeLen = 1.95; bladeWid = 0.92; }
   const swordGeo = new THREE.PlaneGeometry(bladeLen, bladeWid);
   const swordObj = new THREE.Mesh(swordGeo, swordMat);
-  // Nearly flat on anvil (X ~ -90deg) with ~25deg tip toward camera so eye-level sees broad face
-  swordObj.rotation.x = -Math.PI / 2 + 0.42;
-  swordObj.rotation.z = -0.14; // slight diagonal like ft-2
+  // More tip-toward-camera so eye-level framing still reads the broad painted face (ft-2).
+  swordObj.rotation.x = -Math.PI / 2 + 0.58;
+  swordObj.rotation.z = -0.12;
   const anvilTopY = 1.24;
-  swordObj.position.set(0.08, anvilTopY + 0.04, 0.08);
+  swordObj.position.set(0.06, anvilTopY + 0.06, 0.12);
   scene.add(swordObj);
 
   if (params.get('rainbow') === '1') {
-    // Rainbow great-success: colored lights + soft streaks over the sword (ft-5), NOT a slab.
-    const cols = [0xff66cc, 0x66ffcc, 0xffee66, 0x88aaff, 0xff8844];
+    // Strong multicolor great-success bloom covering the sword (ft-5), not faint streaks.
+    const cols = [0xff66cc, 0x66ffcc, 0xffee66, 0x88aaff, 0xff8844, 0xff44aa, 0x44ffaa];
     cols.forEach((c, i) => {
-      const L = new THREE.PointLight(c, 1.35, 2.8, 1.6);
-      L.position.set(-0.55 + i * 0.32, 1.55 + (i % 2) * 0.12, 0.55);
+      const L = new THREE.PointLight(c, 3.2, 3.8, 1.3);
+      L.position.set(-0.7 + i * 0.28, 1.50 + (i % 2) * 0.18, 0.68);
       scene.add(L);
     });
-    // thin additive streak ribbons above the blade (not a full under-slab)
+    // Extra fill so the whole blade reads as neon rainbow energy (ft-5)
+    const fillR = new THREE.PointLight(0xff66aa, 2.8, 4.0, 1.2);
+    fillR.position.set(0.1, 1.7, 0.9);
+    scene.add(fillR);
+    // Broad additive glow sheet behind/around the blade
+    const glowTex = makeCanvasTex(512, 192, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      const g = ctx.createLinearGradient(0, 0, w, 0);
+      g.addColorStop(0.00, 'rgba(255,80,200,0)');
+      g.addColorStop(0.12, 'rgba(255,80,200,0.85)');
+      g.addColorStop(0.28, 'rgba(80,255,200,0.9)');
+      g.addColorStop(0.45, 'rgba(255,240,80,0.95)');
+      g.addColorStop(0.62, 'rgba(120,160,255,0.9)');
+      g.addColorStop(0.78, 'rgba(255,120,60,0.9)');
+      g.addColorStop(0.92, 'rgba(255,60,180,0.85)');
+      g.addColorStop(1.00, 'rgba(255,60,180,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, h*0.15, w, h*0.7);
+      // hot core
+      const g2 = ctx.createLinearGradient(0, 0, w, 0);
+      g2.addColorStop(0, 'rgba(255,255,255,0)');
+      g2.addColorStop(0.3, 'rgba(255,255,255,0.55)');
+      g2.addColorStop(0.5, 'rgba(255,255,255,0.75)');
+      g2.addColorStop(0.7, 'rgba(255,255,255,0.55)');
+      g2.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, h*0.35, w, h*0.3);
+    });
+    const glow = new THREE.Mesh(
+      new THREE.PlaneGeometry(bladeLen * 1.05, bladeWid * 1.35),
+      new THREE.MeshBasicMaterial({
+        map: glowTex, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.95
+      })
+    );
+    glow.rotation.copy(swordObj.rotation);
+    glow.position.set(0.06, anvilTopY + 0.09, 0.10);
+    scene.add(glow);
+    // jagged lightning tendrils
     const streakMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false,
+      color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false,
       blending: THREE.AdditiveBlending, side: THREE.DoubleSide
     });
-    for (let i = 0; i < 5; i++) {
-      const streak = new THREE.Mesh(new THREE.PlaneGeometry(1.7 - i * 0.12, 0.045), streakMat.clone());
-      streak.material.color.set(cols[i]);
-      streak.position.set(0.05, anvilTopY + 0.12 + i * 0.025, 0.18 - i * 0.02);
-      streak.rotation.x = -0.35;
-      streak.rotation.z = -0.12 + i * 0.03;
+    for (let i = 0; i < 8; i++) {
+      const streak = new THREE.Mesh(new THREE.PlaneGeometry(1.85 - i * 0.08, 0.07 + (i%3)*0.02), streakMat.clone());
+      streak.material.color.set(cols[i % cols.length]);
+      streak.position.set(0.04, anvilTopY + 0.14 + i * 0.03, 0.22 - i * 0.025);
+      streak.rotation.x = -0.45;
+      streak.rotation.z = -0.14 + (i - 3) * 0.04;
       scene.add(streak);
     }
   }
@@ -459,9 +502,11 @@ if (view === 'anvil') {
     new THREE.BoxGeometry(0.62, 0.22, 0.04),
     [mats.dark_wood, mats.dark_wood, mats.dark_wood, mats.dark_wood, new THREE.MeshBasicMaterial({ map: goldTex }), mats.dark_wood]
   );
-  goldMesh.position.set(-0.42, 0.95, 1.62);
-  goldMesh.rotation.x = -0.35;
-  goldMesh.rotation.y = 0.12;
+  // Raised so "12,480 G" clears the bottom edge in every anvil framing.
+  goldMesh.position.set(-0.48, 1.18, 1.72);
+  goldMesh.rotation.x = -0.28;
+  goldMesh.rotation.y = 0.10;
+  goldMesh.scale.set(1.08, 1.08, 1.0);
   scene.add(goldMesh);
 
 
