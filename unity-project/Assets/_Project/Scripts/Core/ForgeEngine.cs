@@ -1306,7 +1306,7 @@ namespace ForgeTax.Core
 
         private static string AppendTrigger(string current, string next)
         {
-            return string.IsNullOrEmpty(current) ? next : current + " " + next;
+            return string.IsNullOrEmpty(current) ? next : current + "；" + next;
         }
 
         /// <summary>Minigame duplication relic: Twin Mold (双剑铸模) - once per day copy 50% of highest sword level to a +0 sword.</summary>
