@@ -17,6 +17,10 @@ namespace ForgeTax.VFX
         [SerializeField] private float _flickerAmount = 0.28f;
         [SerializeField] private float _flickerSpeed = 2.1f;
 
+        private static readonly int EmissionStrengthId = Shader.PropertyToID("_EmissionStrength");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int FlickerAmountId = Shader.PropertyToID("_FlickerAmount");
+
         private ParticleSystem _embers;
         private Material _coalMatInstance;
         private float _noiseSeed;
@@ -33,6 +37,15 @@ namespace ForgeTax.VFX
                 _embers = ForgeParticleBuilder.CreateLoopingEmbers("Furnace_RisingEmbers", parent);
                 if (emberOrigin == null)
                     _embers.transform.localPosition = new Vector3(0.55f, 0.95f, 0f);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_coalMatInstance != null)
+            {
+                Destroy(_coalMatInstance);
+                _coalMatInstance = null;
             }
         }
 
@@ -71,10 +84,14 @@ namespace ForgeTax.VFX
                 {
                     foreach (var t in GetComponentsInChildren<Transform>(true))
                     {
-                        if (t.name.Contains("MouthEmbers") || t.name == "Furnace")
+                        if (t.name.Contains("MouthEmbers"))
                         {
-                            emberOrigin = t.name.Contains("MouthEmbers") ? t : t;
-                            if (t.name.Contains("MouthEmbers")) break;
+                            emberOrigin = t;
+                            break;
+                        }
+                        if (emberOrigin == null && t.name == "Furnace")
+                        {
+                            emberOrigin = t;
                         }
                     }
                 }
@@ -86,6 +103,8 @@ namespace ForgeTax.VFX
         {
             if (coalRenderers == null) return;
             _coalMatInstance = new Material(ForgeVfxAssets.CoalGlow) { name = "Mat_Runtime_CoalGlow" };
+            if (_coalMatInstance.HasProperty(FlickerAmountId))
+                _coalMatInstance.SetFloat(FlickerAmountId, _flickerAmount);
             for (int i = 0; i < coalRenderers.Length; i++)
             {
                 if (coalRenderers[i] == null) continue;
@@ -114,12 +133,10 @@ namespace ForgeTax.VFX
 
             if (_coalMatInstance != null)
             {
-                if (_coalMatInstance.HasProperty("_EmissionStrength"))
-                    _coalMatInstance.SetFloat("_EmissionStrength", 2.2f * flicker);
-                if (_coalMatInstance.HasProperty("_EmissionColor"))
-                    _coalMatInstance.SetColor("_EmissionColor", new Color(1f, 0.38f, 0.08f) * (2.0f * flicker));
-                if (_coalMatInstance.HasProperty("_FlickerAmount"))
-                    _coalMatInstance.SetFloat("_FlickerAmount", _flickerAmount);
+                if (_coalMatInstance.HasProperty(EmissionStrengthId))
+                    _coalMatInstance.SetFloat(EmissionStrengthId, 2.2f * flicker);
+                if (_coalMatInstance.HasProperty(EmissionColorId))
+                    _coalMatInstance.SetColor(EmissionColorId, new Color(1f, 0.38f, 0.08f) * (2.0f * flicker));
             }
         }
     }

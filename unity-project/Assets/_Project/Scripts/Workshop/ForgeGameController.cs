@@ -735,6 +735,7 @@ namespace ForgeTax.Workshop
             // immediately cancel any UI button hold so WeChat can NEVER get stuck auto-forging.
             bool hardwarePressed = Input.GetMouseButton(0)
                 || Input.touchCount > 0
+                || WeChatTouchBridge.HasActiveDirectTouch
                 || TestSimulateHardwarePress
                 || HoldStrikeTrigger.TestSimulateHardwarePress;
             if (_holdFromUiButton && !hardwarePressed)

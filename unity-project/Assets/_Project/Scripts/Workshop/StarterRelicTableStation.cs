@@ -31,11 +31,21 @@ namespace ForgeTax.Workshop
         private readonly string[] _slotModelKeys = new string[3];
         private readonly Dictionary<string, GameObject> _modelCache = new Dictionary<string, GameObject>();
         private readonly Dictionary<string, Material> _matCache = new Dictionary<string, Material>();
+        private readonly List<string> _uniqueIds = new List<string>(3);
 
         private void Awake()
         {
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
             CaptureBasePositions();
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var kv in _matCache)
+            {
+                if (kv.Value != null) Destroy(kv.Value);
+            }
+            _matCache.Clear();
         }
 
         private void Start()
@@ -89,25 +99,25 @@ namespace ForgeTax.Workshop
             }
 
             // Build deduplicated list of up to 3 starter relics
-            var uniqueIds = new List<string>(3);
+            _uniqueIds.Clear();
             if (_activeChoice && engine.State.StarterRelicChoices != null)
             {
                 for (int i = 0; i < engine.State.StarterRelicChoices.Count; i++)
                 {
                     string id = engine.State.StarterRelicChoices[i];
-                    if (!string.IsNullOrEmpty(id) && !uniqueIds.Contains(id) && ForgeData.GetRelic(id) != null)
+                    if (!string.IsNullOrEmpty(id) && !_uniqueIds.Contains(id) && ForgeData.GetRelic(id) != null)
                     {
-                        uniqueIds.Add(id);
+                        _uniqueIds.Add(id);
                     }
-                    if (uniqueIds.Count >= 3) break;
+                    if (_uniqueIds.Count >= 3) break;
                 }
             }
 
             if (pedestalRoots == null) return;
             for (int i = 0; i < pedestalRoots.Length && i < 3; i++)
             {
-                bool has = _activeChoice && i < uniqueIds.Count;
-                _slotRelicIds[i] = has ? uniqueIds[i] : null;
+                bool has = _activeChoice && i < _uniqueIds.Count;
+                _slotRelicIds[i] = has ? _uniqueIds[i] : null;
 
                 if (pedestalRoots[i] != null)
                 {
@@ -120,10 +130,10 @@ namespace ForgeTax.Workshop
 
                 if (!has) continue;
 
-                RelicDef def = ForgeData.GetRelic(uniqueIds[i]);
+                RelicDef def = ForgeData.GetRelic(_uniqueIds[i]);
                 if (def == null) continue;
 
-                ApplyRelicObjModel(i, uniqueIds[i]);
+                ApplyRelicObjModel(i, _uniqueIds[i]);
 
                 if (nameTexts != null && i < nameTexts.Length && nameTexts[i] != null)
                 {

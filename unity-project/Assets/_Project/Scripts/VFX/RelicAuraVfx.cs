@@ -15,12 +15,16 @@ namespace ForgeTax.VFX
         [SerializeField] private float _rimPulseSpeed = 1.3f;
         [SerializeField] private float _lightIntensity = 0.55f;
 
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
         private ParticleSystem[] _dust;
-        private Light[] _rimLights;
+        private Light _sharedRimLight;
         private Renderer[] _glowRenderers;
+        private MaterialPropertyBlock _mpb;
 
         private void Awake()
         {
+            _mpb = new MaterialPropertyBlock();
             ForgeVfxAssets.Init();
             CollectSlots();
             BuildAura();
@@ -54,8 +58,9 @@ namespace ForgeTax.VFX
             }
 
             _dust = new ParticleSystem[auraSlots.Length];
-            _rimLights = new Light[auraSlots.Length];
             var renderers = new System.Collections.Generic.List<Renderer>();
+            Vector3 avgPos = Vector3.zero;
+            int activeCount = 0;
 
             for (int i = 0; i < auraSlots.Length; i++)
             {
@@ -71,46 +76,71 @@ namespace ForgeTax.VFX
                 var main = _dust[i].main;
                 main.startColor = Color.Lerp(auraColor, arcaneTint, (i % 3) / 2f);
 
-                var lightGo = new GameObject("RelicAura_RimLight_" + i);
-                lightGo.transform.SetParent(slot, false);
-                lightGo.transform.localPosition = new Vector3(0f, 0.4f, -0.15f);
-                var light = lightGo.AddComponent<Light>();
-                light.type = LightType.Point;
-                light.range = 1.4f;
-                light.intensity = _lightIntensity;
-                light.color = Color.Lerp(auraColor, Color.white, 0.35f);
-                light.shadows = LightShadows.None;
-                _rimLights[i] = light;
+                avgPos += slot.position;
+                activeCount++;
 
                 foreach (var r in slot.GetComponentsInChildren<Renderer>(true))
                     renderers.Add(r);
             }
+
+            // Single shared shelf rim light instead of N per-pedestal point lights (keeps URP 4-pixel-light budget safe on WebGL2)
+            if (activeCount > 0)
+            {
+                var lightGo = new GameObject("RelicAura_SharedRimLight");
+                lightGo.transform.SetParent(transform, false);
+                lightGo.transform.position = (avgPos / activeCount) + new Vector3(0f, 0.4f, -0.18f);
+                _sharedRimLight = lightGo.AddComponent<Light>();
+                _sharedRimLight.type = LightType.Point;
+                _sharedRimLight.range = 2.4f;
+                _sharedRimLight.intensity = _lightIntensity;
+                _sharedRimLight.color = Color.Lerp(auraColor, Color.white, 0.35f);
+                _sharedRimLight.shadows = LightShadows.None;
+            }
+
             _glowRenderers = renderers.ToArray();
         }
 
         private void Update()
         {
-            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * _rimPulseSpeed);
-            if (_rimLights != null)
+            bool anyActive = false;
+            if (auraSlots != null)
             {
-                for (int i = 0; i < _rimLights.Length; i++)
+                for (int i = 0; i < auraSlots.Length; i++)
                 {
-                    if (_rimLights[i] == null) continue;
-                    _rimLights[i].intensity = _lightIntensity * pulse;
+                    if (auraSlots[i] != null && auraSlots[i].gameObject.activeInHierarchy)
+                    {
+                        anyActive = true;
+                        break;
+                    }
                 }
             }
+            if (!anyActive)
+            {
+                if (_sharedRimLight != null && _sharedRimLight.enabled) _sharedRimLight.enabled = false;
+                return;
+            }
 
-            if (_glowRenderers == null) return;
-            Color emit = Color.Lerp(auraColor, arcaneTint, 0.25f + 0.25f * Mathf.Sin(Time.time * 0.7f)) * (0.35f * pulse);
+            if (_sharedRimLight != null && !_sharedRimLight.enabled) _sharedRimLight.enabled = true;
+            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * _rimPulseSpeed);
+            if (_sharedRimLight != null)
+            {
+                _sharedRimLight.intensity = _lightIntensity * pulse;
+            }
+
+            if (_glowRenderers == null || _glowRenderers.Length == 0) return;
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            Color emit = Color.Lerp(auraColor, arcaneTint, 0.25f + 0.25f * Mathf.Sin(Time.time * 0.7f)) * (0.28f * pulse);
             for (int i = 0; i < _glowRenderers.Length; i++)
             {
-                if (_glowRenderers[i] == null) continue;
-                var mat = _glowRenderers[i].material;
-                if (mat == null || !mat.HasProperty("_EmissionColor")) continue;
-                mat.EnableKeyword("_EMISSION");
-                // Soft additive rim — don't blow out sculpted relic albedo.
-                Color current = mat.GetColor("_EmissionColor");
-                mat.SetColor("_EmissionColor", Color.Lerp(current, emit, 0.15f));
+                Renderer r = _glowRenderers[i];
+                if (r == null || !r.gameObject.activeInHierarchy) continue;
+                Material shared = r.sharedMaterial;
+                if (shared == null || !shared.HasProperty(EmissionColorId)) continue;
+                shared.EnableKeyword("_EMISSION");
+                r.GetPropertyBlock(_mpb);
+                Color baseEmit = shared.GetColor(EmissionColorId);
+                _mpb.SetColor(EmissionColorId, baseEmit + emit);
+                r.SetPropertyBlock(_mpb);
             }
         }
     }

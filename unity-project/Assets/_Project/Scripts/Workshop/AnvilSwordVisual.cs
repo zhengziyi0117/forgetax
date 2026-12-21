@@ -47,6 +47,12 @@ namespace ForgeTax.Workshop
         private Material _runtimeBladeMat;
         private Material _runtimeSpriteMat;
         private Material _rainbowMat;
+        private Transform _modelAnchor;
+        private GameObject _activeModelObj;
+        private Renderer[] _activeModelRenderers;
+        private MaterialPropertyBlock _modelMpb;
+        private Sword _lastSword;
+        private bool _lastFrenzyActive;
         private string _loadedFormId;
         private float _rainbowTimer;
         private bool _rainbowActive;
@@ -54,6 +60,12 @@ namespace ForgeTax.Workshop
         private readonly Dictionary<string, Mesh> _meshById = new Dictionary<string, Mesh>();
         private readonly Dictionary<string, Sprite> _spriteById = new Dictionary<string, Sprite>();
         private readonly Dictionary<string, Sprite> _rainbowSpriteById = new Dictionary<string, Sprite>();
+
+        public Renderer[] ActiveModelRenderers => _activeModelRenderers;
+
+        [Header("Sculpted 3D Sword Layout (Anvil broad-face)")]
+        [SerializeField] private Vector3 _modelLocalEuler = new Vector3(10f, 0f, 0f);
+        [SerializeField] private float _modelScale = 0.68f;
 
         private void Awake()
         {
@@ -74,7 +86,22 @@ namespace ForgeTax.Workshop
                 if (formMeshes[i] != null && !string.IsNullOrEmpty(formMeshIds[i]))
                     _meshById[formMeshIds[i]] = formMeshes[i];
             }
+            _modelMpb = new MaterialPropertyBlock();
+            EnsureModelAnchor();
             EnsureRainbowVisuals();
+        }
+
+        private void EnsureModelAnchor()
+        {
+            if (_modelAnchor != null) return;
+            Transform parent = swordRoot != null ? swordRoot.parent : transform;
+            if (parent == null) parent = transform;
+            GameObject anchorGo = new GameObject("Sword3D_AnvilAnchor");
+            anchorGo.transform.SetParent(parent, false);
+            anchorGo.transform.localPosition = swordRoot != null ? swordRoot.localPosition : new Vector3(0f, 0.04f, 0f);
+            anchorGo.transform.localEulerAngles = _modelLocalEuler;
+            anchorGo.transform.localScale = Vector3.one * _modelScale;
+            _modelAnchor = anchorGo.transform;
         }
 
         private void OnDestroy()
@@ -180,12 +207,16 @@ namespace ForgeTax.Workshop
 
         public void UpdateSwordAppearance(Sword sword, bool frenzyActive)
         {
+            EnsureModelAnchor();
             EnsureRainbowVisuals();
+            _lastSword = sword;
+            _lastFrenzyActive = frenzyActive;
             bool hasSword = sword != null;
-            if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(hasSword && swordSprite == null);
-            if (swordSprite != null) swordSprite.gameObject.SetActive(hasSword);
             if (!hasSword)
             {
+                if (_modelAnchor != null) _modelAnchor.gameObject.SetActive(false);
+                if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(false);
+                if (swordSprite != null) swordSprite.gameObject.SetActive(false);
                 if (swordGlowLight != null) swordGlowLight.intensity = 0f;
                 _rainbowActive = false;
                 if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
@@ -194,6 +225,36 @@ namespace ForgeTax.Workshop
             }
 
             ApplyForm(sword);
+
+            bool using3D = _activeModelObj != null;
+            if (using3D)
+            {
+                if (_modelAnchor != null) _modelAnchor.gameObject.SetActive(_swordVisibleOnAnvil);
+                if (swordSprite != null) swordSprite.gameObject.SetActive(false);
+                if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(false);
+                if (_modelMpb == null) _modelMpb = new MaterialPropertyBlock();
+
+                SwordModelLibrary.ApplyForgeState(
+                    _activeModelRenderers, sword, frenzyActive, _rainbowActive, _rainbowTimer,
+                    _modelMpb, out Color glowCol, out float glowInt);
+
+                if (swordGlowLight != null)
+                {
+                    swordGlowLight.color = glowCol;
+                    swordGlowLight.intensity = Mathf.Max(0.25f, glowInt * 1.45f);
+                }
+                if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
+                if (greatSuccessLabel != null)
+                {
+                    greatSuccessLabel.gameObject.SetActive(_rainbowActive);
+                    if (_rainbowActive && string.IsNullOrEmpty(greatSuccessLabel.text))
+                        greatSuccessLabel.text = "GREAT / 2.5x";
+                }
+                return;
+            }
+
+            if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(swordSprite == null);
+            if (swordSprite != null) swordSprite.gameObject.SetActive(true);
 
             Color emissionColor;
             float intensity;
@@ -278,9 +339,35 @@ namespace ForgeTax.Workshop
         {
             var form = sword.GetCurrentForm();
             if (form == null) return;
+            if (_loadedFormId == form.Id && _activeModelObj != null) return;
+
+            // 1. Primary path: high-detail sculpted 3D multi-material sword model from Resources/Models/Swords/<id>
+            EnsureModelAnchor();
+            if (_modelAnchor != null)
+            {
+                GameObject newModel = SwordModelLibrary.InstantiateSwordModel(form.Id, _modelAnchor, out Renderer[] newRenderers);
+                if (newModel != null)
+                {
+                    if (_activeModelObj != null)
+                    {
+                        if (Application.isPlaying) Destroy(_activeModelObj);
+                        else DestroyImmediate(_activeModelObj);
+                    }
+                    _activeModelObj = newModel;
+                    _activeModelRenderers = newRenderers;
+                    _modelAnchor.localEulerAngles = _modelLocalEuler;
+                    _modelAnchor.localScale = Vector3.one * _modelScale;
+                    _modelAnchor.gameObject.SetActive(_swordVisibleOnAnvil);
+                    if (swordSprite != null) swordSprite.gameObject.SetActive(false);
+                    if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(false);
+                    _loadedFormId = form.Id;
+                    return;
+                }
+            }
+
             if (_loadedFormId == form.Id) return;
 
-            // Prefer painted sprite from Resources/Swords/<id>
+            // 2. Fallback: sprite if present in Resources/Swords/<id>
             Sprite spr = null;
             if (!_spriteById.TryGetValue(form.Id, out spr) || spr == null)
             {
@@ -345,8 +432,9 @@ namespace ForgeTax.Workshop
         public void SetSwordVisible(bool visible)
         {
             _swordVisibleOnAnvil = visible;
-            if (swordRoot != null) swordRoot.gameObject.SetActive(visible);
-            if (swordSprite != null) swordSprite.gameObject.SetActive(visible);
+            if (_modelAnchor != null && _activeModelObj != null) _modelAnchor.gameObject.SetActive(visible);
+            if (swordRoot != null) swordRoot.gameObject.SetActive(visible && _activeModelObj == null);
+            if (swordSprite != null) swordSprite.gameObject.SetActive(visible && _activeModelObj == null);
             if (bladeRenderer != null && !visible) bladeRenderer.gameObject.SetActive(false);
             if (swordGlowLight != null) swordGlowLight.enabled = visible;
             if (!visible)
@@ -383,6 +471,28 @@ namespace ForgeTax.Workshop
                     _rainbowActive = false;
                     if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
                     if (greatSuccessLabel != null) greatSuccessLabel.gameObject.SetActive(false);
+                    if (_activeModelObj != null && _lastSword != null)
+                    {
+                        SwordModelLibrary.ApplyForgeState(
+                            _activeModelRenderers, _lastSword, _lastFrenzyActive, false, 0f,
+                            _modelMpb, out Color glowCol, out float glowInt);
+                        if (swordGlowLight != null)
+                        {
+                            swordGlowLight.color = glowCol;
+                            swordGlowLight.intensity = Mathf.Max(0.25f, glowInt * 1.45f);
+                        }
+                    }
+                }
+                else if (_activeModelObj != null)
+                {
+                    SwordModelLibrary.ApplyForgeState(
+                        _activeModelRenderers, _lastSword, _lastFrenzyActive, true, _rainbowTimer,
+                        _modelMpb, out Color glowCol, out float glowInt);
+                    if (swordGlowLight != null)
+                    {
+                        swordGlowLight.color = glowCol;
+                        swordGlowLight.intensity = Mathf.Max(0.25f, glowInt * 1.45f);
+                    }
                 }
                 else
                 {

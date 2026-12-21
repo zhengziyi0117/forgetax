@@ -158,7 +158,10 @@ namespace ForgeTax.UI
             if (_activePointerId == int.MinValue) return;
 
             // Per-frame watchdog: if WeChat dropped OnPointerUp/OnTouchEnd, release immediately.
-            bool hardwareDown = Input.GetMouseButton(0) || Input.touchCount > 0 || TestSimulateHardwarePress;
+            bool hardwareDown = Input.GetMouseButton(0)
+                || Input.touchCount > 0
+                || WeChatTouchBridge.HasActiveDirectTouch
+                || TestSimulateHardwarePress;
             if (!hardwareDown && (Time.unscaledTime - _downTime) > 0.05f)
             {
                 EndPointer();

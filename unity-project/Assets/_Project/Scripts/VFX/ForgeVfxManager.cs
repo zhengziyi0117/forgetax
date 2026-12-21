@@ -25,10 +25,17 @@ namespace ForgeTax.VFX
         [Header("Anvil plane (collision bounce height)")]
         [SerializeField] private float _anvilHeight = 1.22f;
 
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
         private ParticleSystem _sparks;
         private ParticleSystem _smoke;
         private ParticleSystem _motes;
         private ParticleSystem _ring;
+        private Transform _anvilBouncePlane;
+        private Transform _cachedHitTransform;
+        private MaterialPropertyBlock _flashMpb;
+        private Coroutine _fallbackShakeRoutine;
+        private Vector3 _fallbackShakeOrigin;
         private float _flashTimer;
         private float _flashPeak;
         private Color _flashColor = Color.white;
@@ -53,6 +60,7 @@ namespace ForgeTax.VFX
                 return;
             }
             Instance = this;
+            _flashMpb = new MaterialPropertyBlock();
             ForgeVfxAssets.Init();
             BuildSystems();
             ResolveSceneHooks();
@@ -90,11 +98,28 @@ namespace ForgeTax.VFX
                 _runtimeFlash.intensity = 0f;
                 _runtimeFlash.shadows = LightShadows.None;
             }
+
+            if (_cachedHitTransform == null)
+            {
+                var sparks = GameObject.Find("AnvilSparks");
+                if (sparks != null) _cachedHitTransform = sparks.transform;
+                else
+                {
+                    var sword = GameObject.Find("Sword");
+                    if (sword != null) _cachedHitTransform = sword.transform;
+                }
+            }
         }
 
         private void BuildSystems()
         {
-            _sparks = ForgeParticleBuilder.CreateSparks("Vfx_MoltenSparks", transform, stretched: true);
+            var planeGo = new GameObject("Vfx_AnvilBouncePlane");
+            planeGo.transform.SetParent(transform, false);
+            planeGo.transform.position = new Vector3(-0.72f, _anvilHeight, 2.48f);
+            planeGo.transform.rotation = Quaternion.identity; // +Y normal faces up
+            _anvilBouncePlane = planeGo.transform;
+
+            _sparks = ForgeParticleBuilder.CreateSparks("Vfx_MoltenSparks", transform, stretched: true, bouncePlane: _anvilBouncePlane);
             _smoke = ForgeParticleBuilder.CreateSmoke("Vfx_ImpactSmoke", transform);
             _motes = ForgeParticleBuilder.CreateMotes("Vfx_RisingMotes", transform);
             _ring = BuildRingPulse();
@@ -138,7 +163,7 @@ namespace ForgeTax.VFX
             col.color = g;
 
             renderer.renderMode = ParticleSystemRenderMode.HorizontalBillboard;
-            renderer.material = ForgeVfxAssets.AdditiveParticle;
+            renderer.sharedMaterial = ForgeVfxAssets.AdditiveParticle;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return ps;
         }
@@ -175,8 +200,18 @@ namespace ForgeTax.VFX
                 _cameraRig.TriggerShake(spec.ShakeMagnitude, spec.ShakeDuration);
             else if (Camera.main != null)
             {
-                // Fallback: brief trauma on main camera without rewriting look rotation permanently.
-                StartCoroutine(FallbackShake(Camera.main.transform, spec.ShakeMagnitude, spec.ShakeDuration));
+                // Fallback: brief trauma on main camera without drifting origin on overlapping hits.
+                Transform camT = Camera.main.transform;
+                if (_fallbackShakeRoutine != null)
+                {
+                    StopCoroutine(_fallbackShakeRoutine);
+                    camT.localPosition = _fallbackShakeOrigin;
+                }
+                else
+                {
+                    _fallbackShakeOrigin = camT.localPosition;
+                }
+                _fallbackShakeRoutine = StartCoroutine(FallbackShake(camT, _fallbackShakeOrigin, spec.ShakeMagnitude, spec.ShakeDuration));
             }
 
             _flashTimer = spec.ShakeDuration * 0.85f;
@@ -263,14 +298,17 @@ namespace ForgeTax.VFX
 
             if (flashTargets != null)
             {
+                if (_flashMpb == null) _flashMpb = new MaterialPropertyBlock();
                 for (int i = 0; i < flashTargets.Length; i++)
                 {
-                    if (flashTargets[i] == null) continue;
-                    var mat = flashTargets[i].material;
-                    if (mat == null) continue;
-                    mat.EnableKeyword("_EMISSION");
-                    if (mat.HasProperty("_EmissionColor"))
-                        mat.SetColor("_EmissionColor", spec.Flash * spec.FlashIntensity * 0.35f);
+                    Renderer r = flashTargets[i];
+                    if (r == null) continue;
+                    Material shared = r.sharedMaterial;
+                    if (shared == null || !shared.HasProperty(EmissionColorId)) continue;
+                    shared.EnableKeyword("_EMISSION");
+                    r.GetPropertyBlock(_flashMpb);
+                    _flashMpb.SetColor(EmissionColorId, spec.Flash * spec.FlashIntensity * 0.35f);
+                    r.SetPropertyBlock(_flashMpb);
                 }
             }
         }
@@ -302,6 +340,13 @@ namespace ForgeTax.VFX
         {
             if (!_impactFlashColorSaved) return;
             if (impactFlashLight != null) impactFlashLight.color = _impactFlashOriginalColor;
+            if (flashTargets != null)
+            {
+                for (int i = 0; i < flashTargets.Length; i++)
+                {
+                    if (flashTargets[i] != null) flashTargets[i].SetPropertyBlock(null);
+                }
+            }
             _impactFlashColorSaved = false;
         }
 
@@ -310,18 +355,19 @@ namespace ForgeTax.VFX
             RestoreImpactFlashColor();
         }
 
-        private System.Collections.IEnumerator FallbackShake(Transform cam, float mag, float dur)
+        private System.Collections.IEnumerator FallbackShake(Transform cam, Vector3 origin, float mag, float dur)
         {
-            Vector3 origin = cam.localPosition;
             float t = 0f;
             while (t < dur)
             {
+                if (cam == null) break;
                 t += Time.deltaTime;
                 float damp = 1f - (t / dur);
                 cam.localPosition = origin + Random.insideUnitSphere * (mag * damp);
                 yield return null;
             }
-            cam.localPosition = origin;
+            if (cam != null) cam.localPosition = origin;
+            _fallbackShakeRoutine = null;
         }
 
         /// <summary>Default anvil strike point used when callers pass Vector3.zero.</summary>
@@ -329,10 +375,12 @@ namespace ForgeTax.VFX
         {
             get
             {
-                var sparks = GameObject.Find("AnvilSparks");
-                if (sparks != null) return sparks.transform.position;
-                var sword = GameObject.Find("Sword");
-                if (sword != null) return sword.transform.position + Vector3.up * 0.02f;
+                if (_cachedHitTransform != null)
+                {
+                    return _cachedHitTransform.name == "Sword"
+                        ? _cachedHitTransform.position + Vector3.up * 0.02f
+                        : _cachedHitTransform.position;
+                }
                 return new Vector3(-0.72f, 1.26f, 2.48f);
             }
         }

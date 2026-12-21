@@ -48,10 +48,26 @@ namespace ForgeTax.Workshop
         private static readonly Color ColMaintain = new Color(0.62f, 0.90f, 0.49f, 1f); // #9ee67e
         private static readonly Color ColSuccess = new Color(0.48f, 0.83f, 1.00f, 1f);  // #7ad4ff
         private static readonly Color ColGreat = new Color(1.00f, 0.85f, 0.36f, 1f);    // #ffd95c
+        private static readonly Color[] BarColors = { ColDestroy, ColDamage, ColMaintain, ColSuccess, ColGreat };
+        private static readonly float[] BarWeights = new float[5];
+        private Image[] _frenzyPipBorderImages;
 
         private void Awake()
         {
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
+            if (frenzyPipImages != null)
+            {
+                _frenzyPipBorderImages = new Image[frenzyPipImages.Length];
+                for (int i = 0; i < frenzyPipImages.Length; i++)
+                {
+                    if (frenzyPipImages[i] == null) continue;
+                    Transform border = frenzyPipImages[i].transform.parent;
+                    if (border != null && border.name.StartsWith("FrenzyPipBorder_"))
+                    {
+                        _frenzyPipBorderImages[i] = border.GetComponent<Image>();
+                    }
+                }
+            }
         }
 
         public void Refresh(ForgeEngine engine)
@@ -175,11 +191,9 @@ namespace ForgeTax.Workshop
                     frenzyPipImages[i].color = filled
                         ? (inFrenzy ? new Color(1.00f, 0.76f, 0.32f, 1f) : new Color(1.00f, 0.62f, 0.23f, 1f))
                         : new Color(0.50f, 0.37f, 0.17f, 0.96f); // clearly visible dim-amber empty slot
-                    Transform border = frenzyPipImages[i].transform.parent;
-                    if (border != null && border.name.StartsWith("FrenzyPipBorder_"))
+                    if (_frenzyPipBorderImages != null && i < _frenzyPipBorderImages.Length && _frenzyPipBorderImages[i] != null)
                     {
-                        var bImg = border.GetComponent<Image>();
-                        if (bImg != null) bImg.color = filled ? new Color(1.0f, 0.84f, 0.40f, 1f) : new Color(0.82f, 0.62f, 0.28f, 0.95f);
+                        _frenzyPipBorderImages[i].color = filled ? new Color(1.0f, 0.84f, 0.40f, 1f) : new Color(0.82f, 0.62f, 0.28f, 0.95f);
                     }
                 }
             }
@@ -189,17 +203,13 @@ namespace ForgeTax.Workshop
         {
             if (probBarSegments == null || probBarSegments.Length < 5) return;
 
-            float[] weights = new float[]
-            {
-                Mathf.Max(0f, (float)(probs.DestroyPct / 100.0)),
-                Mathf.Max(0f, (float)(probs.DamagePct / 100.0)),
-                Mathf.Max(0f, (float)(probs.MaintainPct / 100.0)),
-                Mathf.Max(0f, (float)(probs.SuccessPct / 100.0)),
-                Mathf.Max(0f, (float)(probs.GreatSuccessPct / 100.0))
-            };
-            Color[] colors = new Color[] { ColDestroy, ColDamage, ColMaintain, ColSuccess, ColGreat };
+            BarWeights[0] = Mathf.Max(0f, (float)(probs.DestroyPct / 100.0));
+            BarWeights[1] = Mathf.Max(0f, (float)(probs.DamagePct / 100.0));
+            BarWeights[2] = Mathf.Max(0f, (float)(probs.MaintainPct / 100.0));
+            BarWeights[3] = Mathf.Max(0f, (float)(probs.SuccessPct / 100.0));
+            BarWeights[4] = Mathf.Max(0f, (float)(probs.GreatSuccessPct / 100.0));
 
-            float sum = weights[0] + weights[1] + weights[2] + weights[3] + weights[4];
+            float sum = BarWeights[0] + BarWeights[1] + BarWeights[2] + BarWeights[3] + BarWeights[4];
             if (sum <= 0.0001f) sum = 1f;
 
             float cursor = 0f;
@@ -207,9 +217,9 @@ namespace ForgeTax.Workshop
             {
                 Image seg = probBarSegments[i];
                 if (seg == null) continue;
-                float frac = weights[i] / sum;
+                float frac = BarWeights[i] / sum;
                 float next = (i == 4) ? 1f : Mathf.Clamp01(cursor + frac);
-                seg.color = colors[i];
+                seg.color = BarColors[i];
                 RectTransform rt = seg.rectTransform;
                 if (rt != null)
                 {

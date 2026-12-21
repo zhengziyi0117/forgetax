@@ -20,6 +20,8 @@ namespace ForgeTax.VFX
         private float _angerPulse;
         private float _acceptPulse;
         private Color _eyeBaseColor = new Color(1f, 0.08f, 0.05f);
+        private float _eyeBaseIntensity = 1.6f;
+        private bool _eyePulseSaved;
 
         private void Awake()
         {
@@ -41,7 +43,32 @@ namespace ForgeTax.VFX
                 if (bell != null) bellTransform = bell.transform;
             }
 
-            if (dragonEyeLight != null) _eyeBaseColor = dragonEyeLight.color;
+            if (dragonEyeLight != null)
+            {
+                _eyeBaseColor = dragonEyeLight.color;
+                _eyeBaseIntensity = dragonEyeLight.intensity;
+            }
+        }
+
+        private void OnDisable()
+        {
+            RestoreDragonEyeLight();
+        }
+
+        private void CaptureEyeBaseIfNeeded()
+        {
+            if (_eyePulseSaved || dragonEyeLight == null) return;
+            _eyeBaseColor = dragonEyeLight.color;
+            _eyeBaseIntensity = dragonEyeLight.intensity;
+            _eyePulseSaved = true;
+        }
+
+        private void RestoreDragonEyeLight()
+        {
+            if (!_eyePulseSaved || dragonEyeLight == null) return;
+            dragonEyeLight.color = _eyeBaseColor;
+            dragonEyeLight.intensity = _eyeBaseIntensity;
+            _eyePulseSaved = false;
         }
 
         private void BuildParticles()
@@ -61,7 +88,7 @@ namespace ForgeTax.VFX
             size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 0.5f, 1f, 4.5f));
             var renderer = _shockwave.GetComponent<ParticleSystemRenderer>();
             renderer.renderMode = ParticleSystemRenderMode.HorizontalBillboard;
-            renderer.material = ForgeVfxAssets.AdditiveParticle;
+            renderer.sharedMaterial = ForgeVfxAssets.AdditiveParticle;
             _shockwave.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             Transform flareParent = dragonEyeTransform != null ? dragonEyeTransform : transform;
@@ -102,6 +129,7 @@ namespace ForgeTax.VFX
 
         public void PlayAcceptanceFlare()
         {
+            CaptureEyeBaseIfNeeded();
             _acceptPulse = 1f;
             if (_flare == null) return;
             Vector3 pos = dragonEyeTransform != null ? dragonEyeTransform.position : transform.position;
@@ -116,6 +144,7 @@ namespace ForgeTax.VFX
 
         public void PlayDragonAnger()
         {
+            CaptureEyeBaseIfNeeded();
             _angerPulse = 1f;
             if (_flare == null) return;
             Vector3 pos = dragonEyeTransform != null ? dragonEyeTransform.position : transform.position;
@@ -140,13 +169,15 @@ namespace ForgeTax.VFX
                 _angerPulse = Mathf.MoveTowards(_angerPulse, 0f, Time.deltaTime * 1.1f);
                 float pulse = 1f + 1.8f * _angerPulse * Mathf.Sin(Time.time * 14f);
                 dragonEyeLight.color = Color.Lerp(_eyeBaseColor, new Color(1f, 0.05f, 0.02f), _angerPulse);
-                dragonEyeLight.intensity = Mathf.Max(dragonEyeLight.intensity, 2.2f * pulse);
+                dragonEyeLight.intensity = Mathf.Max(_eyeBaseIntensity, 2.2f * pulse);
+                if (_angerPulse <= 0f && _acceptPulse <= 0f) RestoreDragonEyeLight();
             }
             else if (_acceptPulse > 0f)
             {
                 _acceptPulse = Mathf.MoveTowards(_acceptPulse, 0f, Time.deltaTime * 1.4f);
                 dragonEyeLight.color = Color.Lerp(_eyeBaseColor, new Color(1f, 0.72f, 0.28f), _acceptPulse);
-                dragonEyeLight.intensity = Mathf.Max(dragonEyeLight.intensity, 2.0f + 2.5f * _acceptPulse);
+                dragonEyeLight.intensity = Mathf.Max(_eyeBaseIntensity, _eyeBaseIntensity + 2.5f * _acceptPulse);
+                if (_acceptPulse <= 0f) RestoreDragonEyeLight();
             }
         }
     }

@@ -28,6 +28,8 @@ namespace ForgeTax.Workshop
         public Image[] currentDayCircleImages;
         public Text[] tributeScaleTexts;
 
+        private int _lastRenderedDay = -1;
+
         public static string FormatCellLabel(int dayNum, int currentDay)
         {
             if (dayNum < 1 || dayNum > TotalCalendarDays) return string.Empty;
@@ -62,6 +64,8 @@ namespace ForgeTax.Workshop
         {
             if (engine == null) return;
             int currentDay = engine.State.Day;
+            if (currentDay == _lastRenderedDay) return;
+            _lastRenderedDay = currentDay;
 
             if (titleText != null)
             {
