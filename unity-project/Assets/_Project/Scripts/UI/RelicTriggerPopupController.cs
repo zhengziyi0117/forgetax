@@ -124,16 +124,6 @@ namespace ForgeTax.UI
                 }
             }
 
-            if (pushed < MaxSlots && engine != null && engine.State != null && engine.State.LastRelicValueBonus > 0.5)
-            {
-                long bonus = (long)Math.Round(engine.State.LastRelicValueBonus);
-                if (bonus > 0)
-                {
-                    PushPopup("◎", $"+{ForgeData.FormatGold(bonus)} G", GoldAccent);
-                    pushed++;
-                }
-            }
-
             if (pushed < MaxSlots && result.ChaliceTributeAdded > 0)
             {
                 PushPopup("☥", $"+{ForgeData.FormatGold(result.ChaliceTributeAdded)} G", GoldAccent);

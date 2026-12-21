@@ -267,14 +267,12 @@ namespace ForgeTax.Editor
 
             // Save scene & add to EditorBuildSettings
 
-            // Auto-bind sculpted OBJ 3D models from Assets/_Project/Models/ (TributeBell keeps smooth procedural 48-segment lathe mesh)
+            // Auto-bind sculpted OBJ 3D models from Assets/_Project/Models/.
+            // Anvil, Sword, Hammer, DragonBars, and TributeBell keep their v9 procedural meshes / 2D sprite anchors
+            // so legacy OBJ files do not resurrect the wooden stump, clip the hammer, overlay 3D swords, or hide the dragon eye & carved stone frame.
             var stationBindings = new (string objName, string modelFile, Material mat)[]
             {
-                ("Anvil", "Anvil.obj", matAnvilIron),
-                ("Sword", "Sword.obj", matBlade),
-                ("Hammer", "Hammer.obj", matHammerIron),
                 ("Furnace", "Furnace.obj", matDarkForgeStone),
-                ("DragonBars", "DragonBars.obj", matMatteIronBar),
                 ("VendingMachine", "VendingMachine.obj", matVendingBody),
                 ("GhostMerchant", "GhostMerchant.obj", matGhost)
             };
