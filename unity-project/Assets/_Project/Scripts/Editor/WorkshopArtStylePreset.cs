@@ -27,22 +27,22 @@ namespace ForgeTax.Editor
         public const string LegacyModelsDir = "Assets/_Project/Models";
 
         // Dark charcoal / brown ambient matching Steam refs (ref_01..ref_06)
-        public static readonly Color AmbientCharcoal = new Color(0.055f, 0.042f, 0.036f);
+        public static readonly Color AmbientCharcoal = new Color(0.11f, 0.088f, 0.074f);
         public static readonly Color FogCharcoal = new Color(0.04f, 0.03f, 0.028f);
 
         // Material base colors (darker / less washed than v18 brick photo look)
         public static readonly Color WallStone = new Color(0.28f, 0.22f, 0.18f);
         public static readonly Color FloorTile = new Color(0.22f, 0.22f, 0.24f);
         public static readonly Color CeilingStone = new Color(0.16f, 0.14f, 0.13f);
-        public static readonly Color CastIron = new Color(0.12f, 0.13f, 0.15f);
-        public static readonly Color HammerIron = new Color(0.16f, 0.17f, 0.19f);
+        public static readonly Color CastIron = new Color(0.26f, 0.28f, 0.32f);
+        public static readonly Color HammerIron = new Color(0.30f, 0.32f, 0.36f);
         public static readonly Color RedCord = new Color(0.62f, 0.12f, 0.10f);
         public static readonly Color PaleArchStone = new Color(0.62f, 0.58f, 0.52f);
         public static readonly Color MatteIron = new Color(0.18f, 0.19f, 0.21f);
         public static readonly Color DarkTimber = new Color(0.22f, 0.14f, 0.09f);
         public static readonly Color Brass = new Color(0.86f, 0.68f, 0.28f);
         public static readonly Color BladeSteel = new Color(0.72f, 0.75f, 0.80f);
-        public static readonly Color VendingBody = new Color(0.14f, 0.15f, 0.17f);
+        public static readonly Color VendingBody = new Color(0.24f, 0.26f, 0.29f);
         public static readonly Color SageInterior = new Color(0.18f, 0.26f, 0.20f);
         public static readonly Color GhostCloak = new Color(0.55f, 0.68f, 0.78f);
         public static readonly Color FurnaceEmber = new Color(0.95f, 0.28f, 0.05f);
@@ -147,7 +147,7 @@ namespace ForgeTax.Editor
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", bumpScale);
-            if (mat.HasProperty("_AmbientFloor")) mat.SetFloat("_AmbientFloor", 0.012f);
+            if (mat.HasProperty("_AmbientFloor")) mat.SetFloat("_AmbientFloor", 0.045f);
             if (mat.HasProperty("_SpecContrast")) mat.SetFloat("_SpecContrast", metallic > 0.4f ? 1.55f : 1.2f);
 
             Texture2D albedo = LoadTexture(ResolveTextureAssetPath(prefix, "albedo.jpg"), false);
@@ -198,9 +198,9 @@ namespace ForgeTax.Editor
         /// </summary>
         public static void RetuneNamedLights()
         {
-            Retune("Workshop_MainFillLight", intensity: 0.22f, color: new Color(1.0f, 0.82f, 0.68f), range: 30f);
-            Retune("Anvil_RimSpotLight", intensity: 9.5f, color: new Color(1f, 0.78f, 0.52f), range: 9f, spotAngle: 48f);
-            Retune("NorthWall_ForgeGlow", intensity: 2.6f, color: new Color(1.0f, 0.70f, 0.42f), range: 7.5f);
+            Retune("Workshop_MainFillLight", intensity: 0.42f, color: new Color(1.0f, 0.84f, 0.70f), range: 30f);
+            Retune("Anvil_RimSpotLight", intensity: 11.5f, color: new Color(1f, 0.80f, 0.55f), range: 10f, spotAngle: 64f);
+            Retune("NorthWall_ForgeGlow", intensity: 4.8f, color: new Color(1.0f, 0.74f, 0.46f), range: 8.5f);
             Retune("RelicShelf_WarmKeyLight", intensity: 3.8f, color: new Color(1.0f, 0.84f, 0.62f), range: 6.5f);
             Retune("Sword_GlowLight", intensity: 1.1f, color: new Color(1f, 0.55f, 0.22f), range: 3.5f);
             Retune("Furnace_WarmLight", intensity: 7.8f, color: new Color(1f, 0.42f, 0.12f), range: 7.5f);
@@ -217,7 +217,7 @@ namespace ForgeTax.Editor
                 {
                     light.type = LightType.Directional;
                     light.shadows = LightShadows.None;
-                    light.intensity = 0.22f;
+                    light.intensity = 0.42f;
                 }
             }
         }

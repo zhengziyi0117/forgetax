@@ -8,6 +8,7 @@ using UnityEngine.UI;
 using ForgeTax.Core;
 using ForgeTax.UI;
 using ForgeTax.Workshop;
+using ForgeTax.VFX;
 
 namespace ForgeTax.Editor
 {
@@ -196,15 +197,31 @@ namespace ForgeTax.Editor
             Canvas.ForceUpdateCanvases();
             Capture(mainCam, rt, Path.Combine(OutDir, "v20_01_held_sword_1600x720.png"));
 
-            // Track 1 (v20) Shot 2: Sword placed flat on Anvil, clean '挥锤锻造' + '拿起铁剑' buttons, NO sliced 3D banner
+            // Track 1 (v20) Shot 2: Sword placed flat on Anvil + live PR #1 VFX spark burst + clean buttons
+            GameObject tempVfxGo = null;
             if (ctrl != null)
             {
                 ctrl.OnPlaceSwordOnAnvil();
+                if (ForgeVfxManager.Instance == null)
+                {
+                    tempVfxGo = new GameObject("[TempVerifyVfx]");
+                    tempVfxGo.AddComponent<ForgeVfxManager>();
+                }
+                if (ForgeVfxManager.Instance != null)
+                {
+                    Vector3 hitPos = ForgeVfxManager.Instance.DefaultHitPosition;
+                    ForgeVfxManager.Instance.PlayHammerStrike(hitPos, StrikeOutcome.GreatSuccess, 3);
+                    foreach (var ps in ForgeVfxManager.Instance.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        ps.Simulate(0.08f, true, false);
+                    }
+                }
             }
             if (ctrl != null) ctrl.SetContextualTargetsForTest(anvilHit, anvilHit);
             if (hud != null && hud.relicInspectCard != null) hud.relicInspectCard.SetActive(false);
             Canvas.ForceUpdateCanvases();
             Capture(mainCam, rt, Path.Combine(OutDir, "v20_02_anvil_forging_1600x720.png"));
+            if (tempVfxGo != null) UnityEngine.Object.DestroyImmediate(tempVfxGo);
 
             // Restore camera rig & canvas
             rig.position = savedRigPos;

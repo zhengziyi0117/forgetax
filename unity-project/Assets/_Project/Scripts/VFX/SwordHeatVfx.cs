@@ -98,7 +98,7 @@ namespace ForgeTax.VFX
             if (_controller == null) _controller = FindObjectOfType<ForgeGameController>();
             if (_controller == null || _controller.Engine == null) return;
             Sword sw = _controller.Engine.GetSelectedSword();
-            bool shouldHeat = sw != null && sw.PreheatLeft > 0;
+            bool shouldHeat = sw != null && sw.PreheatLeft > 0 && _controller.SwordLocation == SwordCarryLocation.OnAnvil;
             if (shouldHeat != _heated) SetHeated(shouldHeat);
         }
     }
