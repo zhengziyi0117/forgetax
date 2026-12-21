@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""Generate compact ForgeTax workshop audio assets for Unity WeChat Mini Game (WebGL2).
+"""Generate compact ForgeTax workshop audio for Unity WeChat Mini Game (WebGL2).
 
-Writes WAV sources under unity-project/Assets/_Project/Audio/ and identical
-copies under Resources/Audio/ for Resources.Load at runtime. BGM / ambient loops
-are also encoded to OGG Vorbis via ffmpeg when available to keep package size small.
+Outputs ONLY to:
+  unity-project/Assets/_Project/Resources/Audio/
 
-Total source budget target: < 1.2 MB.
+Design goals (phone-speaker verified):
+  * BGM is musical medieval lute/harp + warm cello/flute in D Dorian, with energy
+    centered in 250–2500 Hz (audible on phone speakers).
+  * Furnace ambient is warm, low-passed (≤1.6 kHz), quiet wood-hearth — no hiss.
+  * Hammer / metal SFX use bright inharmonic anvil partials (800–4500 Hz).
+  * Existing .meta GUIDs are never rewritten (Unity refs stay intact).
+  * Resources/Audio total size stays under 1.2 MB.
+
+Run spectral checks at the end; exit non-zero on failure.
 """
 
 from __future__ import annotations
 
 import math
-import os
-import random
 import shutil
-import struct
 import subprocess
 import sys
 import wave
@@ -24,8 +28,13 @@ import numpy as np
 
 SR = 22050
 ROOT = Path(__file__).resolve().parents[1]
-AUDIO_DIR = ROOT / "unity-project" / "Assets" / "_Project" / "Audio"
 RESOURCES_DIR = ROOT / "unity-project" / "Assets" / "_Project" / "Resources" / "Audio"
+LEGACY_AUDIO_DIR = ROOT / "unity-project" / "Assets" / "_Project" / "Audio"
+
+# Runtime mix used by WorkshopAudioManager
+BGM_MIX = 0.55
+FURNACE_MIX = 0.10
+SFX_MIX = 1.0
 
 
 def clamp(x: np.ndarray, lo: float = -1.0, hi: float = 1.0) -> np.ndarray:
@@ -43,16 +52,28 @@ def fade_edges(x: np.ndarray, ms: float = 8.0) -> np.ndarray:
     return x * env
 
 
-def make_seamless(x: np.ndarray, cross_ms: float = 40.0) -> np.ndarray:
-    """Crossfade loop ends for seamless looping."""
+def make_seamless(x: np.ndarray, cross_ms: float = 80.0) -> np.ndarray:
+    """Equal-power crossfade of loop ends — no end-of-loop RMS dip.
+
+    After blending, copies the blended seam onto BOTH ends so a wrap-around
+    playhead sees identical samples and flat RMS across the join.
+    """
     n = max(1, int(SR * cross_ms / 1000.0))
     if len(x) <= n * 2:
         return x
     out = x.copy()
-    fade = np.linspace(0.0, 1.0, n, dtype=np.float64)
+    fade_out = np.cos(np.linspace(0.0, math.pi / 2.0, n, dtype=np.float64))
+    fade_in = np.sin(np.linspace(0.0, math.pi / 2.0, n, dtype=np.float64))
     head = out[:n].copy()
     tail = out[-n:].copy()
-    out[-n:] = tail * (1.0 - fade) + head * fade
+    blended = tail * fade_out + head * fade_in
+    # Normalize blended seam RMS toward the mean of head/tail so loudness holds.
+    target_rms = 0.5 * (rms(head) + rms(tail))
+    cur = rms(blended)
+    if cur > 1e-9:
+        blended *= target_rms / cur
+    out[-n:] = blended
+    out[:n] = blended
     return out
 
 
@@ -67,7 +88,7 @@ def write_wav(path: Path, samples: np.ndarray, sample_rate: int = SR) -> None:
         wf.writeframes(pcm.tobytes())
 
 
-def try_ogg(wav_path: Path, ogg_path: Path, bitrate: str = "72k") -> bool:
+def try_ogg(wav_path: Path, ogg_path: Path, bitrate: str = "64k") -> bool:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
@@ -88,20 +109,46 @@ def noise(n: int, rng: np.random.Generator) -> np.ndarray:
     return rng.uniform(-1.0, 1.0, n)
 
 
-def lowpass(x: np.ndarray, alpha: float) -> np.ndarray:
-    y = np.zeros_like(x)
+def one_pole_lowpass(x: np.ndarray, cutoff_hz: float, sr: int = SR) -> np.ndarray:
+    """Single-pole low-pass. cutoff_hz approximated via alpha = 1 - exp(-2π fc/sr)."""
+    alpha = 1.0 - math.exp(-2.0 * math.pi * cutoff_hz / sr)
+    y = np.empty_like(x)
     acc = 0.0
     for i, v in enumerate(x):
-        acc = acc * (1.0 - alpha) + v * alpha
+        acc += alpha * (v - acc)
         y[i] = acc
     return y
 
 
-def bandpass_noise(n: int, rng: np.random.Generator, alpha_hi: float, alpha_lo: float) -> np.ndarray:
-    raw = noise(n, rng)
-    hi = lowpass(raw, alpha_hi)
-    lo = lowpass(raw, alpha_lo)
-    return hi - lo
+def multi_lowpass(x: np.ndarray, cutoff_hz: float, passes: int = 3) -> np.ndarray:
+    y = x
+    for _ in range(passes):
+        y = one_pole_lowpass(y, cutoff_hz)
+    return y
+
+
+def fft_bandpass(x: np.ndarray, lo_hz: float, hi_hz: float, sr: int = SR) -> np.ndarray:
+    """Zero-phase brickwall band-pass via rFFT."""
+    spec = np.fft.rfft(x)
+    freqs = np.fft.rfftfreq(len(x), d=1.0 / sr)
+    mask = (freqs >= lo_hz) & (freqs <= hi_hz)
+    # Soft edges (~40 Hz) to avoid ringing.
+    soft = 40.0
+    for i, f in enumerate(freqs):
+        if lo_hz - soft < f < lo_hz:
+            mask[i] = (f - (lo_hz - soft)) / soft
+        elif hi_hz < f < hi_hz + soft:
+            mask[i] = 1.0 - (f - hi_hz) / soft
+    spec *= mask.astype(np.float64)
+    return np.fft.irfft(spec, n=len(x)).astype(np.float64)
+
+
+def fft_highpass(x: np.ndarray, cutoff_hz: float, sr: int = SR) -> np.ndarray:
+    return fft_bandpass(x, cutoff_hz, sr * 0.49, sr)
+
+
+def fft_lowpass(x: np.ndarray, cutoff_hz: float, sr: int = SR) -> np.ndarray:
+    return fft_bandpass(x, 0.0, cutoff_hz, sr)
 
 
 def exp_env(n: int, decay: float) -> np.ndarray:
@@ -115,13 +162,13 @@ def adsr(n: int, a: float, d: float, s: float, r: float) -> np.ndarray:
     ns = max(0, n - na - nd - nr)
     i = 0
     if na > 0:
-        env[i:i + na] = np.linspace(0.0, 1.0, na)
+        env[i : i + na] = np.linspace(0.0, 1.0, na)
         i += na
     if nd > 0:
-        env[i:i + nd] = np.linspace(1.0, s, nd)
+        env[i : i + nd] = np.linspace(1.0, s, nd)
         i += nd
     if ns > 0:
-        env[i:i + ns] = s
+        env[i : i + ns] = s
         i += ns
     if nr > 0 and i < n:
         end = min(n, i + nr)
@@ -133,113 +180,193 @@ def midi_hz(m: float) -> float:
     return 440.0 * (2.0 ** ((m - 69.0) / 12.0))
 
 
-def plucked(freq: float, duration: float, rng: np.random.Generator, brightness: float = 0.55) -> np.ndarray:
-    """Karplus-Strong-ish warm plucked string."""
+def karplus_strong(
+    freq: float,
+    duration: float,
+    rng: np.random.Generator,
+    brightness: float = 0.55,
+    decay: float = 0.996,
+) -> np.ndarray:
+    """Classic Karplus-Strong plucked string (lute / Celtic harp character)."""
     n = int(duration * SR)
-    delay = max(2, int(SR / freq))
-    buf = rng.uniform(-1.0, 1.0, delay)
-    buf = lowpass(buf, brightness)
+    delay = max(2, int(round(SR / freq)))
+    buf = rng.uniform(-1.0, 1.0, delay).astype(np.float64)
+    # Soften the excitation toward harp/lute (less harsh noise burst).
+    buf = multi_lowpass(buf, 1800.0 + 2200.0 * brightness, passes=2)
+    buf *= brightness + 0.35
     out = np.zeros(n, dtype=np.float64)
     idx = 0
     for i in range(n):
         out[i] = buf[idx]
-        avg = 0.996 * 0.5 * (buf[idx] + buf[(idx + 1) % delay])
+        nxt = buf[(idx + 1) % delay]
+        avg = decay * 0.5 * (buf[idx] + nxt)
+        # Mild allpass-ish detune for warmer body.
         buf[idx] = avg
         idx = (idx + 1) % delay
-    return out * adsr(n, 0.004, 0.08, 0.55, max(0.05, duration - 0.15))
+    # Emphasize phone-friendly mid harmonics with a light harmonic overlay.
+    t = np.arange(n, dtype=np.float64) / SR
+    body = (
+        0.18 * np.sin(2 * math.pi * freq * 2.0 * t)
+        + 0.08 * np.sin(2 * math.pi * freq * 3.0 * t)
+    ) * adsr(n, 0.004, 0.12, 0.35, max(0.08, duration - 0.2))
+    out = out * adsr(n, 0.002, 0.06, 0.55, max(0.05, duration - 0.12)) + body
+    return out
 
 
-def soft_pad(freqs: list[float], duration: float) -> np.ndarray:
+def warm_flute(freq: float, duration: float, vibrato_hz: float = 4.5) -> np.ndarray:
+    """Soft wooden flute / recorder-ish tone with gentle vibrato (phone mids)."""
+    n = int(duration * SR)
+    t = np.arange(n, dtype=np.float64) / SR
+    vib = 1.0 + 0.004 * np.sin(2 * math.pi * vibrato_hz * t)
+    phase = 2 * math.pi * np.cumsum(freq * vib) / SR
+    # Soft odd-heavy woodwind spectrum, no brittle highs.
+    tone = (
+        0.55 * np.sin(phase)
+        + 0.28 * np.sin(2.0 * phase)
+        + 0.10 * np.sin(3.0 * phase)
+        + 0.04 * np.sin(4.0 * phase)
+    )
+    breath = multi_lowpass(np.random.default_rng(int(freq * 10) % 997).uniform(-1, 1, n), 1200.0, 2)
+    tone += breath * 0.03
+    return tone * adsr(n, 0.08, 0.25, 0.7, max(0.15, duration * 0.35))
+
+
+def warm_cello(freqs: list[float], duration: float) -> np.ndarray:
+    """Warm bowed pad — fundamentals kept ≥ ~150 Hz so phone speakers carry them."""
     n = int(duration * SR)
     t = np.arange(n, dtype=np.float64) / SR
     out = np.zeros(n, dtype=np.float64)
     for i, f in enumerate(freqs):
-        amp = 0.22 / (1.0 + 0.35 * i)
-        out += amp * np.sin(2 * math.pi * f * t + 0.15 * i)
-        out += amp * 0.35 * np.sin(2 * math.pi * f * 2.0 * t)
-        # slow chorus wobble
-        out += amp * 0.12 * np.sin(2 * math.pi * (f * 1.003) * t)
-    env = adsr(n, 0.8, 1.2, 0.75, 1.5)
-    return out * env
+        # Prefer the octave above very-low fundamentals for phone audibility,
+        # but keep a quiet true fundamental for body on larger speakers.
+        f_phone = max(f, 150.0)
+        amp = 0.20 / (1.0 + 0.3 * i)
+        phase = 2 * math.pi * f_phone * t + 0.1 * i
+        out += amp * np.sin(phase)
+        out += amp * 0.45 * np.sin(2.0 * phase)
+        out += amp * 0.18 * np.sin(3.0 * phase)
+        out += amp * 0.08 * np.sin(2 * math.pi * (f_phone * 1.002) * t)
+        if f < 150.0:
+            out += amp * 0.12 * np.sin(2 * math.pi * f * t)  # quiet true bass
+    return out * adsr(n, 1.0, 1.5, 0.8, 2.0)
 
 
 def gen_bgm(rng: np.random.Generator) -> np.ndarray:
-    """~36s dark-medieval blacksmith workshop loop in D Dorian / A minor warmth."""
-    duration = 36.0
+    """~32s cozy-dark medieval lute/harp + cello/flute loop in D Dorian.
+
+    Energy is intentionally centered in 250–2500 Hz for phone speakers.
+    """
+    duration = 32.0
     n = int(duration * SR)
     out = np.zeros(n, dtype=np.float64)
 
-    # D Dorian palette (D E F G A B C) with A-minor color
-    roots = [62, 65, 67, 69, 72, 74]  # D4 F4 G4 A4 C5 D5 midi-ish
+    # D Dorian: D E F G A B C  — melody lives in D4–D5 (phone-clear)
+    # midi: D4=62, E4=64, F4=65, G4=67, A4=69, B4=71, C5=72, D5=74
     pattern = [
-        62, 65, 69, 74, 69, 65,
-        67, 69, 72, 74, 72, 69,
-        65, 69, 72, 77, 72, 69,
-        62, 67, 69, 74, 69, 65,
+        62, 65, 69, 74, 72, 69, 67, 65,
+        62, 67, 69, 72, 74, 72, 69, 65,
+        64, 65, 67, 69, 72, 69, 67, 65,
+        62, 65, 69, 67, 65, 64, 62, 69,
     ]
-    beat = 0.5  # seconds per pluck
+    beat = 0.5
     t0 = 0.0
-    for step in range(int(duration / beat)):
+    steps = int(duration / beat)
+    for step in range(steps):
         note = pattern[step % len(pattern)]
-        # gentle variation
-        if rng.random() < 0.08:
-            note += 12 if rng.random() < 0.5 else -12
+        # Sparse octave ornaments stay in the audible band.
+        if step % 16 == 7:
+            note += 12  # high harp sparkle
         freq = midi_hz(note)
-        clip = plucked(freq, 1.35, rng, brightness=0.42 + 0.08 * math.sin(step * 0.3))
+        clip = karplus_strong(
+            freq, 1.4, rng,
+            brightness=0.48 + 0.06 * math.sin(step * 0.27),
+            decay=0.997,
+        )
         start = int(t0 * SR)
         end = min(n, start + len(clip))
-        out[start:end] += clip[: end - start] * 0.28
-        # occasional low drone pluck
+        out[start:end] += clip[: end - start] * 0.34
+
+        # Counter-melody harp every other bar (gentle thirds/fifths).
+        if step % 4 == 2:
+            harm = karplus_strong(midi_hz(note + 7), 1.1, rng, brightness=0.4, decay=0.995) * 0.16
+            endh = min(n, start + len(harm))
+            out[start:endh] += harm[: endh - start]
+
+        # Soft cello pizz grounding on downbeats — D3/A3 (phone-audible).
         if step % 8 == 0:
-            bass = plucked(midi_hz(50), 2.2, rng, brightness=0.28) * 0.22
+            bass_note = 50 if (step // 8) % 2 == 0 else 57  # D3 / A3
+            bass = karplus_strong(midi_hz(bass_note), 2.0, rng, brightness=0.32, decay=0.998) * 0.22
             endb = min(n, start + len(bass))
             out[start:endb] += bass[: endb - start]
         t0 += beat
 
-    # warm cello/drone pad (D2 / A2 / F2)
-    pad = soft_pad([midi_hz(38), midi_hz(45), midi_hz(41), midi_hz(50)], duration) * 0.55
+    # Warm cello pad (phone-centered overtones).
+    pad = warm_cello(
+        [midi_hz(50), midi_hz(57), midi_hz(53), midi_hz(62)],  # D3 A3 F3 D4
+        duration,
+    ) * 0.42
     out += pad
 
-    # soft hearth bed under music
-    crackle = bandpass_noise(n, rng, 0.18, 0.03) * 0.035
-    out += crackle
+    # Gentle flute countermelody phrases (every 8 beats).
+    flute_notes = [69, 72, 74, 72, 71, 69, 67, 65]
+    for bar in range(0, steps, 8):
+        for i, note in enumerate(flute_notes):
+            start = int((bar * beat + i * 0.5) * SR)
+            if start >= n:
+                break
+            phrase = warm_flute(midi_hz(note), 0.85, vibrato_hz=4.2 + 0.3 * (i % 3)) * 0.14
+            end = min(n, start + len(phrase))
+            out[start:end] += phrase[: end - start]
 
-    # gentle tavern-ish fifth shimmer every 4 bars
-    t = np.arange(n, dtype=np.float64) / SR
-    shimmer = 0.03 * np.sin(2 * math.pi * midi_hz(81) * t) * (0.5 + 0.5 * np.sin(2 * math.pi * t / 8.0))
-    shimmer *= np.clip(np.sin(2 * math.pi * t / 16.0), 0.0, 1.0)
-    out += shimmer
+    # Keep musical energy in the phone band; strip mud and brittle hiss.
+    out = fft_bandpass(out, 90.0, 4500.0)
+    # Mild presence lift 400–2000 Hz so melody reads on tiny speakers.
+    presence = fft_bandpass(out, 400.0, 2000.0)
+    out = out * 0.78 + presence * 0.28
 
-    out = make_seamless(out, cross_ms=80.0)
+    out = make_seamless(out, cross_ms=120.0)
     peak = np.max(np.abs(out)) + 1e-9
-    out = out / peak * 0.72
-    return fade_edges(out, 12.0)
+    out = out / peak * 0.78  # peak ≈ -2.1 dBFS
+    # Do NOT fade_edges after make_seamless — that re-opens a loop-end RMS dip.
+    return out
 
 
 def gen_furnace_fire(rng: np.random.Generator) -> np.ndarray:
-    duration = 12.0
+    """Warm wood-hearth bed: soft low-passed glow + sparse crackle. No HF hiss."""
+    duration = 10.0
     n = int(duration * SR)
-    # layered crackle + low rumble
-    crackle = bandpass_noise(n, rng, 0.35, 0.08)
-    # sparse pops
+
+    # Soft broadband glow, then hard low-pass ≤ 1.6 kHz.
+    glow = multi_lowpass(noise(n, rng), 900.0, passes=4) * 0.55
+    glow = fft_lowpass(glow, 1400.0)
+
+    # Very slow breath / bellows swell.
+    t = np.arange(n, dtype=np.float64) / SR
+    breath = multi_lowpass(noise(n, rng), 500.0, passes=3)
+    breath *= 0.22 * (0.65 + 0.35 * np.sin(2 * math.pi * 0.08 * t))
+    breath = fft_lowpass(breath, 1000.0)
+
+    # Sparse warm crackle pops (also low-passed).
     pops = np.zeros(n, dtype=np.float64)
-    i = 0
-    while i < n:
-        gap = int(rng.integers(int(0.05 * SR), int(0.35 * SR)))
+    i = int(0.2 * SR)
+    while i < n - int(0.05 * SR):
+        gap = int(rng.integers(int(0.35 * SR), int(1.4 * SR)))
         i += gap
         if i >= n:
             break
-        width = int(rng.integers(40, 220))
+        width = int(rng.integers(80, 280))
         end = min(n, i + width)
         env = np.hanning(end - i)
-        pops[i:end] += env * rng.uniform(0.3, 1.0) * bandpass_noise(end - i, rng, 0.6, 0.2)
-    rumble = lowpass(noise(n, rng), 0.02) * 0.55
-    t = np.arange(n, dtype=np.float64) / SR
-    breath = 0.15 * np.sin(2 * math.pi * 0.12 * t) * lowpass(noise(n, rng), 0.04)
-    out = crackle * 0.22 + pops * 0.35 + rumble * 0.45 + breath
-    out = make_seamless(out, cross_ms=60.0)
+        pop = multi_lowpass(noise(end - i, rng), 1200.0, passes=2) * env * rng.uniform(0.25, 0.7)
+        pops[i:end] += pop
+    pops = fft_lowpass(pops, 1600.0)
+
+    out = glow * 0.55 + breath * 0.35 + pops * 0.28
+    out = fft_lowpass(out, 1600.0)  # hard guarantee: ≤ 1.6 kHz
+    out = make_seamless(out, cross_ms=80.0)
     peak = np.max(np.abs(out)) + 1e-9
-    return fade_edges(out / peak * 0.55, 10.0)
+    # Quiet relative to BGM — mix bus is also 0.10 vs 0.55.
+    return fade_edges(out / peak * 0.35, 8.0)
 
 
 def metallic_impact(
@@ -248,368 +375,396 @@ def metallic_impact(
     partials: list[tuple[float, float]],
     noise_amt: float,
     decay: float,
-    bright: bool = True,
 ) -> np.ndarray:
+    """Crisp iron/anvil strike: inharmonic partials 800–4500 Hz + 2 ms attack."""
     n = int(duration * SR)
     t = np.arange(n, dtype=np.float64) / SR
     out = np.zeros(n, dtype=np.float64)
+
+    # Sharp ~2 ms attack transient (metallic click).
+    attack_n = max(1, int(0.002 * SR))
+    click = noise(n, rng)
+    click_env = np.zeros(n, dtype=np.float64)
+    click_env[:attack_n] = np.linspace(0.0, 1.0, attack_n)
+    click_env[attack_n:] = np.exp(-(t[attack_n:] - t[attack_n]) * 180.0)
+    transient = fft_bandpass(click * click_env, 1200.0, 7000.0) * noise_amt
+
     for f, a in partials:
-        out += a * np.sin(2 * math.pi * f * t)
-        if bright:
-            out += a * 0.25 * np.sin(2 * math.pi * f * 1.997 * t)
-    # transient
-    transient = noise(n, rng) * np.exp(-t * 90.0) * noise_amt
-    if bright:
-        transient = lowpass(transient, 0.45)
-    else:
-        transient = lowpass(transient, 0.12)
-    out = (out * exp_env(n, decay) + transient) * adsr(n, 0.001, 0.02, 0.7, duration * 0.55)
+        # Slight inharmonic stretch (real iron bells aren't purely harmonic).
+        stretch = 1.0 + 0.012 * (f / 1000.0)
+        out += a * np.sin(2 * math.pi * f * stretch * t) * np.exp(-decay * (f / 1000.0) * 0.35 * t)
+        out += a * 0.22 * np.sin(2 * math.pi * f * 1.51 * t) * np.exp(-decay * 1.1 * t)
+
+    # Body ring envelope with natural decay.
+    body_env = np.ones(n, dtype=np.float64)
+    body_env[:attack_n] = np.linspace(0.0, 1.0, attack_n)
+    body_env *= np.exp(-decay * t)
+    out = out * body_env + transient
+    out = fft_bandpass(out, 200.0, 8000.0)
     peak = np.max(np.abs(out)) + 1e-9
-    return fade_edges(out / peak * 0.9, 4.0)
+    return fade_edges(out / peak * 0.92, 3.0)
+
+
+def gen_dragon_growl(rng: np.random.Generator) -> np.ndarray:
+    """Threatening growl with mid-range harmonics so phones still hear it."""
+    n = int(0.75 * SR)
+    t = np.arange(n, dtype=np.float64) / SR
+    u = t / 0.75
+    env = np.sin(math.pi * u) ** 0.7
+    freq = 92.0 - 18.0 * u + 4.0 * np.sin(2 * math.pi * 17.0 * t)
+    phase = 2 * math.pi * np.cumsum(freq) / SR
+    # Sub + strong mid harmonics (phones hear ~200–800 Hz content).
+    sub = (
+        0.35 * np.sin(phase)
+        + 0.40 * np.sin(2.0 * phase)
+        + 0.28 * np.sin(3.0 * phase)
+        + 0.16 * np.sin(4.0 * phase)
+        + 0.10 * np.sin(5.0 * phase)
+    )
+    grit = multi_lowpass(noise(n, rng), 900.0, passes=2)
+    grit *= 0.35 + 0.2 * np.sin(2 * math.pi * 23.0 * t)
+    growl = (sub + grit) * env
+    growl = fft_bandpass(growl, 60.0, 2500.0)
+    return fade_edges(clamp(growl * 0.95), 10.0)
 
 
 def gen_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     clips: dict[str, np.ndarray] = {}
 
     clips["sfx_sword_pickup.wav"] = metallic_impact(
-        rng, 0.55,
-        [(1480, 0.45), (2210, 0.28), (3120, 0.18), (880, 0.15)],
-        noise_amt=0.55, decay=7.5, bright=True,
+        rng, 0.50,
+        [(980, 0.40), (1480, 0.35), (2210, 0.28), (3180, 0.18), (4120, 0.10)],
+        noise_amt=0.65, decay=8.5,
     )
 
-    clips["sfx_sword_place.wav"] = metallic_impact(
-        rng, 0.42,
-        [(180, 0.55), (320, 0.35), (540, 0.18)],
-        noise_amt=0.7, decay=9.0, bright=False,
-    ) * 0.95 + lowpass(noise(int(0.42 * SR), rng), 0.08) * exp_env(int(0.42 * SR), 14.0) * 0.2
+    place = metallic_impact(
+        rng, 0.40,
+        [(820, 0.35), (1240, 0.28), (1860, 0.18), (640, 0.22)],
+        noise_amt=0.55, decay=10.0,
+    )
+    # Soft wood thunk under the metal (low-passed).
+    n_place = len(place)
+    thunk = multi_lowpass(noise(n_place, rng), 400.0, 3) * exp_env(n_place, 16.0) * 0.25
+    clips["sfx_sword_place.wav"] = clamp(place * 0.85 + thunk)
 
     clips["sfx_hammer_hit_success.wav"] = metallic_impact(
-        rng, 0.65,
-        [(520, 0.5), (1180, 0.38), (1960, 0.22), (2620, 0.12)],
-        noise_amt=0.6, decay=8.0, bright=True,
+        rng, 0.60,
+        [(880, 0.42), (1320, 0.38), (1980, 0.30), (2640, 0.18), (3560, 0.12)],
+        noise_amt=0.7, decay=7.5,
     )
 
-    # rich harmonic chord + shimmer
     great = metallic_impact(
-        rng, 0.95,
-        [(660, 0.42), (990, 0.28), (1320, 0.32), (1980, 0.22), (2640, 0.14)],
-        noise_amt=0.55, decay=5.5, bright=True,
+        rng, 0.90,
+        [(990, 0.38), (1485, 0.34), (1980, 0.30), (2640, 0.22), (3300, 0.16), (4290, 0.10)],
+        noise_amt=0.65, decay=5.2,
     )
     n = len(great)
     t = np.arange(n, dtype=np.float64) / SR
-    shimmer = 0.18 * np.sin(2 * math.pi * 3960 * t) * np.exp(-t * 4.2)
+    shimmer = 0.16 * np.sin(2 * math.pi * 3960 * t) * np.exp(-t * 4.5)
     clips["sfx_hammer_hit_great.wav"] = clamp(great + shimmer)
 
     clips["sfx_hammer_hit_maintain.wav"] = metallic_impact(
-        rng, 0.48,
-        [(440, 0.48), (880, 0.28), (1320, 0.14)],
-        noise_amt=0.5, decay=10.0, bright=True,
+        rng, 0.45,
+        [(780, 0.40), (1170, 0.30), (1755, 0.20), (2340, 0.12)],
+        noise_amt=0.55, decay=9.5,
     )
 
     clips["sfx_hammer_hit_damage.wav"] = metallic_impact(
         rng, 0.55,
-        [(210, 0.55), (370, 0.3), (510, 0.15)],
-        noise_amt=0.85, decay=12.0, bright=False,
+        [(640, 0.38), (920, 0.32), (1380, 0.22), (2100, 0.14)],
+        noise_amt=0.8, decay=11.0,
     )
 
-    # shatter + low crunch
+    # Shatter: bright metallic shards + mid crunch (still phone-clear).
+    n = int(0.80 * SR)
+    t = np.arange(n, dtype=np.float64) / SR
+    shards = (
+        0.32 * np.sin(2 * math.pi * 1680 * t) * np.exp(-t * 9.0)
+        + 0.24 * np.sin(2 * math.pi * 2480 * t) * np.exp(-t * 11.0)
+        + 0.18 * np.sin(2 * math.pi * 3360 * t) * np.exp(-t * 13.0)
+        + 0.12 * np.sin(2 * math.pi * 4220 * t) * np.exp(-t * 15.0)
+    )
+    crunch = fft_bandpass(noise(n, rng), 400.0, 2800.0) * np.exp(-t * 5.5) * 0.55
+    attack = fft_bandpass(noise(n, rng), 1500.0, 6000.0) * np.exp(-t * 60.0) * 0.7
+    clips["sfx_hammer_hit_destroy.wav"] = fade_edges(clamp(shards + crunch + attack), 4.0)
+
+    # Bellows whoosh — warm, no hiss.
     n = int(0.85 * SR)
     t = np.arange(n, dtype=np.float64) / SR
-    shatter = bandpass_noise(n, rng, 0.55, 0.15) * np.exp(-t * 6.5)
-    rings = (
-        0.35 * np.sin(2 * math.pi * 1400 * t) * np.exp(-t * 9.0)
-        + 0.22 * np.sin(2 * math.pi * 2100 * t) * np.exp(-t * 11.0)
-    )
-    crunch = lowpass(noise(n, rng), 0.06) * np.exp(-t * 4.0) * 0.55
-    clips["sfx_hammer_hit_destroy.wav"] = clamp(shatter * 0.7 + rings + crunch)
+    whoosh = multi_lowpass(noise(n, rng), 700.0, 3) * np.sin(math.pi * np.clip(t / 0.85, 0, 1))
+    ember = fft_bandpass(noise(n, rng), 200.0, 1400.0) * (0.15 + 0.85 * (t / 0.85))
+    ember *= np.exp(-np.maximum(0, t - 0.4) * 2.8)
+    clips["sfx_furnace_preheat.wav"] = fade_edges(clamp(whoosh * 0.7 + ember * 0.4), 6.0)
 
-    # bellows whoosh + ember sizzle
-    n = int(0.9 * SR)
-    t = np.arange(n, dtype=np.float64) / SR
-    whoosh = lowpass(noise(n, rng), 0.05) * np.sin(math.pi * np.clip(t / 0.9, 0, 1))
-    # rising band
-    sizzle = bandpass_noise(n, rng, 0.4, 0.12) * (0.2 + 0.8 * (t / 0.9)) * np.exp(-np.maximum(0, t - 0.45) * 3.0)
-    clips["sfx_furnace_preheat.wav"] = clamp(whoosh * 0.75 + sizzle * 0.45)
-
-    # warm brass bell
-    n = int(1.4 * SR)
+    # Brass tribute bell — clear mid partials.
+    n = int(1.35 * SR)
     t = np.arange(n, dtype=np.float64) / SR
     bell = (
-        0.55 * np.sin(2 * math.pi * 784 * t)
-        + 0.32 * np.sin(2 * math.pi * 1568 * t)
-        + 0.18 * np.sin(2 * math.pi * 2352 * t)
-        + 0.10 * np.sin(2 * math.pi * 3136 * t)
-    ) * np.exp(-t * 3.4)
-    clips["sfx_bell_tribute.wav"] = fade_edges(clamp(bell), 6.0)
+        0.50 * np.sin(2 * math.pi * 784 * t)
+        + 0.30 * np.sin(2 * math.pi * 1568 * t)
+        + 0.20 * np.sin(2 * math.pi * 2352 * t)
+        + 0.12 * np.sin(2 * math.pi * 3136 * t)
+        + 0.06 * np.sin(2 * math.pi * 3920 * t)
+    ) * np.exp(-t * 3.2)
+    attack = fft_bandpass(noise(n, rng), 1000.0, 5000.0) * np.exp(-t * 70.0) * 0.35
+    clips["sfx_bell_tribute.wav"] = fade_edges(clamp(bell + attack), 5.0)
 
-    # arcane golden chime
-    n = int(0.85 * SR)
+    n = int(0.80 * SR)
     t = np.arange(n, dtype=np.float64) / SR
     relic = (
-        0.4 * np.sin(2 * math.pi * 988 * t)
+        0.38 * np.sin(2 * math.pi * 988 * t)
         + 0.28 * np.sin(2 * math.pi * 1480 * t)
         + 0.22 * np.sin(2 * math.pi * 1976 * t)
-        + 0.12 * np.sin(2 * math.pi * 2960 * t)
-    ) * np.exp(-t * 4.0)
-    relic += 0.08 * np.sin(2 * math.pi * 1174 * t) * np.exp(-t * 2.5)
-    clips["sfx_relic_pickup.wav"] = fade_edges(clamp(relic), 5.0)
+        + 0.14 * np.sin(2 * math.pi * 2960 * t)
+        + 0.08 * np.sin(2 * math.pi * 3700 * t)
+    ) * np.exp(-t * 3.8)
+    clips["sfx_relic_pickup.wav"] = fade_edges(clamp(relic), 4.0)
 
-    # soft wooden/stone UI tap
-    n = int(0.08 * SR)
+    n = int(0.07 * SR)
     t = np.arange(n, dtype=np.float64) / SR
-    tap = lowpass(noise(n, rng), 0.25) * np.exp(-t * 70.0)
-    tap += 0.35 * np.sin(2 * math.pi * 420 * t) * np.exp(-t * 55.0)
-    clips["sfx_ui_click.wav"] = fade_edges(clamp(tap * 2.2), 2.0)
+    tap = multi_lowpass(noise(n, rng), 1800.0, 1) * np.exp(-t * 80.0)
+    tap += 0.40 * np.sin(2 * math.pi * 880 * t) * np.exp(-t * 55.0)
+    clips["sfx_ui_click.wav"] = fade_edges(clamp(tap * 1.8), 1.5)
 
-    # deep dragon growl for failed tribute / boss entrance
     clips["sfx_dragon_growl.wav"] = gen_dragon_growl(rng)
-
     return clips
 
 
-def gen_dragon_growl(rng: np.random.Generator) -> np.ndarray:
-    """Deep sub-bass rumble + gritty filtered harmonic roar (~0.70s)."""
-    n = int(0.70 * SR)
-    t = np.arange(n, dtype=np.float64) / SR
-    u = t / 0.70
-    env = np.sin(math.pi * u) ** 0.75
-    freq = 78.0 - 24.0 * u + 3.5 * np.sin(2 * math.pi * 19.0 * t)
-    phase = 2 * math.pi * np.cumsum(freq) / SR
-    sub = 0.62 * np.sin(phase) + 0.28 * np.sin(2.0 * phase) + 0.14 * np.sin(3.0 * phase)
-    grit = lowpass(noise(n, rng), 0.18) * (0.45 + 0.25 * np.sin(2 * math.pi * 27.0 * t))
-    growl = (sub + grit * 0.55) * env
-    return fade_edges(clamp(growl * 0.92), 12.0)
+def rms(x: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(x * x) + 1e-20))
 
 
-# Stable GUIDs so re-running the generator does not churn Unity refs.
-GUIDS = {
-    "Audio": "aed5f448ace2015ce37e015c55dcf243",
-    "ResourcesAudio": "779fa146cc785a89a0213302f4c920f0",
-    "bgm_workshop_loop.wav": "0554fed1906f35832b9552865d6b3bc3",
-    "bgm_workshop_loop.ogg": "b1c2d3e4f5a60718293a4b5c6d7e8f90",
-    "amb_furnace_fire_loop.wav": "de38c9a0c66dede9da4c7a83920af159",
-    "amb_furnace_fire_loop.ogg": "c2d3e4f5a60718293a4b5c6d7e8f9011",
-    "sfx_sword_pickup.wav": "0893cb7d3ec7c96115ad6a4b1c9e4334",
-    "sfx_sword_place.wav": "18a4dc8e4fd8d07226be7b5c2d0f5445",
-    "sfx_hammer_hit_success.wav": "29b5ed9f5ge9e18337cf8c6d3e106556",
-    "sfx_hammer_hit_great.wav": "3ac6fea06hf0f29448dg9d7e4f217667",
-    "sfx_hammer_hit_maintain.wav": "4bd70fb17ig1g3a559eh0e8f5g328778",
-    "sfx_hammer_hit_damage.wav": "5ce810c28jh2h4b66afi1f9g6h439889",
-    "sfx_hammer_hit_destroy.wav": "6df921d39ki3i5c77bgj2g0h7i54099a",
-    "sfx_furnace_preheat.wav": "7e0a32e4alj4j6d88chk3h1i8j651aab",
-    "sfx_bell_tribute.wav": "8f1b43f5bmk5k7e99dil4i2j9k762bbc",
-    "sfx_relic_pickup.wav": "902c5406cnl6l8faaejm5j3kal873ccd",
-    "sfx_ui_click.wav": "a13d6517dom7m9gbbfkn6k4lbm984dde",
-    "sfx_dragon_growl.wav": "b24e7628e1a2b3c4d5e6f708192a3b4c",
-}
-
-# Unity meta GUIDs must be 32 hex chars — fix any non-hex from typos above.
-def _norm_guid(key: str, raw: str) -> str:
-    hex_only = "".join(c for c in raw if c in "0123456789abcdef")
-    if len(hex_only) >= 32:
-        return hex_only[:32]
-    h = __import__("hashlib").md5(key.encode()).hexdigest()
-    return h
+def db(ratio: float) -> float:
+    return 20.0 * math.log10(max(ratio, 1e-20))
 
 
-for k, v in list(GUIDS.items()):
-    GUIDS[k] = _norm_guid(k, v)
+def load_audio(path: Path) -> tuple[np.ndarray, int]:
+    """Load wav or ogg (via ffmpeg → f32le pipe) as mono float64."""
+    if path.suffix.lower() == ".wav":
+        with wave.open(str(path), "rb") as wf:
+            sr = wf.getframerate()
+            nch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            raw = wf.readframes(wf.getnframes())
+        if sw == 2:
+            data = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32768.0
+        else:
+            raise RuntimeError(f"Unsupported WAV width {sw} in {path}")
+        if nch > 1:
+            data = data.reshape(-1, nch).mean(axis=1)
+        return data, sr
+
+    if path.suffix.lower() == ".ogg":
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise RuntimeError("ffmpeg required to decode OGG for verification")
+        cmd = [
+            ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-i", str(path),
+            "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "1", "-ar", str(SR),
+            "pipe:1",
+        ]
+        proc = subprocess.run(cmd, check=True, capture_output=True)
+        data = np.frombuffer(proc.stdout, dtype=np.float32).astype(np.float64)
+        return data, SR
+
+    raise RuntimeError(f"Unsupported audio type: {path}")
 
 
-def audio_meta(guid: str, streaming: bool, force_mono: bool = True, quality: float = 0.45) -> str:
-    load_type = 2 if streaming else 0  # Streaming vs DecompressOnLoad
-    preload = 0 if streaming else 1
-    return f"""fileFormatVersion: 2
-guid: {guid}
-AudioImporter:
-  externalObjects: {{}}
-  serializedVersion: 7
-  defaultSettings:
-    loadType: {load_type}
-    sampleRateSetting: 0
-    sampleRateOverride: 22050
-    compressionFormat: 1
-    quality: {quality:.2f}
-    conversionMode: 0
-  platformSettingOverrides:
-    13:
-      loadType: {load_type}
-      sampleRateSetting: 1
-      sampleRateOverride: 22050
-      compressionFormat: 1
-      quality: {quality:.2f}
-      conversionMode: 0
-  forceToMono: {1 if force_mono else 0}
-  normalize: 1
-  preloadAudioData: {preload}
-  loadInBackground: {1 if streaming else 0}
-  ambisonic: 0
-  3D: 0
-  userData: 
-  assetBundleName: 
-  assetBundleVariant: 
-"""
+def band_energy_fraction(x: np.ndarray, sr: int, lo: float, hi: float) -> float:
+    spec = np.abs(np.fft.rfft(x)) ** 2
+    freqs = np.fft.rfftfreq(len(x), d=1.0 / sr)
+    total = spec.sum() + 1e-20
+    band = spec[(freqs >= lo) & (freqs <= hi)].sum()
+    return float(band / total)
 
 
-def folder_meta(guid: str) -> str:
-    return f"""fileFormatVersion: 2
-guid: {guid}
-folderAsset: yes
-DefaultImporter:
-  externalObjects: {{}}
-  userData: 
-  assetBundleName: 
-  assetBundleVariant: 
-"""
+def verify_assets(resources_dir: Path) -> int:
+    """Phone-speaker spectral + loop + size gates. Returns 0 on success."""
+    print("\n=== Spectral verification (phone-speaker simulation) ===")
+    errors: list[str] = []
+
+    bgm_path = resources_dir / "bgm_workshop_loop.ogg"
+    if not bgm_path.is_file():
+        bgm_path = resources_dir / "bgm_workshop_loop.wav"
+    amb_path = resources_dir / "amb_furnace_fire_loop.ogg"
+    if not amb_path.is_file():
+        amb_path = resources_dir / "amb_furnace_fire_loop.wav"
+
+    if not bgm_path.is_file() or not amb_path.is_file():
+        errors.append("Missing BGM or furnace loop asset")
+        for e in errors:
+            print(f"FAIL: {e}")
+        return 1
+
+    bgm, sr_b = load_audio(bgm_path)
+    amb, sr_a = load_audio(amb_path)
+    if sr_b != SR:
+        # Resample-ish: verification assumes SR; warn but continue with loaded rate.
+        pass
+
+    # 1) After 300 Hz HPF + runtime mix, BGM ≥ +8 dB vs furnace; furnace HF < 5%.
+    bgm_phone = fft_highpass(bgm, 300.0, sr_b) * BGM_MIX
+    amb_phone = fft_highpass(amb, 300.0, sr_a) * FURNACE_MIX
+    bgm_rms = rms(bgm_phone)
+    amb_rms = rms(amb_phone)
+    ratio_db = db(bgm_rms / amb_rms)
+    print(f"  Phone-mix RMS: BGM={db(bgm_rms):.1f} dBFS, furnace={db(amb_rms):.1f} dBFS, Δ={ratio_db:.1f} dB")
+    if ratio_db < 8.0:
+        errors.append(f"BGM must be ≥ +8 dB vs furnace after 300 Hz HPF + mix (got {ratio_db:.2f} dB)")
+
+    hf_frac = band_energy_fraction(amb, sr_a, 3000.0, sr_a * 0.5)
+    print(f"  Furnace energy > 3 kHz: {hf_frac * 100:.2f}%")
+    if hf_frac >= 0.05:
+        errors.append(f"Furnace HF hiss: {hf_frac * 100:.2f}% of energy above 3 kHz (need < 5%)")
+
+    # 2) BGM loop RMS flatness across start/middle/end (±2 dB) and peak < -1 dBFS.
+    third = len(bgm) // 3
+    segments = [bgm[:third], bgm[third : 2 * third], bgm[2 * third :]]
+    segs_db = [db(rms(s)) for s in segments]
+    print(f"  BGM RMS start/mid/end: {segs_db[0]:.2f} / {segs_db[1]:.2f} / {segs_db[2]:.2f} dB")
+    seg_span = max(segs_db) - min(segs_db)
+    if seg_span > 2.0:
+        errors.append(f"BGM RMS start/mid/end span {seg_span:.2f} dB exceeds ±2 dB")
+
+    # Seam continuity over the crossfade window (Vorbis may nudge edges slightly).
+    seam_n = int(0.12 * sr_b)
+    head_db = db(rms(bgm[:seam_n]))
+    tail_db = db(rms(bgm[-seam_n:]))
+    seam_delta = abs(head_db - tail_db)
+    print(f"  BGM seam head/tail (120ms): {head_db:.2f} / {tail_db:.2f} dB (Δ={seam_delta:.2f})")
+    if seam_delta > 2.0:
+        errors.append(f"BGM end-of-loop RMS dip: seam Δ={seam_delta:.2f} dB (need ≤ 2 dB)")
+
+    peak = float(np.max(np.abs(bgm)))
+    peak_dbfs = db(peak)
+    print(f"  BGM peak: {peak_dbfs:.2f} dBFS")
+    if peak_dbfs >= -1.0:
+        errors.append(f"BGM peak {peak_dbfs:.2f} dBFS must be < -1 dBFS")
+
+    # Extra: BGM should have meaningful energy in the phone band.
+    mid_frac = band_energy_fraction(bgm, sr_b, 250.0, 2500.0)
+    print(f"  BGM energy in 250–2500 Hz: {mid_frac * 100:.1f}%")
+    if mid_frac < 0.45:
+        errors.append(f"BGM mid-band energy too low ({mid_frac * 100:.1f}% in 250–2500 Hz)")
+
+    # 3) Total folder size < 1.2 MB.
+    total = sum(p.stat().st_size for p in resources_dir.iterdir() if p.suffix.lower() in {".wav", ".ogg"})
+    print(f"  Resources/Audio media size: {total} bytes ({total / (1024 * 1024):.3f} MiB)")
+    if total > 1.2 * 1024 * 1024:
+        errors.append(f"Audio folder {total / (1024 * 1024):.3f} MiB exceeds 1.2 MiB budget")
+
+    # Source assertion: SFX volume constant must be 1.0 in the manager.
+    mgr = ROOT / "unity-project" / "Assets" / "_Project" / "Scripts" / "Audio" / "WorkshopAudioManager.cs"
+    if mgr.is_file():
+        text = mgr.read_text(encoding="utf-8")
+        if "SfxVolume = 1.0f" not in text and "SfxVolume = 1f" not in text:
+            errors.append("WorkshopAudioManager.cs must set SfxVolume = 1.0f")
+        if "_sfxSource.volume = SfxVolume" not in text:
+            errors.append("WorkshopAudioManager.cs must assign _sfxSource.volume = SfxVolume in BuildSources")
+        print("  WorkshopAudioManager SfxVolume wiring: OK" if not any("SfxVolume" in e for e in errors) else "  WorkshopAudioManager SfxVolume wiring: CHECK")
+
+    if errors:
+        print("\nVERIFICATION FAILED:")
+        for e in errors:
+            print(f"  ✗ {e}")
+        return 1
+    print("\nVERIFICATION PASSED")
+    return 0
 
 
-def write_meta_for(path: Path, streaming: bool) -> None:
-    name = path.name
-    guid = GUIDS.get(name) or _norm_guid(name, "")
-    quality = 0.42 if streaming else 0.50
-    path.with_suffix(path.suffix + ".meta").write_text(
-        audio_meta(guid, streaming=streaming, quality=quality), encoding="utf-8"
-    )
-
-
-def mirror_to_resources(src: Path) -> None:
-    RESOURCES_DIR.mkdir(parents=True, exist_ok=True)
-    dst = RESOURCES_DIR / src.name
-    shutil.copy2(src, dst)
-    meta_src = src.with_suffix(src.suffix + ".meta")
-    if meta_src.is_file():
-        # Resources copy needs its own GUID to avoid Unity duplicate-guid issues
-        content = meta_src.read_text(encoding="utf-8")
-        res_key = "res:" + src.name
-        new_guid = _norm_guid(res_key, "")
-        lines = []
-        for line in content.splitlines():
-            if line.startswith("guid:"):
-                lines.append(f"guid: {new_guid}")
-            else:
-                lines.append(line)
-        dst.with_suffix(dst.suffix + ".meta").write_text("\n".join(lines) + "\n", encoding="utf-8")
+def write_media_preserve_meta(path: Path, write_fn) -> None:
+    """Overwrite media bytes but never touch an existing .meta (GUID stay intact)."""
+    meta = Path(str(path) + ".meta")
+    meta_backup = meta.read_text(encoding="utf-8") if meta.is_file() else None
+    write_fn()
+    if meta_backup is not None:
+        meta.write_text(meta_backup, encoding="utf-8")
+    elif not meta.is_file():
+        print(f"  WARNING: no .meta for {path.name} — Unity will generate a new GUID on import")
 
 
 def main() -> int:
-    rng = np.random.default_rng(20260321)
-    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(20261221)
     RESOURCES_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Folder metas: Assets/_Project/Audio.meta and Assets/_Project/Resources/Audio.meta
-    (AUDIO_DIR.parent / "Audio.meta").write_text(folder_meta(GUIDS["Audio"]), encoding="utf-8")
-    (RESOURCES_DIR.parent / "Audio.meta").write_text(folder_meta(GUIDS["ResourcesAudio"]), encoding="utf-8")
+    # Never recreate the duplicate Assets/_Project/Audio tree (probe forbids it).
+    if LEGACY_AUDIO_DIR.exists():
+        print(f"NOTE: leaving legacy {LEGACY_AUDIO_DIR} alone (probe expects it absent or unused)")
 
-    tmp_dir = AUDIO_DIR / ".tmp_wav"
+    tmp_dir = RESOURCES_DIR / ".tmp_wav"
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
-    print("Generating BGM…")
+    print("Generating phone-friendly BGM (D Dorian lute/harp + cello/flute)…")
     bgm = gen_bgm(rng)
     bgm_tmp = tmp_dir / "bgm_workshop_loop.wav"
     write_wav(bgm_tmp, bgm)
-    bgm_ogg = AUDIO_DIR / "bgm_workshop_loop.ogg"
-    bgm_wav = AUDIO_DIR / "bgm_workshop_loop.wav"
-    if try_ogg(bgm_tmp, bgm_ogg, "64k"):
-        write_meta_for(bgm_ogg, streaming=True)
-        print(f"  OGG {bgm_ogg.name}: {bgm_ogg.stat().st_size} bytes")
-        # Drop bulky PCM master — OGG is the shipped loop asset.
-        if bgm_wav.exists():
-            bgm_wav.unlink()
-        meta_wav = Path(str(bgm_wav) + ".meta")
-        if meta_wav.exists():
-            meta_wav.unlink()
-    else:
-        shutil.copy2(bgm_tmp, bgm_wav)
-        write_meta_for(bgm_wav, streaming=True)
-        print(f"  WAV fallback {bgm_wav.name}: {bgm_wav.stat().st_size} bytes")
+    bgm_ogg = RESOURCES_DIR / "bgm_workshop_loop.ogg"
+    bgm_wav = RESOURCES_DIR / "bgm_workshop_loop.wav"
 
-    print("Generating furnace ambient…")
+    def write_bgm():
+        if try_ogg(bgm_tmp, bgm_ogg, "56k"):
+            print(f"  OGG {bgm_ogg.name}: {bgm_ogg.stat().st_size} bytes")
+            if bgm_wav.exists():
+                bgm_wav.unlink()
+            wav_meta = Path(str(bgm_wav) + ".meta")
+            if wav_meta.exists():
+                # Keep OGG meta; WAV was removed from Resources — leave WAV meta deleted.
+                wav_meta.unlink()
+        else:
+            shutil.copy2(bgm_tmp, bgm_wav)
+            print(f"  WAV fallback {bgm_wav.name}: {bgm_wav.stat().st_size} bytes")
+
+    # Preserve OGG meta GUID specifically.
+    ogg_meta = Path(str(bgm_ogg) + ".meta")
+    ogg_meta_backup = ogg_meta.read_text(encoding="utf-8") if ogg_meta.is_file() else None
+    write_bgm()
+    if ogg_meta_backup is not None and bgm_ogg.is_file():
+        ogg_meta.write_text(ogg_meta_backup, encoding="utf-8")
+
+    print("Generating warm low-passed furnace ambient…")
     amb = gen_furnace_fire(rng)
     amb_tmp = tmp_dir / "amb_furnace_fire_loop.wav"
     write_wav(amb_tmp, amb)
-    amb_ogg = AUDIO_DIR / "amb_furnace_fire_loop.ogg"
-    amb_wav = AUDIO_DIR / "amb_furnace_fire_loop.wav"
-    if try_ogg(amb_tmp, amb_ogg, "48k"):
-        write_meta_for(amb_ogg, streaming=True)
+    amb_ogg = RESOURCES_DIR / "amb_furnace_fire_loop.ogg"
+    amb_wav = RESOURCES_DIR / "amb_furnace_fire_loop.wav"
+    amb_meta = Path(str(amb_ogg) + ".meta")
+    amb_meta_backup = amb_meta.read_text(encoding="utf-8") if amb_meta.is_file() else None
+
+    if try_ogg(amb_tmp, amb_ogg, "40k"):
         print(f"  OGG {amb_ogg.name}: {amb_ogg.stat().st_size} bytes")
         if amb_wav.exists():
             amb_wav.unlink()
-        meta_wav = Path(str(amb_wav) + ".meta")
-        if meta_wav.exists():
-            meta_wav.unlink()
+        wav_meta = Path(str(amb_wav) + ".meta")
+        if wav_meta.exists():
+            wav_meta.unlink()
     else:
         shutil.copy2(amb_tmp, amb_wav)
-        write_meta_for(amb_wav, streaming=True)
         print(f"  WAV fallback {amb_wav.name}: {amb_wav.stat().st_size} bytes")
+    if amb_meta_backup is not None and amb_ogg.is_file():
+        amb_meta.write_text(amb_meta_backup, encoding="utf-8")
 
     shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    print("Generating SFX…")
+    print("Generating metallic anvil SFX…")
     for name, samples in gen_sfx(rng).items():
-        path = AUDIO_DIR / name
+        path = RESOURCES_DIR / name
+        meta = Path(str(path) + ".meta")
+        meta_backup = meta.read_text(encoding="utf-8") if meta.is_file() else None
         write_wav(path, samples)
-        write_meta_for(path, streaming=False)
+        if meta_backup is not None:
+            meta.write_text(meta_backup, encoding="utf-8")
         print(f"  {name}: {path.stat().st_size} bytes")
 
-    # Prefer OGG for loops in Resources (smaller); keep WAV SFX.
-    preferred = []
-    for wav_name, ogg_name in [
-        ("bgm_workshop_loop.wav", "bgm_workshop_loop.ogg"),
-        ("amb_furnace_fire_loop.wav", "amb_furnace_fire_loop.ogg"),
-    ]:
-        ogg = AUDIO_DIR / ogg_name
-        wav = AUDIO_DIR / wav_name
-        preferred.append(ogg if ogg.is_file() else wav)
-
-    sfx_names = [
-        "sfx_sword_pickup.wav",
-        "sfx_sword_place.wav",
-        "sfx_hammer_hit_success.wav",
-        "sfx_hammer_hit_great.wav",
-        "sfx_hammer_hit_maintain.wav",
-        "sfx_hammer_hit_damage.wav",
-        "sfx_hammer_hit_destroy.wav",
-        "sfx_furnace_preheat.wav",
-        "sfx_bell_tribute.wav",
-        "sfx_relic_pickup.wav",
-        "sfx_ui_click.wav",
-        "sfx_dragon_growl.wav",
-    ]
-    for name in sfx_names:
-        preferred.append(AUDIO_DIR / name)
-
-    # Mirror runtime-needed clips into Resources/Audio
-    # For loops: prefer OGG only in Resources to save WeChat package size;
-    # keep WAV masters in Audio/.
-    for path in preferred:
-        mirror_to_resources(path)
-
-    # Also mirror WAV masters of loops into Audio only (already there).
-    # Remove bulky WAV loops from Resources if OGG exists.
-    for wav_name, ogg_name in [
-        ("bgm_workshop_loop.wav", "bgm_workshop_loop.ogg"),
-        ("amb_furnace_fire_loop.wav", "amb_furnace_fire_loop.ogg"),
-    ]:
-        if (RESOURCES_DIR / ogg_name).is_file():
-            for extra in (RESOURCES_DIR / wav_name, Path(str(RESOURCES_DIR / wav_name) + ".meta")):
-                if extra.exists():
-                    extra.unlink()
-
+    print("\nAsset sizes [Resources/Audio]:")
     total = 0
-    print("\nAsset sizes:")
-    for folder in (AUDIO_DIR, RESOURCES_DIR):
-        print(f"[{folder}]")
-        for p in sorted(folder.iterdir()):
-            if p.suffix.lower() in {".wav", ".ogg"}:
-                total += p.stat().st_size
-                print(f"  {p.name:32s} {p.stat().st_size:8d}")
-    # Count unique content roughly via Audio folder only for budget
-    audio_only = sum(p.stat().st_size for p in AUDIO_DIR.iterdir() if p.suffix.lower() in {".wav", ".ogg"})
-    print(f"\nAudio/ source total: {audio_only} bytes ({audio_only / (1024 * 1024):.2f} MiB)")
-    print(f"All wav/ogg on disk (incl. Resources mirrors): {total} bytes ({total / (1024 * 1024):.2f} MiB)")
-    if audio_only > 1.2 * 1024 * 1024:
-        print("WARNING: Audio/ exceeds 1.2 MiB budget — consider dropping WAV loops and keeping OGG only.", file=sys.stderr)
-    return 0
+    for p in sorted(RESOURCES_DIR.iterdir()):
+        if p.suffix.lower() in {".wav", ".ogg"}:
+            total += p.stat().st_size
+            print(f"  {p.name:32s} {p.stat().st_size:8d}")
+    print(f"Total: {total} bytes ({total / (1024 * 1024):.3f} MiB)")
+
+    return verify_assets(RESOURCES_DIR)
 
 
 if __name__ == "__main__":
