@@ -35,10 +35,15 @@ namespace ForgeTax.Workshop
 
         [Header("Hammer Animation")]
         [SerializeField] private float _hammerRestAngle = 0f;
-        [SerializeField] private float _hammerHitAngle = 28f;
-        [SerializeField] private float _hammerReturnSpeed = 22f;
+        [SerializeField] private float _hammerWindupAngle = -34f;
+        [SerializeField] private float _hammerHitAngle = 32f;
+        [SerializeField] private float _hammerSwingDuration = 0.24f;
 
-        private float _swingProgress;
+        private float _swingTimer;
+        private bool _swordVisibleOnAnvil = true;
+        public int StrikeAnimationCount { get; private set; }
+        public bool IsSwordVisibleOnAnvil => _swordVisibleOnAnvil;
+        public bool IsHammerSwinging => _swingTimer > 0f;
         private Material _runtimeBladeMat;
         private Material _runtimeSpriteMat;
         private string _loadedFormId;
@@ -338,9 +343,24 @@ namespace ForgeTax.Workshop
             }
         }
 
+        public void SetSwordVisible(bool visible)
+        {
+            _swordVisibleOnAnvil = visible;
+            if (swordRoot != null) swordRoot.gameObject.SetActive(visible);
+            if (swordSprite != null) swordSprite.gameObject.SetActive(visible);
+            if (bladeRenderer != null && !visible) bladeRenderer.gameObject.SetActive(false);
+            if (swordGlowLight != null) swordGlowLight.enabled = visible;
+            if (!visible)
+            {
+                if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
+                if (greatSuccessLabel != null) greatSuccessLabel.gameObject.SetActive(false);
+            }
+        }
+
         public void PlayHammerStrike(StrikeOutcome outcome)
         {
-            _swingProgress = 1f;
+            _swingTimer = Mathf.Max(0.12f, _hammerSwingDuration);
+            StrikeAnimationCount++;
             if (outcome == StrikeOutcome.GreatSuccess)
             {
                 _rainbowActive = true;
@@ -375,10 +395,30 @@ namespace ForgeTax.Workshop
                 }
             }
             if (hammerPivot == null) return;
-            if (_swingProgress > 0f)
+            if (_swingTimer > 0f)
             {
-                _swingProgress = Mathf.Max(0f, _swingProgress - Time.deltaTime * _hammerReturnSpeed);
-                float angle = Mathf.Lerp(_hammerRestAngle, _hammerHitAngle, Mathf.Sin(_swingProgress * Mathf.PI));
+                float dur = Mathf.Max(0.12f, _hammerSwingDuration);
+                _swingTimer = Mathf.Max(0f, _swingTimer - Time.deltaTime);
+                float t = 1f - (_swingTimer / dur); // 0 -> 1
+                float angle;
+                if (t < 0.25f)
+                {
+                    // Crisp wind-up raise
+                    float k = t / 0.25f;
+                    angle = Mathf.Lerp(_hammerRestAngle, _hammerWindupAngle, k * k);
+                }
+                else if (t < 0.55f)
+                {
+                    // Fast downward strike onto the anvil
+                    float k = (t - 0.25f) / 0.30f;
+                    angle = Mathf.Lerp(_hammerWindupAngle, _hammerHitAngle, 1f - (1f - k) * (1f - k));
+                }
+                else
+                {
+                    // Recoil return to rest
+                    float k = (t - 0.55f) / 0.45f;
+                    angle = Mathf.Lerp(_hammerHitAngle, _hammerRestAngle, k);
+                }
                 hammerPivot.localRotation = Quaternion.Euler(0f, 0f, angle);
             }
             else

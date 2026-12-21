@@ -136,13 +136,13 @@ namespace ForgeTax.Editor
             // 3. Station 0 (North +Z): Dark Cast-Iron Anvil + Hand-Painted Sword Sprite + Grounded Single Hammer + Wall Prob Board + Calendar + Arched Wooden Door
             GameObject stationAnvil = new GameObject("Station0_AnvilAndProbBoard");
             GameObject anvilRootObj = CreateAnchorRoot("Anvil", new Vector3(-0.74f, 0f, 2.48f), out GameObject anvilPh, stationAnvil.transform);
-            CreateInteractHitVolume(anvilRootObj.transform, "Anvil_InteractHit", new Vector3(0.08f, 0.65f, 0f), new Vector3(1.75f, 1.32f, 1.12f), InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
+            CreateInteractHitVolume(anvilRootObj.transform, "Anvil_InteractHit", new Vector3(0.08f, 0.65f, 0f), new Vector3(1.75f, 1.32f, 1.12f), InteractableKind.Anvil, 0, "铁砧", "");
             CreatePrimitive("Anvil_CastIronBase", PrimitiveType.Cube, anvilRootObj.transform, new Vector3(0.02f, 0.32f, 0f), new Vector3(0.54f, 0.52f, 0.34f), matAnvilIron);
             CreatePrimitive("Anvil_CastIronFoot", PrimitiveType.Cube, anvilRootObj.transform, new Vector3(0.02f, 0.06f, 0f), new Vector3(0.82f, 0.12f, 0.48f), matAnvilIron);
 
             CreatePrimitive("Anvil_Waist", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 0.68f, 0f), new Vector3(0.76f, 0.42f, 0.44f), matAnvilIron);
             GameObject anvilTopObj = CreatePrimitive("Anvil_Top", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 1.03f, 0f), new Vector3(1.22f, 0.30f, 0.50f), matAnvilIron);
-            AddInteractable(anvilTopObj, InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
+            AddInteractable(anvilTopObj, InteractableKind.Anvil, 0, "铁砧", "");
             CreatePrimitive("Anvil_Horn", PrimitiveType.Cylinder, anvilPh.transform, new Vector3(0.74f, 1.05f, 0f), new Vector3(0.22f, 0.24f, 0.22f), matAnvilIron, new Vector3(0f, 0f, 90f));
 
             // Hand-painted 2D Sword Sprite resting squarely on top of the forged-iron anvil face
@@ -150,7 +150,7 @@ namespace ForgeTax.Editor
             swordRoot.transform.localEulerAngles = new Vector3(52f, 0f, -90f);
             swordRoot.transform.localScale = Vector3.one * 0.56f;
             GameObject bladeObj = CreatePrimitive("SwordBlade", PrimitiveType.Cube, swordPh.transform, new Vector3(0.15f, 0.03f, 0f), new Vector3(1.05f, 0.05f, 0.22f), matBlade);
-            AddInteractable(bladeObj, InteractableKind.Anvil, 0, "铁砧剑胚", "点击锻造 · 长按连打");
+            AddInteractable(bladeObj, InteractableKind.Anvil, 0, "铁砧剑胚", "");
             swordPh.SetActive(false);
             // The Sword has no bound OBJ (hand-painted sprite instead). Register the sprite as the bound model so
             // AssetSwapAnchor.SyncVisual (ExecuteAlways) keeps the graybox SwordBlade hidden instead of re-showing it
@@ -927,7 +927,7 @@ namespace ForgeTax.Editor
             BoxCollider col = rack.AddComponent<BoxCollider>();
             col.center = new Vector3(0f, 0.85f, 0f);
             col.size = new Vector3(1.25f, 1.70f, 0.55f);
-            AddInteractable(rack, InteractableKind.SwordRack, 0, "工坊剑架", "点击切换当前锻造剑胚");
+            AddInteractable(rack, InteractableKind.SwordRack, 0, "工坊剑架", "拿起铁剑");
 
             CreatePrimitive("Rack_Base", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.08f, 0f), new Vector3(1.20f, 0.16f, 0.44f), matWood);
             CreatePrimitive("Rack_PostL", PrimitiveType.Cube, rack.transform, new Vector3(-0.50f, 0.85f, 0f), new Vector3(0.10f, 1.55f, 0.14f), matWood);
@@ -1095,12 +1095,12 @@ namespace ForgeTax.Editor
             wxBridge.touchLookPad = hud.touchLookPad;
 
             // 7. Bottom-Right Contextual Proximity Action Bar (hidden while roaming; dark-brass pills shown only near/aiming at a station)
-            GameObject bottomBar = CreateUiRect("BottomActionBar", canvasObj.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-22, 22), new Vector2(650, 74), new Vector2(1, 0));
+            GameObject bottomBar = CreateUiRect("BottomActionBar", canvasObj.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-54, 34), new Vector2(650, 74), new Vector2(1, 0));
             hud.bottomActionBarRect = bottomBar.GetComponent<RectTransform>();
-            hud.cycleSwordButton = CreateButton(bottomBar.transform, "CycleSwordBtn", "选剑", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-565, 0), new Vector2(138, 56), new Color(0.14f, 0.16f, 0.22f, 0.86f), out hud.cycleSwordLabel);
-            hud.tertiaryActionButton = CreateButton(bottomBar.transform, "TertiaryActionBtn", "发条回溯", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-412, 0), new Vector2(150, 58), new Color(0.18f, 0.20f, 0.26f, 0.88f), out hud.tertiaryActionLabel);
-            hud.secondaryActionButton = CreateButton(bottomBar.transform, "SecondaryActionBtn", "放上祭坛", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-250, 0), new Vector2(156, 58), new Color(0.42f, 0.26f, 0.12f, 0.90f), out hud.secondaryActionLabel);
-            hud.primaryActionButton = CreateButton(bottomBar.transform, "PrimaryActionBtn", "打铁锻造", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-84, 0), new Vector2(168, 64), new Color(0.68f, 0.44f, 0.12f, 0.94f), out hud.primaryActionLabel);
+            hud.cycleSwordButton = CreateButton(bottomBar.transform, "CycleSwordBtn", "选剑", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-558, 0), new Vector2(134, 56), new Color(0.14f, 0.16f, 0.22f, 0.86f), out hud.cycleSwordLabel);
+            hud.tertiaryActionButton = CreateButton(bottomBar.transform, "TertiaryActionBtn", "发条回溯", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-406, 0), new Vector2(148, 58), new Color(0.18f, 0.20f, 0.26f, 0.88f), out hud.tertiaryActionLabel);
+            hud.secondaryActionButton = CreateButton(bottomBar.transform, "SecondaryActionBtn", "拿起铁剑", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-248, 0), new Vector2(154, 58), new Color(0.42f, 0.26f, 0.12f, 0.90f), out hud.secondaryActionLabel);
+            hud.primaryActionButton = CreateButton(bottomBar.transform, "PrimaryActionBtn", "挥锤锻造", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-84, 0), new Vector2(168, 64), new Color(0.68f, 0.44f, 0.12f, 0.94f), out hud.primaryActionLabel);
             bottomBar.SetActive(false);
 
             // 8. Dedicated Relic Active Row (above bottom-right bar, only visible when Crystal Ball or Two-Faced Altar is owned)

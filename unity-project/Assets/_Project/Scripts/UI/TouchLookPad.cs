@@ -13,7 +13,8 @@ namespace ForgeTax.UI
     /// Full-screen transparent UGUI touch pad placed as the FIRST child of MinimalHUD_Canvas.
     /// - Dragging rotates the first-person 3D workshop camera (yaw/pitch).
     /// - Short tap fires OnWorldTap(screenPos) for 3D Physics.Raycast interaction.
-    /// - Long press on the Anvil triggers OnWorldHoldStart/OnWorldHoldEnd.
+    /// - Optional long press (>= 0.45s) on the Anvil triggers OnWorldHoldStart/OnWorldHoldEnd,
+    ///   guarded by a per-frame hardware touch watchdog so WeChat can NEVER leave it stuck.
     /// Supports both UGUI EventSystem (Path A) and direct WeChatTouchBridge fallback (Path B).
     /// </summary>
     public sealed class TouchLookPad : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
@@ -23,7 +24,10 @@ namespace ForgeTax.UI
         [Tooltip("A release counts as a 3D tap when total travel from touch-down stays below this.")]
         public float tapMaxDragPixels = 18f;
         public float tapMaxDuration = 0.35f;
-        public float holdTriggerDelay = 0.28f;
+        public float holdTriggerDelay = 0.48f;
+
+        /// <summary>Only set true inside automated unit/probe tests simulating a held touch.</summary>
+        public static bool TestSimulateHardwarePress;
 
         public Action<Vector2> OnLookDelta;
         public Action<Vector2> OnWorldTap;
@@ -41,10 +45,9 @@ namespace ForgeTax.UI
 
         public int LastUguiFrame { get; private set; } = -10;
 
-        private void OnDisable()
-        {
-            EndPointer();
-        }
+        private void OnDisable() => EndPointer();
+        private void OnApplicationFocus(bool hasFocus) { if (!hasFocus) EndPointer(); }
+        private void OnApplicationPause(bool pauseStatus) { if (pauseStatus) EndPointer(); }
 
         public void OnPointerDown(PointerEventData eventData)
         {
@@ -86,7 +89,6 @@ namespace ForgeTax.UI
 
             Vector2 delta = pos - _lastPos;
             _lastPos = pos;
-            // Travel measured from the touch-down point so small finger tremor never accumulates into a drag.
             _totalDrag = Mathf.Max(_totalDrag, (pos - _downPos).magnitude);
 
             if (!_draggingLook && _totalDrag >= Mathf.Max(1f, dragDeadzonePx))
@@ -123,7 +125,16 @@ namespace ForgeTax.UI
         private void Update()
         {
             if (_activePointerId == int.MinValue) return;
-            if (!_draggingLook && !_holdingWorld && (Time.unscaledTime - _downTime) >= holdTriggerDelay)
+
+            // Per-frame watchdog: if WeChat dropped OnPointerUp/OnTouchEnd, release immediately.
+            bool hardwareDown = Input.GetMouseButton(0) || Input.touchCount > 0 || TestSimulateHardwarePress;
+            if (!hardwareDown && (Time.unscaledTime - _downTime) > 0.05f)
+            {
+                EndPointer();
+                return;
+            }
+
+            if (!_draggingLook && !_holdingWorld && hardwareDown && (Time.unscaledTime - _downTime) >= Mathf.Max(0.45f, holdTriggerDelay))
             {
                 if (CanStartWorldHold != null && CanStartWorldHold(_downPos))
                 {
@@ -132,6 +143,8 @@ namespace ForgeTax.UI
                 }
             }
         }
+
+        public void ForceEndPointer() => EndPointer();
 
         private void EndPointer()
         {
