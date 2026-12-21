@@ -30,7 +30,7 @@ Shader "ForgeTax/WorkshopLit"
             #pragma vertex vert
             #pragma fragment frag
             // WebGL2 / WeChat Mini Game safe additional-light path (pixel lights for moody spot pools)
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -101,8 +101,8 @@ Shader "ForgeTax/WorkshopLit"
 
                 // Sharper highlights on dark iron / brass; softer on stone / timber
                 half specPow = exp2(1.5h + smoothness * 9.0h);
-                half fresnel = pow(1.0h - saturate(dot(N, V)), 3.0h);
-                half spec = pow(ndh, specPow) * (0.04h + smoothness * 0.55h) * _SpecContrast;
+                half fresnel = pow(max(1.0h - saturate(dot(N, V)), 1e-4h), 3.0h);
+                half spec = (ndl > 0.0h) ? pow(max(ndh, 1e-4h), specPow) * (0.04h + smoothness * 0.55h) * _SpecContrast : 0.0h;
                 spec *= lerp(1.0h, 1.0h + fresnel, metallic);
 
                 half3 diffuseCol = albedo * (1.0h - metallic * 0.85h);
@@ -113,15 +113,15 @@ Shader "ForgeTax/WorkshopLit"
             half4 frag(Varyings IN) : SV_Target
             {
                 half3 N = normalize(IN.normalWS);
-                half3 T = normalize(IN.tangentWS.xyz);
-                half3 B = normalize(IN.tangentWS.w * cross(N, T));
-                half3x3 tbn = half3x3(T, B, N);
-
-                half4 nSample = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, IN.uv);
-                half3 normalTS = UnpackNormalScale(nSample, _BumpScale);
-                // Guard against meshes without tangents (T == 0) -> keep geometric normal
-                if (dot(T, T) > 0.01h)
+                half tangentLenSq = dot(IN.tangentWS.xyz, IN.tangentWS.xyz);
+                // Guard against meshes without tangents (T == 0) BEFORE normalizing to avoid NaN on WebGL2
+                if (tangentLenSq > 0.0001h)
                 {
+                    half3 T = IN.tangentWS.xyz * rsqrt(tangentLenSq);
+                    half3 B = normalize(IN.tangentWS.w * cross(N, T));
+                    half3x3 tbn = half3x3(T, B, N);
+                    half4 nSample = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, IN.uv);
+                    half3 normalTS = UnpackNormalScale(nSample, _BumpScale);
                     N = normalize(mul(normalTS, tbn));
                 }
 

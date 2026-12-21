@@ -17,12 +17,21 @@ namespace ForgeTax.VFX
         [SerializeField] private float _pulseSpeed = 2.4f;
         [SerializeField] private float _heatSparkRate = 6f;
 
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
         private bool _heated;
         private float _boost;
         private ForgeGameController _controller;
+        private bool _controllerLookupDone;
+        private MaterialPropertyBlock _bladeMpb;
+        private bool _hasCapturedLight;
+        private float _baseLightIntensity;
+        private Color _baseLightColor;
+        private bool _spriteTintApplied;
 
         private void Awake()
         {
+            _bladeMpb = new MaterialPropertyBlock();
             ForgeVfxAssets.Init();
             if (swordVisual == null) swordVisual = GetComponent<AnvilSwordVisual>() ?? FindObjectOfType<AnvilSwordVisual>();
             if (heatLight == null && swordVisual != null) heatLight = swordVisual.swordGlowLight;
@@ -39,6 +48,12 @@ namespace ForgeTax.VFX
                 heatSparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             }
             _controller = FindObjectOfType<ForgeGameController>();
+            _controllerLookupDone = _controller != null;
+        }
+
+        private void OnDisable()
+        {
+            ClearHeatVisuals();
         }
 
         /// <summary>Call after a successful furnace preheat.</summary>
@@ -50,12 +65,43 @@ namespace ForgeTax.VFX
 
         public void SetHeated(bool heated)
         {
+            if (heated && !_heated && heatLight != null && !_hasCapturedLight)
+            {
+                _baseLightIntensity = heatLight.intensity;
+                _baseLightColor = heatLight.color;
+                _hasCapturedLight = true;
+            }
+
             _heated = heated;
+            if (!heated)
+            {
+                ClearHeatVisuals();
+            }
+
             if (heatSparks == null) return;
             var emission = heatSparks.emission;
             emission.rateOverTime = heated ? _heatSparkRate : 0f;
             if (heated && !heatSparks.isPlaying) heatSparks.Play();
             if (!heated && heatSparks.isPlaying) heatSparks.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+        }
+
+        private void ClearHeatVisuals()
+        {
+            if (heatLight != null && _hasCapturedLight)
+            {
+                heatLight.color = _baseLightColor;
+                heatLight.intensity = _baseLightIntensity;
+                _hasCapturedLight = false;
+            }
+            if (swordVisual != null && swordVisual.bladeRenderer != null)
+            {
+                swordVisual.bladeRenderer.SetPropertyBlock(null);
+            }
+            if (_spriteTintApplied && swordVisual != null && swordVisual.swordSprite != null)
+            {
+                swordVisual.swordSprite.color = Color.white;
+                _spriteTintApplied = false;
+            }
         }
 
         private void Update()
@@ -78,24 +124,45 @@ namespace ForgeTax.VFX
 
             if (heatLight != null)
             {
+                if (!_hasCapturedLight)
+                {
+                    _baseLightIntensity = heatLight.intensity;
+                    _baseLightColor = heatLight.color;
+                    _hasCapturedLight = true;
+                }
                 heatLight.color = c;
-                heatLight.intensity = Mathf.Max(heatLight.intensity, 2.2f * pulse);
+                heatLight.intensity = Mathf.Max(_baseLightIntensity, 2.2f * pulse);
             }
 
-            if (swordVisual != null && swordVisual.bladeRenderer != null)
+            if (swordVisual != null)
             {
-                var mat = swordVisual.bladeRenderer.material;
-                if (mat != null && mat.HasProperty("_EmissionColor"))
+                if (swordVisual.bladeRenderer != null && swordVisual.bladeRenderer.gameObject.activeInHierarchy)
                 {
-                    mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", c * (2.0f * pulse));
+                    if (_bladeMpb == null) _bladeMpb = new MaterialPropertyBlock();
+                    Material shared = swordVisual.bladeRenderer.sharedMaterial;
+                    if (shared != null && shared.HasProperty(EmissionColorId))
+                    {
+                        shared.EnableKeyword("_EMISSION");
+                    }
+                    swordVisual.bladeRenderer.GetPropertyBlock(_bladeMpb);
+                    _bladeMpb.SetColor(EmissionColorId, c * (2.0f * pulse));
+                    swordVisual.bladeRenderer.SetPropertyBlock(_bladeMpb);
+                }
+                if (swordVisual.swordSprite != null && swordVisual.swordSprite.gameObject.activeInHierarchy)
+                {
+                    swordVisual.swordSprite.color = Color.Lerp(Color.white, c, Mathf.Clamp01(0.28f * pulse));
+                    _spriteTintApplied = true;
                 }
             }
         }
 
         private void SyncFromEngine()
         {
-            if (_controller == null) _controller = FindObjectOfType<ForgeGameController>();
+            if (!_controllerLookupDone)
+            {
+                _controller = FindObjectOfType<ForgeGameController>();
+                _controllerLookupDone = true;
+            }
             if (_controller == null || _controller.Engine == null) return;
             Sword sw = _controller.Engine.GetSelectedSword();
             bool shouldHeat = sw != null && sw.PreheatLeft > 0 && _controller.SwordLocation == SwordCarryLocation.OnAnvil;

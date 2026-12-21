@@ -63,6 +63,19 @@ namespace ForgeTax.Workshop
         private bool _holdFromUiButton;
         private float _holdRepeatTimer;
         private GameObject _rackActiveSwordObj;
+        private GameObject _rackGuardObj;
+        private GameObject _rackGripObj;
+        private Transform _rackTransform;
+        private Transform _anvilHitTransform;
+        private Transform _tributeBellTransform;
+        private SwordHeatVfx _swordHeatVfx;
+        private TributeVfxController _tributeVfx;
+        private float _realtimeUiTimer;
+        private const float RealtimeUiRefreshInterval = 0.1f;
+        private bool _saveDirty;
+        private bool _metaDirty;
+        private float _saveDebounceTimer;
+        private const float SaveDebounceInterval = 1.5f;
 
         private void Awake()
         {
@@ -88,6 +101,7 @@ namespace ForgeTax.Workshop
             DynamicGI.UpdateEnvironment();
             EnsureEventSystemReady();
             CacheInteractables();
+            CacheSceneTargets();
             EnsureHeldSwordVisual();
             EnsureHoverAndBeacon();
 
@@ -114,6 +128,7 @@ namespace ForgeTax.Workshop
             TotalStrikesExecuted = 0;
             StopHammering();
             CacheInteractables();
+            CacheSceneTargets();
             EnsureHeldSwordVisual();
             EnsureHoverAndBeacon();
             SyncInitialSwordLocation();
@@ -160,28 +175,50 @@ namespace ForgeTax.Workshop
             return HeldSwordVisual;
         }
 
+        private void CacheSceneTargets()
+        {
+            GameObject rack = GameObject.Find("Station_SwordRack");
+            if (rack != null)
+            {
+                _rackTransform = rack.transform;
+                Transform blade = _rackTransform.Find("RackSword_Blade_0");
+                _rackActiveSwordObj = blade != null ? blade.gameObject : null;
+                Transform g0 = _rackTransform.Find("RackSword_Guard_0");
+                _rackGuardObj = g0 != null ? g0.gameObject : null;
+                Transform gr0 = _rackTransform.Find("RackSword_Grip_0");
+                _rackGripObj = gr0 != null ? gr0.gameObject : null;
+            }
+            else
+            {
+                _rackTransform = null;
+                _rackActiveSwordObj = null;
+                _rackGuardObj = null;
+                _rackGripObj = null;
+            }
+
+            GameObject anvilHit = GameObject.Find("Anvil_InteractHit");
+            _anvilHitTransform = anvilHit != null ? anvilHit.transform : null;
+
+            GameObject bell = GameObject.Find("TributeBell");
+            _tributeBellTransform = bell != null ? bell.transform : null;
+
+            _swordHeatVfx = FindObjectOfType<SwordHeatVfx>(true);
+            _tributeVfx = FindObjectOfType<TributeVfxController>(true);
+        }
+
         private void UpdateRackSwordVisual(bool visible)
         {
-            if (_rackActiveSwordObj == null)
-            {
-                GameObject rack = GameObject.Find("Station_SwordRack");
-                if (rack != null)
-                {
-                    Transform blade = rack.transform.Find("RackSword_Blade_0");
-                    if (blade != null) _rackActiveSwordObj = blade.gameObject;
-                }
-            }
-            if (_rackActiveSwordObj != null)
+            if (_rackActiveSwordObj != null && _rackActiveSwordObj.activeSelf != visible)
             {
                 _rackActiveSwordObj.SetActive(visible);
-                Transform rackT = _rackActiveSwordObj.transform.parent;
-                if (rackT != null)
-                {
-                    Transform g0 = rackT.Find("RackSword_Guard_0");
-                    Transform gr0 = rackT.Find("RackSword_Grip_0");
-                    if (g0 != null) g0.gameObject.SetActive(visible);
-                    if (gr0 != null) gr0.gameObject.SetActive(visible);
-                }
+            }
+            if (_rackGuardObj != null && _rackGuardObj.activeSelf != visible)
+            {
+                _rackGuardObj.SetActive(visible);
+            }
+            if (_rackGripObj != null && _rackGripObj.activeSelf != visible)
+            {
+                _rackGripObj.SetActive(visible);
             }
         }
 
@@ -195,13 +232,34 @@ namespace ForgeTax.Workshop
             }
         }
 
-        private void OnDisable() => StopHammering();
-        private void OnApplicationFocus(bool hasFocus) { if (!hasFocus) StopHammering(); }
-        private void OnApplicationPause(bool pauseStatus) { if (pauseStatus) StopHammering(); }
+        private void OnDisable()
+        {
+            StopHammering();
+            FlushPendingSave();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+            {
+                StopHammering();
+                FlushPendingSave();
+            }
+        }
+
+        private void OnApplicationPause(bool pauseStatus)
+        {
+            if (pauseStatus)
+            {
+                StopHammering();
+                FlushPendingSave();
+            }
+        }
 
         private void OnDestroy()
         {
             StopHammering();
+            FlushPendingSave();
             if (cameraRig != null)
             {
                 cameraRig.OnStationChanged -= OnCameraStationChanged;
@@ -272,6 +330,15 @@ namespace ForgeTax.Workshop
                 cameraRig.SetFrenzy(Engine.State.Frenzy.Active);
             }
 
+            if (_saveDirty)
+            {
+                _saveDebounceTimer += Time.deltaTime;
+                if (_saveDebounceTimer >= SaveDebounceInterval)
+                {
+                    FlushPendingSave();
+                }
+            }
+
             if (Engine.State.Boss.Active)
             {
                 bool pardonHeld = Engine.State.Relics.Contains("dragons_pardon") && !Engine.State.DragonsPardonUsed;
@@ -283,13 +350,36 @@ namespace ForgeTax.Workshop
                 }
                 if (!Engine.State.Boss.Active)
                 {
-                    SaveService.SaveJson(Engine.SaveToJson());
+                    _realtimeUiTimer = 0f;
+                    SaveAndRefresh();
                 }
+                else
+                {
+                    _realtimeUiTimer += Time.deltaTime;
+                    if (_realtimeUiTimer >= RealtimeUiRefreshInterval)
+                    {
+                        _realtimeUiTimer = 0f;
+                        RefreshRealtimeTimers();
+                    }
+                }
+            }
+            else if (frenzyEnded)
+            {
+                _realtimeUiTimer = 0f;
                 RefreshAll();
             }
-            else if (Engine.State.Frenzy.Active || frenzyEnded)
+            else if (Engine.State.Frenzy.Active)
             {
-                RefreshAll();
+                _realtimeUiTimer += Time.deltaTime;
+                if (_realtimeUiTimer >= RealtimeUiRefreshInterval)
+                {
+                    _realtimeUiTimer = 0f;
+                    RefreshRealtimeTimers();
+                }
+            }
+            else
+            {
+                _realtimeUiTimer = 0f;
             }
 
             if (HasBlockingModalOpen())
@@ -430,22 +520,19 @@ namespace ForgeTax.Workshop
                     return new Vector3(-3.54f, 2.02f, 1.35f);
                 case 2:
                 {
-                    GameObject rack = GameObject.Find("Station_SwordRack");
-                    if (rack != null) return rack.transform.position + new Vector3(0.18f, 2.05f, 0f);
+                    if (_rackTransform != null) return _rackTransform.position + new Vector3(0.18f, 2.05f, 0f);
                     return new Vector3(-3.54f, 2.05f, -1.45f);
                 }
                 case 3:
                 case 4:
                 {
-                    GameObject anvilHit = GameObject.Find("Anvil_InteractHit");
-                    if (anvilHit != null) return anvilHit.transform.position + new Vector3(0f, 0.95f, 0f);
+                    if (_anvilHitTransform != null) return _anvilHitTransform.position + new Vector3(0f, 0.95f, 0f);
                     return new Vector3(-0.74f, 1.95f, 2.48f);
                 }
                 case 5:
                     if (SwordLocation == SwordCarryLocation.OnDragonAltar)
                     {
-                        GameObject bell = GameObject.Find("TributeBell");
-                        if (bell != null) return bell.transform.position + new Vector3(0f, 0.95f, 0f);
+                        if (_tributeBellTransform != null) return _tributeBellTransform.position + new Vector3(0f, 0.95f, 0f);
                         return new Vector3(2.38f, 1.85f, -2.68f);
                     }
                     if (dragonAltarStation != null) return dragonAltarStation.transform.position + new Vector3(0f, 1.85f, 0.35f);
@@ -679,6 +766,10 @@ namespace ForgeTax.Workshop
             {
                 SaveAndRefresh();
             }
+            else if (_saveDirty)
+            {
+                FlushPendingSave();
+            }
         }
 
         // -------------------- Station Navigation --------------------
@@ -845,8 +936,7 @@ namespace ForgeTax.Workshop
             if (res.Ok)
             {
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayPreheat();
-                var heat = FindObjectOfType<SwordHeatVfx>();
-                if (heat != null) heat.NotifyPreheated();
+                if (_swordHeatVfx != null) _swordHeatVfx.NotifyPreheated();
             }
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
@@ -936,7 +1026,17 @@ namespace ForgeTax.Workshop
             }
 
             ShowToast(msg);
-            SaveAndRefresh();
+            if (res.Outcome == StrikeOutcome.Destroy || res.Outcome == StrikeOutcome.PendingShatter)
+            {
+                MarkSaveDirty(true);
+                FlushPendingSave();
+                RefreshAll();
+            }
+            else
+            {
+                MarkSaveDirty(true);
+                RefreshAll();
+            }
         }
 
         public void OnStrikeClicked() => ExecuteSingleForgeStrike();
@@ -986,12 +1086,15 @@ namespace ForgeTax.Workshop
             {
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayBell();
                 else if (workshopAudio != null) workshopAudio.PlayBellChime();
-                if ((!res.Passed || res.BossStarted) && workshopAudio != null) workshopAudio.PlayDragonGrowl();
+                if (!res.Passed || res.BossStarted)
+                {
+                    if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayDragonGrowl();
+                    else if (workshopAudio != null) workshopAudio.PlayDragonGrowl();
+                }
             }
             if (res.Ok)
             {
-                var tributeVfx = FindObjectOfType<TributeVfxController>();
-                if (tributeVfx != null) tributeVfx.PlayBellStrike(res);
+                if (_tributeVfx != null) _tributeVfx.PlayBellStrike(res);
             }
             if (!res.Ok)
             {
@@ -1188,10 +1291,42 @@ namespace ForgeTax.Workshop
             SaveAndRefresh();
         }
 
+        private void MarkSaveDirty(bool metaDirty = false)
+        {
+            _saveDirty = true;
+            if (metaDirty) _metaDirty = true;
+            _saveDebounceTimer = 0f;
+        }
+
+        public void FlushPendingSave()
+        {
+            if (Engine == null) return;
+            if (_saveDirty)
+            {
+                SaveService.SaveJson(Engine.SaveToJson());
+                _saveDirty = false;
+            }
+            if (_metaDirty)
+            {
+                SaveService.SaveMetaJson(Engine.SaveMetaUnlocksToJson());
+                _metaDirty = false;
+            }
+            _saveDebounceTimer = 0f;
+        }
+
+        private void RefreshRealtimeTimers()
+        {
+            if (wallProbBoard != null) wallProbBoard.Refresh(Engine);
+            if (minimalHud != null)
+            {
+                minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
+            }
+        }
+
         private void SaveAndRefresh()
         {
-            SaveService.SaveJson(Engine.SaveToJson());
-            SaveService.SaveMetaJson(Engine.SaveMetaUnlocksToJson());
+            MarkSaveDirty(true);
+            FlushPendingSave();
             RefreshAll();
         }
 
@@ -1223,7 +1358,6 @@ namespace ForgeTax.Workshop
             if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
             if (vendingMachineStation != null) vendingMachineStation.Refresh(Engine);
             if (starterRelicTable != null) starterRelicTable.Refresh(Engine);
-            if (workshopAudio == null) workshopAudio = GetComponent<WorkshopAudio>() ?? gameObject.AddComponent<WorkshopAudio>();
             if (minimalHud != null)
             {
                 minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);

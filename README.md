@@ -1,22 +1,53 @@
-# 铁匠造剑铺（ForgeTax 铸剑纳贡 · 16:9 横屏 3D 全景锻造工坊）
+# 铁匠造剑铺（ForgeTax 铸剑纳贡）
 
-微信小游戏（AppID: `wx8e52128359dceac9`，横屏 `landscape`）+ 同源浏览器 16:9 宽屏预览版，基于本地打包 Three.js WebGL + 程序化 PBR 纹理（零外网 CDN，`minigame/` 主包仅 ~1.0 MB），完整复刻 Steam《ForgeTax（铸剑纳贡）》的 16:9 全景第一人称锻造工坊与肉鸽核心循环。
+微信小游戏（AppID: `wx8e52128359dceac9`，横屏 `landscape`）双版本仓库：
 
-## 16:9 全景工坊亮点
+- **主线版本：`unity-project/`**（Unity 2022.3.55f1 + URP + 微信小游戏转换 SDK `com.qq.weixin.minigame`）— 近期迭代（v16–v21）均在此目录进行。
+- **轻量预览版：`minigame/` + `web/`**（本地打包 Three.js WebGL + 程序化 PBR 纹理，零外网 CDN，`minigame/` 主包仅 ~1.0 MB）— 保留用于浏览器快速试玩与引擎规则验证。
 
+---
+
+## 主线：`unity-project/`（Unity 2022.3 + URP 3D 第一人称工坊）
+
+### 架构概览
+- **核心逻辑层（纯 C#，零 UnityEngine 依赖）**：`Assets/_Project/Scripts/Core/`
+  - `ForgeEngine.cs`、`ForgeData.cs`、`ForgeModels.cs`、`SwordForms.cs`
+  - 独立单元测试：`unity-project/tests/ForgeTax.Core.Tests/ForgeCoreTests.cs`
+- **3D 工坊与交互层**：`Assets/_Project/Scripts/Workshop/`
+  - `ForgeGameController.cs`（总控、防卡死挥锤循环、实剑搬运闭环、存档节流与场景引用缓存）
+  - `WorkshopCameraRig.cs`、`AnvilSwordVisual.cs`、`FirstPersonHeldSword.cs`、`DragonAltarStation.cs`、`StarterRelicTableStation.cs`、`VendingMachineStation.cs`、`DiegeticWallProbBoard.cs`、`DiegeticCalendarBoard.cs`、`WorkshopHoverAndBeacon.cs`
+- **UI / VFX / Audio / Shader / 平台适配**：
+  - `Scripts/UI/`（移动端安全区 HUD、虚拟摇杆、触摸视角、微信触摸桥接）
+  - `Scripts/VFX/`（粒子与预热发光反馈、`SwordHeatVfx.cs`、`ForgeVfxManager.cs`）
+  - `Scripts/Audio/WorkshopAudioManager.cs`（统一 BGM + 熔炉环境音 + 锻造/龙吼音效，支持微信 WebAudio 解锁与切前台恢复）
+  - `Shaders/`（`ForgeWorkshopLit.shader`、`CoalGlow.shader`、`GhostTranslucent.shader`、`VfxParticle.shader`，针对 WebGL2/移动端优化）
+  - `Scripts/Platform/`（`SaveService.cs`、`WeChatAdService.cs`）
+- **音频生成工具**：`tools/generate_forge_audio.py`（输出到 `Resources/Audio/`）
+
+### 打开与构建
+1. 使用 **Unity 2022.3.55f1** 打开 `unity-project/` 目录（详见 [docs/unity_mac_setup.md](docs/unity_mac_setup.md)）。
+2. 主场景：`unity-project/Assets/_Project/Scenes/WorkshopMain.unity`。
+3. 编辑器验证菜单：`ForgeTax/VFX/Run Sanity Checks` 以及 `WorkshopGameplayProbe`。
+4. 导出微信小游戏需配置 `com.qq.weixin.minigame` SDK 与 `Assets/_Project/Config/WeChatMiniGameConfig.json`（AppID `wx8e52128359dceac9`）。
+
+---
+
+## 轻量预览版：`minigame/` + `web/`（Three.js 16:9 全景工坊）
+
+### 核心亮点
 - **一屏全景工坊（零切换直点操作）**：
   - **左翼**：石拱 3D 熔炉（点炉膛直接插剑烧红，获前 3 锤免碎预热）、实体 3D 备剑架、第 3/6/9… 天现身的发光 3D 幽灵商人。
   - **中景**：前景伦敦式倒角 3D 铁砧 + 菱形血槽长剑 + 铜环皮柄重锤；中后景红金绒布贡台（实体摆剑）、`LatheGeometry` 黄铜按铃（直接点铃摇铃结算）、锻铁铆钉栅栏与暗窟中呼吸发光的雕刻巨龙、左侧 24 天契约日历。
   - **右翼**：3 联玻璃展柜 3D 遗物售卖机（投入任意 1 把实体剑 = 1 剑币）+ 上方 8 格 3D 遗物陈列架，支持平滑运镜拉近检视。
 - **完整 ForgeTax 肉鸽内核（9/9 自动化引擎测试通过）**：
-  - `+0 ~ +30` 31 行原作核实 1000 签五态表（破坏 / 损伤 / 维持 / 成功 / 大成 ×2.5），左上角 ForgeTax 风格暗色半透明概率板实时明牌显示。
+  - `+0 ~ +30` 31 行原作核实 1000 签五态表（破坏 / 损伤 / 维持 / 成功 / 大成 ×2.5），左上角暗色半透明概率板实时明牌显示。
   - 熔炉预热前 3 锤免碎、同一把剑 10 锤充能触发 4 秒「入神」狂敲（破坏率 0% + 镜头推近 + 火花飞溅）。
-  - 24 天原作核实贡额曲线（Day 1 `1,800G` → Day 24 `4,000,000G`）、3 次龙怒覆灭、幽灵商人黑市、第 24 天 4000 血巨龙 3D 终局战（`+30` 解锁「弑龙圣斩」）与无尽模式。
+  - 24 天贡额曲线（Day 1 `1,800G` → Day 24 `4,000,000G`）、3 次龙怒覆灭、幽灵商人黑市、第 24 天 4000 血巨龙终局战（`+30` 解锁「弑龙圣斩」）与无尽模式。
   - 预留可选 IAA 激励视频接口（微信端 `wx.createRewardedVideoAd`，网页端 2 秒模拟）。
 
-## 预览与导入
-
-- **微信开发者工具**：直接导入 `minigame/` 目录（`game.json` 已配置 `"deviceOrientation": "landscape"`，`project.config.json` 已预填 AppID `wx8e52128359dceac9`），编译即可横屏扫码真机预览。
+### 预览与测试
+- **引擎单元测试（Node.js）**：`node test-engine.js`
+- **微信开发者工具**：导入 `minigame/` 目录（`game.json` 已配置 `"deviceOrientation": "landscape"`，`project.config.json` 已预填 AppID `wx8e52128359dceac9`）。
 - **浏览器 16:9 试玩**：在仓库根目录运行 `python3 -m http.server 8765`，打开 `http://127.0.0.1:8765/web/index.html`。
 
 ## 实机验收截图（1280×720 WebGL）
