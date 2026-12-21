@@ -25,7 +25,7 @@ namespace ForgeTax.Workshop
         [Header("Hammer Animation")]
         [SerializeField] private float _hammerRestAngle = -38f;
         [SerializeField] private float _hammerHitAngle = 8f;
-        [SerializeField] private float _hammerReturnSpeed = 12f;
+        [SerializeField] private float _hammerReturnSpeed = 22f;
 
         private float _swingProgress;
         private Material _runtimeBladeMat;
@@ -139,6 +139,16 @@ namespace ForgeTax.Workshop
             {
                 formMeshFilter.sharedMesh = mesh;
                 _loadedFormId = form.Id;
+                // Broad-face tilt toward workshop camera (matches preview render.mjs)
+                if (swordRoot != null)
+                    swordRoot.localEulerAngles = new Vector3(22f, 0f, 0f);
+                // Scale wide forms (coffin/coral) vs slim blades relative to anvil face
+                float s = 1f;
+                if (form.Id.Contains("coffin") || form.Id.Contains("tombstone") || form.Id.Contains("altar"))
+                    s = 0.92f;
+                else if (form.Id.Contains("nail") || form.Id.Contains("branch"))
+                    s = 1.15f;
+                formMeshFilter.transform.localScale = Vector3.one * s;
             }
         }
 

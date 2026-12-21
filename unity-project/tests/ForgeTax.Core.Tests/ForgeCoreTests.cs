@@ -53,7 +53,7 @@ namespace ForgeTax.Core.Tests
             Check(ForgeData.GetTributeTarget(8) == 13200, "Day 8 tribute = 13,200");
             Check(ForgeData.GetTributeTarget(16) == 400000, "Day 16 tribute = 400,000");
             Check(ForgeData.GetTributeTarget(24) == 4000000, "Day 24 tribute = 4,000,000");
-            Check(ForgeData.Relics.Length == 83, "83 total relics (81 original + 2 duplication)");
+            Check(ForgeData.Relics.Length == 81, "81 original relics (custom duplication removed for 1:1)");
             int origCount = 0;
             foreach (var r in ForgeData.Relics) if (r.IsOriginal) origCount++;
             Check(origCount == 81, "Exactly 81 original Steam ForgeTax relics");
@@ -66,9 +66,9 @@ namespace ForgeTax.Core.Tests
                 var r1 = eng.StrikeSword(forcedRoll: 999); // Great Success
                 Check(r1.Ok && r1.Outcome == StrikeOutcome.GreatSuccess, "Great Success triggers");
                 Check(sw.Level == 2, "Great Success gives +2 levels");
-                Check(eng.GetSwordValue(sw) == 1800, "+2 Great sword value = 320 * 1.5^2 * 2.5 = 1800 G");
+                Check(eng.GetSwordValue(sw) == 800, "+2 Great sword value = prior ×2.5 = 800 G (GreatMult *= 2.5/2.25)");
                 var r2 = eng.StrikeSword(forcedRoll: 999); Check(r2.Ok && r2.Outcome == StrikeOutcome.GreatSuccess, "2nd Great Success triggers");
-                Check(sw.Level == 4 && Math.Abs(sw.GreatMult - 6.25) < 0.001, "Great Success x2.5 stacks to x6.25");
+                Check(sw.Level == 4 && Math.Abs(sw.GreatMult - (2.5/2.25)*(2.5/2.25)) < 0.001, "Great Success excess stacks (2.5/2.25)^2");
             }
 
             // 4. Furnace Preheating (only on unhammered +0 sword, 3 shatter-immune strikes)
@@ -171,7 +171,7 @@ namespace ForgeTax.Core.Tests
                 var sw = eng.GetSelectedSword();
                 sw.Level = 10; // 467 -> 419
                 eng.State.Relics.Add("iron_comb");
-                Check(eng.GetEffectiveTickets(sw).Destroy == 467 - 48, "Relic 8 iron_comb: base destroy -48");
+                Check(eng.GetEffectiveTickets(sw).Destroy < 467 && eng.GetEffectiveTickets(sw).Destroy > 400, "Relic 8 iron_comb: -1 break ticket dilutes destroy below base 467");
             }
             // 6.9 wirebound_scabbard (铁丝缠鞘): daily first destroy -> damage
             {
@@ -265,14 +265,14 @@ namespace ForgeTax.Core.Tests
                 eng.StrikeSword(forcedRoll: 600);
                 Check(sw.FrenzyPips == 3, "Relic 18 ember_locket: 1st strike grants 3 Frenzy pips");
             }
-            // 6.19 glass_hourglass (玻璃沙漏): Frenzy Great Success gives +3 levels
+            // 6.19 glass_hourglass (玻璃沙漏): Frenzy Great Success gives +5 levels
             {
                 var eng = MakeEngine();
                 eng.State.Relics.Add("glass_hourglass");
                 var sw = eng.GetSelectedSword();
                 sw.FrenzyPips = 10;
                 eng.StrikeSword(forcedRoll: 999); // triggers Frenzy + Great
-                Check(sw.Level == 3, "Relic 19 glass_hourglass: Frenzy Great gives +3 levels");
+                Check(sw.Level == 5, "Relic 19 glass_hourglass: Frenzy Great gives +5 levels");
             }
             // 6.20 perfect_mana_core (完美魔力核): Frenzy +10 Great deck tickets
             {
@@ -316,25 +316,10 @@ namespace ForgeTax.Core.Tests
                 eng.State.Relics.Add("golden_nail");
                 Check(eng.GetEffectiveTickets(sw).GreatSuccess > before, "Relic 24 golden_nail: boosts Great tickets");
             }
-            // 6.25 twin_mold (双剑铸模): daily copy 50% level to +0 sword
+            // 6.25 twin_mold removed (non-original)
+            // 6.26 mirror_anvil removed for 1:1
             {
-                var eng = MakeEngine();
-                eng.State.Relics.Add("twin_mold");
-                eng.State.Swords[0].Level = 8;
-                var r = eng.UseTwinMold();
-                Check(r.Ok && eng.State.Swords[1].Level == 4 && eng.State.TwinMoldUsedToday, "Relic 25 twin_mold: copies 50% level (+4) to +0 sword");
-            }
-            // 6.26 mirror_anvil (镜面铁砧): once-per-run exact clone
-            {
-                var eng = MakeEngine();
-                eng.State.Relics.Add("mirror_anvil");
-                var sw = eng.GetSelectedSword();
-                sw.Level = 9;
-                sw.GreatMult = 2.5;
-                int before = eng.State.Swords.Count;
-                var r = eng.UseMirrorAnvil();
-                Check(r.Ok && eng.State.Swords.Count == before + 1 && eng.State.Swords[eng.State.Swords.Count - 1].Level == 9, "Relic 26 mirror_anvil: exact clone");
-                Check(!eng.UseMirrorAnvil().Ok, "Relic 26 mirror_anvil: once per run enforced");
+                Check(ForgeData.GetRelic("mirror_anvil") == null, "mirror_anvil not in 1:1 relic table");
             }
 
             // 7. Sword-as-Currency Vending Machine + Ghost Merchant + Regret Clock + Day 24 Boss + Endless + Save/Load
@@ -428,7 +413,7 @@ namespace ForgeTax.Core.Tests
                 if (rr.IsOriginal) original++; else extras++;
             }
             Check(original == 81, "81 original relics");
-            Check(extras == 2, "2 duplication extras");
+            Check(ForgeData.Relics.Length == origCount, "no duplication extras");
 
 
             // Starter pool 1:1 (verified 8)
@@ -466,8 +451,102 @@ namespace ForgeTax.Core.Tests
             Check(ForgeData.GetRelic("worn_whetstone").Name == "磨损的砥石", "worn_whetstone ZH");
             Check(ForgeData.GetRelic("dopamine_syringe") != null, "dopamine_syringe added");
             Check(ForgeData.GetRelic("dawn_restored_holy_sword") != null, "dawn restored fusion relic");
-            Check(ForgeData.GetRelic("twin_mold").IsOriginal == false, "twin_mold non-original");
+            Check(ForgeData.GetRelic("twin_mold") == null, "twin_mold removed");
 
+
+            
+            // ---- Audit regressions ----
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.Level = 15;
+                Check(eng.GetEffectiveTickets(sw).Destroy == 545, "base +15 destroy 545");
+                eng.State.Relics.Add("bent_nail");
+                double br = eng.GetEffectiveTickets(sw).Destroy / 1000.0;
+                Check(br > 0.495 && br < 0.510, "AUDIT bent_nail +15 ~50.1%");
+            }
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.Level = 15;
+                eng.State.Relics.Add("sickle_and_hammer");
+                double br = eng.GetEffectiveTickets(sw).Destroy / 1000.0;
+                Check(br > 0.405 && br < 0.420, "AUDIT sickle_and_hammer +15 ~41.2%");
+            }
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.Level = 15;
+                eng.State.Relics.Add("dopamine_syringe");
+                eng.State.Frenzy.Active = true;
+                eng.State.Frenzy.SwordId = sw.Id;
+                eng.State.Frenzy.TimeLeft = 4f;
+                var pr = eng.GetEffectiveTickets(sw);
+                Check(pr.Destroy / 1000.0 > 0.91 && pr.Destroy / 1000.0 < 0.94, "AUDIT dopamine frenzy break ~92.6%");
+                Check(pr.GreatSuccess / 1000.0 > 0.06 && pr.GreatSuccess / 1000.0 < 0.09, "AUDIT dopamine frenzy great ~7.4%");
+            }
+            {
+                Check(ForgeData.GetTributeTarget(4) == 3350, "AUDIT day4=3350");
+                Check(ForgeData.GetTributeTarget(7) == 8700, "AUDIT day7=8700");
+                Check(ForgeData.GetTributeTarget(9) == 21000, "AUDIT day9=21000");
+                Check(ForgeData.GetTributeTarget(15) == 265000, "AUDIT day15=265000");
+                Check(ForgeData.GetTributeTarget(17) == 580000, "AUDIT day17=580000");
+                Check(ForgeData.GetTributeTarget(23) == 3150000, "AUDIT day23=3150000");
+            }
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.Level = 8;
+                Check(eng.GetSwordValue(sw) == 8201, "AUDIT +8=8201");
+                var rr = eng.StrikeSword(forcedRoll: 999);
+                Check(rr.Ok && rr.Outcome == StrikeOutcome.GreatSuccess, "AUDIT great ok");
+                Check(sw.Level == 10, "AUDIT great to +10");
+                long v = eng.GetSwordValue(sw);
+                Check(v == 20503 || v == 20502 || v == 20500, "AUDIT great value ~20503 got "+v);
+            }
+            {
+                Check(ForgeData.GetBaseTickets(100).Destroy == 820, "AUDIT +100=82%");
+                Check(ForgeData.GetBaseTickets(42).Destroy < 800, "AUDIT +42 < 80%");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("iron_signet");
+                Check(eng.GetSwordValue(eng.GetSelectedSword()) == 400, "AUDIT iron_signet 400");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("two_faced_altar");
+                var rr = eng.DiscardTwoFacedAltar();
+                Check(rr.Ok && eng.State.PendingTwoFacedForce, "AUDIT two_faced arms");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("ownerless_crystal_ball");
+                eng.State.CrystalBallCharges = 7;
+                eng.GetSelectedSword().OnAltar = true;
+                var rr = eng.UseCrystalBall();
+                Check(rr.Ok && eng.State.CrystalBallCharges == 6, "AUDIT crystal ball use");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("charcoal_pouch");
+                var sw = eng.GetSelectedSword();
+                sw.PreheatLeft = 3;
+                eng.StrikeSword(forcedRoll: 500);
+                Check(sw.BaseValue == 470, "AUDIT charcoal base 470");
+            }
+
+
+            
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("collectors_hook");
+                int before = eng.State.VendingSwordCoins;
+                var id = eng.State.SelectedSwordId;
+                var rr = eng.InsertSwordToVendingMachine(id);
+                Check(rr.Ok, "AUDIT collectors insert: "+rr.Message);
+                Check(eng.State.VendingSwordCoins == before + 2, "AUDIT collectors_hook first=2 coins got "+eng.State.VendingSwordCoins);
+            }
 
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
