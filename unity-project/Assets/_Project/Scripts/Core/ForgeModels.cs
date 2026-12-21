@@ -346,7 +346,7 @@ namespace ForgeTax.Core
     {
         public bool Active;
         public int DisplaySlots = 4;
-        /// <summary>Ordered offer ids currently shown (length <= DisplaySlots).</summary>
+        /// <summary>Ordered offer ids currently shown (DisplaySlots normal offers, plus the credit stand's own slot from day 18 until bought).</summary>
         public List<string> Offers = new List<string>();
         public Dictionary<string, int> Stock = new Dictionary<string, int>();
     }
@@ -430,6 +430,8 @@ namespace ForgeTax.Core
         public List<ShopRelicSlot> ShopRelics = new List<ShopRelicSlot>();
 
         public int RerollsToday;
+        /// <summary>Relic shop: how many times each relic id has been stocked today (same-day repeat weight decay).</summary>
+        public Dictionary<string, int> ShopSeenToday = new Dictionary<string, int>();
         public bool AdRerollUsedToday;
         public bool AdRescueUsedToday;
         public bool AdRageForgiveUsedInRun;

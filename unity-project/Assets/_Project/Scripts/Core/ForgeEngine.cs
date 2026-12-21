@@ -159,7 +159,10 @@ namespace ForgeTax.Core
         public int GetGhostMerchantDisplaySlots()
         {
             int slots = State.GhostMerchant.DisplaySlots;
-            return slots > 0 ? slots : 4;
+            if (slots <= 0) slots = 4;
+            // Independent credit-stand slot (day 18+, until bought) sits on top of the normal slots.
+            if (State.GhostMerchant.Offers != null && State.GhostMerchant.Offers.Contains("credit_stand")) slots += 1;
+            return slots;
         }
 
         public int GetRerollCost()
@@ -461,6 +464,46 @@ namespace ForgeTax.Core
             return list;
         }
 
+        /// <summary>
+        /// shopodds.md: "Since November the shop also lowers the weight of a relic that has already turned up
+        /// several times the same day". The exact factor is unpublished, so each earlier appearance today
+        /// multiplies the relic's weight by ShopRepeatDecayFactor (0.35): weight = 0.35^seenToday.
+        /// </summary>
+        public const double ShopRepeatDecayFactor = 0.35;
+
+        private string PickWeightedWithSameDayDecay(List<RelicDef> tier)
+        {
+            if (tier.Count == 1) return tier[0].Id;
+            double total = 0;
+            var w = new double[tier.Count];
+            for (int i = 0; i < tier.Count; i++)
+            {
+                int seen = 0;
+                if (State.ShopSeenToday != null) State.ShopSeenToday.TryGetValue(tier[i].Id, out seen);
+                w[i] = Math.Pow(ShopRepeatDecayFactor, Math.Max(0, seen));
+                total += w[i];
+            }
+            if (total <= 0) return tier[_rng.NextInt(tier.Count)].Id;
+            double roll = _rng.NextDouble() * total;
+            for (int i = 0; i < tier.Count; i++)
+            {
+                roll -= w[i];
+                if (roll < 0) return tier[i].Id;
+            }
+            return tier[tier.Count - 1].Id;
+        }
+
+        private void RecordShopSeenToday()
+        {
+            if (State.ShopSeenToday == null) State.ShopSeenToday = new Dictionary<string, int>();
+            for (int i = 0; i < State.ShopRelics.Count; i++)
+            {
+                string id = State.ShopRelics[i].RelicId;
+                if (string.IsNullOrEmpty(id)) continue;
+                State.ShopSeenToday[id] = (State.ShopSeenToday.TryGetValue(id, out int c) ? c : 0) + 1;
+            }
+        }
+
         /// <summary>shopodds.md: each of the three cases first rolls a rarity from the day's table,
         /// then picks one relic of that rarity. Falls back Rare→Common→any if the rolled tier is empty.</summary>
         private List<string> PickRandomRelics(int count, HashSet<string> excludeIds)
@@ -476,8 +519,7 @@ namespace ForgeTax.Core
                 if (tier.Count == 0 && rarity != RelicRarity.Common)
                     tier = FilterByRarity(pool, RelicRarity.Common);
                 if (tier.Count == 0) tier = pool;
-                int idx = _rng.NextInt(tier.Count);
-                string id = tier[idx].Id;
+                string id = PickWeightedWithSameDayDecay(tier);
                 chosen.Add(id);
                 for (int i = pool.Count - 1; i >= 0; i--)
                 {
@@ -511,6 +553,7 @@ namespace ForgeTax.Core
                 if (ids[i] == "fate_carving_knife") shopSlot.DisplayedFateOutcome = 1 + _rng.NextInt(5);
                 State.ShopRelics.Add(shopSlot);
             }
+            RecordShopSeenToday();
         }
 
         public ActionResult SelectStarterRelic(string relicId)
@@ -673,8 +716,44 @@ namespace ForgeTax.Core
 
         // -------------------- Preheat & Strike & Frenzy --------------------
 
-        /// <summary>Flat gold value bonus the most recent relic gave on the strike being resolved (for 裂开的双镜).</summary>
+        /// <summary>
+        /// Displayed gold value (after - before) of the last value bonus another relic gave on the strike being
+        /// resolved, for 裂开的双镜. Simulator (js/03q08_bjo8hde.js): mirror copies the last proc whose text starts
+        /// with "×" or ends with " G" and whose value rose, i.e. flat AND multiplier value bonuses.
+        /// </summary>
         private double _strikeFlatRelicBonus;
+
+        private double GetSwordValueExact(Sword sword)
+        {
+            if (sword == null) return 0;
+            double mult = GetValueMultiplier();
+            double gMult = sword.GreatMult <= 0 ? 1.0 : sword.GreatMult;
+            double vMult = sword.ValueMult <= 0 ? 1.0 : sword.ValueMult;
+            double v = (sword.BaseValue * Math.Pow(mult, sword.Level) + sword.FlatBonusValue) * gMult * vMult;
+            if (HasRelic("iron_signet")) v *= 1.25;
+            if (HasRelic("dragon_signet") && sword.Level >= 12) v *= 1.5;
+            return v;
+        }
+
+        /// <summary>Displayed gold gained per +1 FlatBonusValue on this sword.</summary>
+        private double FlatToDisplayedScale(Sword sword)
+        {
+            double gMult = sword.GreatMult <= 0 ? 1.0 : sword.GreatMult;
+            double vMult = sword.ValueMult <= 0 ? 1.0 : sword.ValueMult;
+            double s = gMult * vMult;
+            if (HasRelic("iron_signet")) s *= 1.25;
+            if (HasRelic("dragon_signet") && sword.Level >= 12) s *= 1.5;
+            return s > 0 ? s : 1.0;
+        }
+
+        /// <summary>Runs a relic value change and records its displayed gold gain if the value rose.</summary>
+        private void TrackRelicValueBonus(Sword sw, Action apply)
+        {
+            double before = GetSwordValueExact(sw);
+            apply();
+            double after = GetSwordValueExact(sw);
+            if (after > before + 1e-9) _strikeFlatRelicBonus = after - before;
+        }
 
         /// <summary>
         /// 多巴胺注射器: call when the player lets go of the hammer (or otherwise pauses hammering).
@@ -715,7 +794,7 @@ namespace ForgeTax.Core
                         result.RelicTriggered = AppendTrigger(result.RelicTriggered, "封印石：连续维持 +1 级");
                     }
                 }
-                if (HasRelic("cold_teacup")) sw.ValueMult *= 1.08;
+                if (HasRelic("cold_teacup")) TrackRelicValueBonus(sw, () => { sw.ValueMult *= 1.08; });
                 if (HasRelic("little_wind_bell")) sw.LittleWindBellStored = System.Math.Min(3, sw.LittleWindBellStored + 1);
                 if (HasRelic("kings_empty_cup")) sw.EchoPending += 1;
                 if (HasRelic("sealed_heart") && inFrenzy && State.Frenzy.Active) State.Frenzy.TimeLeft += 0.4f;
@@ -757,7 +836,7 @@ namespace ForgeTax.Core
 
                 if (HasRelic("scorched_charm") && !inFrenzy && outcome == StrikeOutcome.Success)
                     sw.ScorchedStacks = System.Math.Min(5, sw.ScorchedStacks + 1);
-                if (HasRelic("inspection_stamp")) { sw.FlatBonusValue += 180; _strikeFlatRelicBonus = 180; }
+                if (HasRelic("inspection_stamp")) TrackRelicValueBonus(sw, () => { sw.FlatBonusValue += 180; });
                 if (HasRelic("echo_hammer") && _rng.NextDouble() < 0.30)
                 {
                     sw.Level += 1; LockFamilyIfReady(sw); sw.NotePeakLevel();
@@ -781,7 +860,7 @@ namespace ForgeTax.Core
                         result.RelicTriggered = AppendTrigger(result.RelicTriggered, "永转传动轴：+2 级");
                     }
                 }
-                if (HasRelic("dragon_heart")) sw.ValueMult *= 1.20;
+                if (HasRelic("dragon_heart")) TrackRelicValueBonus(sw, () => { sw.ValueMult *= 1.20; });
                 if (HasRelic("interlocking_weights") && sw.LastOutcome == StrikeOutcome.Damage)
                 {
                     sw.Level += 2; LockFamilyIfReady(sw); sw.NotePeakLevel();
@@ -799,7 +878,7 @@ namespace ForgeTax.Core
                 if (HasRelic("charcoal_pouch") && isFirstStrikeOnSword) { sw.BaseValue += 150; }
                 // iron_signet: shelf bonus in GetSwordValue
                 if (HasRelic("wax_effigy") && sw.ConsecutiveSame >= 2 && (sw.ConsecutiveSame % 2 == 0))
-                    { sw.FlatBonusValue += 300; _strikeFlatRelicBonus = 300; }
+                    { TrackRelicValueBonus(sw, () => { sw.FlatBonusValue += 300; }); }
                 if (HasRelic("bound_idol") && sw.Level >= 4 && (sw.Level % 4 == 0))
                 {
                     int thr = sw.Level / 4;
@@ -807,7 +886,7 @@ namespace ForgeTax.Core
                     if ((sw.BoundIdolMask & bit) == 0)
                     {
                         sw.BoundIdolMask |= bit;
-                        sw.ValueMult *= 1.15;
+                        TrackRelicValueBonus(sw, () => { sw.ValueMult *= 1.15; });
                         result.RelicTriggered = AppendTrigger(result.RelicTriggered, "缚神像：+15% 价值");
                     }
                 }
@@ -818,11 +897,13 @@ namespace ForgeTax.Core
             // stacks carry into Frenzy but give no bonus there; letting go of the hammer resets (ReleaseHammer).
             if (HasRelic("dopamine_syringe") && !inFrenzy && outcome != StrikeOutcome.Destroy)
                 sw.DopamineStacks = System.Math.Min(10, sw.DopamineStacks + 1);
-            // 裂开的双镜: on every 2nd identical result in a row (2nd, 4th, ...), repeat the last FLAT value bonus
-            // another relic gave on this strike. Nothing else paid out -> does nothing.
+            // 裂开的双镜: on every 2nd identical result in a row (2nd, 4th, ...), repeat the last value bonus
+            // (flat or multiplier) another relic gave on this strike, as the same displayed gold amount.
+            // Nothing else paid out -> does nothing.
             if (HasRelic("split_twin_mirror") && sw.ConsecutiveSame >= 2 && sw.ConsecutiveSame % 2 == 0 && _strikeFlatRelicBonus > 0)
             {
-                sw.FlatBonusValue += _strikeFlatRelicBonus;
+                double scale = FlatToDisplayedScale(sw);
+                sw.FlatBonusValue += _strikeFlatRelicBonus / scale;
                 result.RelicTriggered = AppendTrigger(result.RelicTriggered, "裂开的双镜：重复 +" + ((long)Math.Round(_strikeFlatRelicBonus)) + " G");
             }
             sw.LastOutcome = outcome;
@@ -972,7 +1053,7 @@ namespace ForgeTax.Core
                 // 铃铛项圈: during Frenzy every strike multiplies sword value by 1.05
                 if (HasRelic("bell_collar"))
                 {
-                    sw.ValueMult *= 1.05;
+                    TrackRelicValueBonus(sw, () => { sw.ValueMult *= 1.05; });
                 }
             }
             else
@@ -1097,7 +1178,8 @@ namespace ForgeTax.Core
                 sw.DamageStacks++;
                 if (inFrenzy) State.Frenzy.TookDamage = true;
 
-                // 不屈誓言: 70% chance on Damage to gain +1 level instead of losing a level
+                // 不屈誓言 (Unbroken Oath): "Each Damage has a 70% chance to grant +1 level" = win the lost level
+                // back, "so most Damage results end up costing nothing" (rel/unbroken-oath). Net 0, not net +1.
                 bool oathTriggered = false;
                 if (HasRelic("unbroken_oath"))
                 {
@@ -1105,9 +1187,7 @@ namespace ForgeTax.Core
                     if (oRoll < 0.70)
                     {
                         oathTriggered = true;
-                        sw.Level += 1;
-                        LockFamilyIfReady(sw);
-                        result.RelicTriggered = AppendTrigger(result.RelicTriggered, "不屈誓言：损伤反增 +1 级！");
+                        result.RelicTriggered = AppendTrigger(result.RelicTriggered, "不屈誓言：损伤未降级！");
                     }
                 }
 
@@ -1119,16 +1199,14 @@ namespace ForgeTax.Core
                     // 裂冠: refund 50% of lost level value as flat bonus on sword
                     if (HasRelic("cracked_crown") && valBefore > valAfter)
                     {
-                        sw.FlatBonusValue += (valBefore - valAfter) * 0.5;
-                        _strikeFlatRelicBonus = (valBefore - valAfter) * 0.5;
+                        TrackRelicValueBonus(sw, () => { sw.FlatBonusValue += (valBefore - valAfter) * 0.5; });
                     }
                 }
 
                 // 补过的围裙: +300G flat value on every damage
                 if (HasRelic("patched_apron"))
                 {
-                    sw.FlatBonusValue += 300.0;
-                    _strikeFlatRelicBonus = 300.0;
+                    TrackRelicValueBonus(sw, () => { sw.FlatBonusValue += 300.0; });
                 }
 
                 // 败王玉玺: store +1 level for next Great Success (unlimited)
@@ -1167,7 +1245,7 @@ namespace ForgeTax.Core
                 // 双重绳结: every 2nd, 4th, 6th... consecutive Success/Great -> x1.15 value
                 if (HasRelic("double_knot") && sw.ConsecutiveSuccesses % 2 == 0)
                 {
-                    sw.ValueMult *= 1.15;
+                    TrackRelicValueBonus(sw, () => { sw.ValueMult *= 1.15; });
                     result.RelicTriggered = AppendTrigger(result.RelicTriggered, "双重绳结：连成价值 ×1.15！");
                 }
                 long val = GetSwordValue(sw);
@@ -1191,7 +1269,7 @@ namespace ForgeTax.Core
                 sw.ConsecutiveSuccesses++;
                 if (HasRelic("double_knot") && sw.ConsecutiveSuccesses % 2 == 0)
                 {
-                    sw.ValueMult *= 1.15;
+                    TrackRelicValueBonus(sw, () => { sw.ValueMult *= 1.15; });
                 }
 
                 State.Stats.TotalGreat++;
@@ -1783,6 +1861,7 @@ namespace ForgeTax.Core
             State.AdRerollUsedToday = false;
             State.AdRescueUsedToday = false;
             State.PrevStrikeSnapshot = null;
+            if (State.ShopSeenToday != null) State.ShopSeenToday.Clear();
 
             int morning = ForgeData.DailyMorningSwords;
             if (HasRelic("supply_permit")) morning += 1;
@@ -1833,8 +1912,8 @@ namespace ForgeTax.Core
         /// <summary>
         /// Build random display offers for this visit (merchant.md).
         /// Assumption when original odds are unpublished: equal weight among eligible non-ticket
-        /// items; at most one ticket type per visit (day 6+); credit stand reserves its own slot
-        /// from day 18 until bought; fill remaining slots without replacement then with
+        /// items; at most one ticket type per visit (day 6+); credit stand is an independent extra
+        /// slot on top of the normal 4/6 from day 18 until bought (5 / 7 offers); fill remaining slots without replacement then with
         /// replacement from consumables/sword.
         /// </summary>
         private void RollGhostMerchantOffers()
@@ -1847,11 +1926,10 @@ namespace ForgeTax.Core
             int slots = Math.Max(1, State.GhostMerchant.DisplaySlots);
             var offers = new List<string>();
 
+            // merchant.md: "From day 18 the Credit Stand gets its own slot until bought."
+            // The credit stand is appended AFTER the normal slots offers are filled (see below).
             bool hasCredit = State.ExtraRelicSlots > 0 || GetItemCount("credit_stand") > 0;
-            if (State.Day >= 18 && !hasCredit)
-            {
-                offers.Add("credit_stand");
-            }
+            bool creditExtraSlot = State.Day >= 18 && !hasCredit;
 
             // Day 3 first visit guarantees dragon_scale and regret_clock (tbl_quota).
             if (State.Day == 3)
@@ -1893,6 +1971,9 @@ namespace ForgeTax.Core
             }
 
             State.GhostMerchant.Offers.Clear();
+            if (creditExtraSlot && !offers.Contains("credit_stand"))
+                offers.Add("credit_stand");
+
             for (int i = 0; i < offers.Count; i++)
             {
                 string id = offers[i];
@@ -2332,6 +2413,20 @@ namespace ForgeTax.Core
             }
             sb.Append(']');
 
+            sb.Append(",\"shopSeenToday\":{");
+            if (State.ShopSeenToday != null)
+            {
+                bool firstSeen = true;
+                foreach (var kv in State.ShopSeenToday)
+                {
+                    if (!firstSeen) sb.Append(',');
+                    firstSeen = false;
+                    AppendJsonString(sb, kv.Key);
+                    sb.Append(':').Append(kv.Value);
+                }
+            }
+            sb.Append('}');
+
             sb.Append(",\"unlockedRelics\":[");
             for (int ui = 0; ui < State.UnlockedRelics.Count; ui++)
             {
@@ -2477,6 +2572,12 @@ namespace ForgeTax.Core
                 else if (s.GhostMerchant.Active && s.GhostMerchant.Stock.Count > 0 && s.GhostMerchant.Offers.Count == 0)
                 {
                     foreach (var kv in s.GhostMerchant.Stock) s.GhostMerchant.Offers.Add(kv.Key);
+                }
+                if (s.ShopSeenToday == null) s.ShopSeenToday = new Dictionary<string, int>();
+                s.ShopSeenToday.Clear();
+                if (root.TryGetValue("shopSeenToday", out var ssObj) && ssObj is Dictionary<string, object> ssDict)
+                {
+                    foreach (var kv in ssDict) s.ShopSeenToday[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
                 }
                 if (root.TryGetValue("unlockedRelics", out var urObj) && urObj is List<object> urList)
                 {

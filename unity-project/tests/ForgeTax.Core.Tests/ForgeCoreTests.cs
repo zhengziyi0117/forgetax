@@ -126,7 +126,7 @@ namespace ForgeTax.Core.Tests
                 var sw = eng.GetSelectedSword();
                 sw.Level = 2;
                 eng.StrikeSword(forcedRoll: 70, forcedOathRoll: 0.20); // Damage roll (59..192)
-                Check(sw.Level == 3, "Relic 3 unbroken_oath: Damage grants +1 level on 70% roll");
+                Check(sw.Level == 2, "Relic 3 unbroken_oath: Damage keeps level (wins the lost level back, net 0)");
             }
             // 6.4 cracked_crown (裂冠): 50% of lost-level value refunded on damage
             {
@@ -609,7 +609,7 @@ namespace ForgeTax.Core.Tests
                 sw.PreheatLeft = 50;
                 eng.StrikeSword(forcedRoll: 300); // Maintain
                 eng.StrikeSword(forcedRoll: 300); // Maintain
-                Check(sw.FlatBonusValue == 0 && Math.Abs(sw.ValueMult - 1.08 * 1.08) < 1e-9, "HOOK mirror: multiplier bonus (cold teacup) is not repeated as flat");
+                Check(sw.FlatBonusValue > 0 && Math.Abs(sw.ValueMult - 1.08 * 1.08) < 1e-9, "HOOK mirror: multiplier bonus (cold teacup) repeated as equivalent flat gold, got flat " + sw.FlatBonusValue);
             }
             {
                 var eng = MakeEngine();
@@ -945,7 +945,8 @@ namespace ForgeTax.Core.Tests
                         Check(eng.State.GhostMerchant.Active, "GHOST day" + targetDay + " active");
                         var set = new HashSet<string>(eng.State.GhostMerchant.Offers);
                         Check(set.Count == eng.State.GhostMerchant.Offers.Count, "GHOST day" + targetDay + " no duplicates");
-                        Check(eng.State.GhostMerchant.Offers.Count == 6, "GHOST day" + targetDay + " 6 unique offers, got " + eng.State.GhostMerchant.Offers.Count);
+                        int expectOffers = targetDay >= 18 ? 7 : 6;
+                        Check(eng.State.GhostMerchant.Offers.Count == expectOffers, "GHOST day" + targetDay + " " + expectOffers + " unique offers, got " + eng.State.GhostMerchant.Offers.Count);
                     }
                 }
 
@@ -1139,6 +1140,216 @@ namespace ForgeTax.Core.Tests
                 var r = eng.UseCoolStardust();
                 Check(r.Ok && sw.FrenzyPips == 4, "STARDUST adds +3 pips (1 -> 4), got " + sw.FrenzyPips);
                 Check(r.Message.Contains("+3"), "STARDUST message says +3, got " + r.Message);
+            }
+
+
+            // ======================= v8 logic round =======================
+            // V8-5 商人信用架: independent extra slot from day 18 until bought (merchant.md)
+            {
+                Action<ForgeEngine, int> gotoDay = (e, target) =>
+                {
+                    while (e.State.Day < target)
+                    {
+                        foreach (var s in e.State.Swords) { s.Level = 30; s.OnAltar = true; }
+                        e.RingTributeBell();
+                        if (e.State.GameOver) break;
+                    }
+                };
+                foreach (bool ledger in new[] { false, true })
+                {
+                    int normal = ledger ? 6 : 4;
+                    for (int seed = 1; seed <= 60; seed++)
+                    {
+                        var eng = MakeEngine(seed * 7 + (ledger ? 1 : 0));
+                        if (ledger) eng.State.Relics.Add("wandering_ghosts_ledger");
+                        eng.State.Day = 17;
+                        gotoDay(eng, 18);
+                        Check(eng.State.Day == 18 && eng.State.GhostMerchant.Active, "V8 credit: day 18 merchant arrived");
+                        var offers = eng.State.GhostMerchant.Offers;
+                        Check(offers.Contains("credit_stand"), "V8 credit: credit stand offered on day 18");
+                        Check(offers.Count == normal + 1, "V8 credit: " + (normal + 1) + " offers (ledger=" + ledger + "), got " + offers.Count);
+                        int nonCredit = 0; foreach (var o in offers) if (o != "credit_stand") nonCredit++;
+                        Check(nonCredit == normal, "V8 credit: normal offers not displaced, got " + nonCredit);
+                        Check(new HashSet<string>(offers).Count == offers.Count, "V8 credit: no duplicates");
+                        Check(eng.GetGhostMerchantDisplaySlots() == normal + 1, "V8 credit: display slots " + (normal + 1) + ", got " + eng.GetGhostMerchantDisplaySlots());
+
+                        // Buy the credit stand -> its own slot disappears, back to normal count on next visit
+                        eng.State.Gold = 100000000L;
+                        var buy = eng.BuyGhostItemById("credit_stand");
+                        Check(buy.Ok && eng.State.ExtraRelicSlots == 1, "V8 credit: purchase ok");
+                        Check(!eng.State.GhostMerchant.Offers.Contains("credit_stand"), "V8 credit: removed after purchase");
+                        Check(eng.GetGhostMerchantDisplaySlots() == normal, "V8 credit: display slots back to " + normal);
+                        eng.State.Day = 20;
+                        gotoDay(eng, 21);
+                        Check(eng.State.Day == 21 && eng.State.GhostMerchant.Active, "V8 credit: day 21 merchant");
+                        Check(!eng.State.GhostMerchant.Offers.Contains("credit_stand"), "V8 credit: not offered after purchase");
+                        Check(eng.State.GhostMerchant.Offers.Count == normal, "V8 credit: " + normal + " offers after purchase, got " + eng.State.GhostMerchant.Offers.Count);
+                    }
+                }
+                // Day 15 visit: no credit stand
+                {
+                    var eng = MakeEngine(5);
+                    eng.State.Day = 14;
+                    gotoDay(eng, 15);
+                    Check(eng.State.GhostMerchant.Active && !eng.State.GhostMerchant.Offers.Contains("credit_stand")
+                        && eng.State.GhostMerchant.Offers.Count == 4 && eng.GetGhostMerchantDisplaySlots() == 4, "V8 credit: day 15 has 4 offers, no credit stand");
+                }
+                // Buying by index of the 7th offer works
+                {
+                    var eng = MakeEngine(9);
+                    eng.State.Relics.Add("wandering_ghosts_ledger");
+                    eng.State.Day = 17;
+                    gotoDay(eng, 18);
+                    int idx = eng.State.GhostMerchant.Offers.IndexOf("credit_stand");
+                    eng.State.Gold = 100000000L;
+                    Check(idx >= 0 && eng.BuyGhostItem(idx).Ok, "V8 credit: buy credit stand by offer index " + idx);
+                }
+            }
+
+            // V8-6 same-day shop repeat weight decay (shopodds.md), resets next day
+            {
+                Func<int, int, double> repeatRate = (rerolls, seedBase) =>
+                {
+                    int repeats = 0, total = 0;
+                    for (int seed = 1; seed <= 400; seed++)
+                    {
+                        var eng = MakeEngine(seed * 31 + seedBase);
+                        eng.State.Day = 5;
+                        eng.State.ShopSeenToday.Clear();
+                        eng.State.Gold = 1000000000L;
+                        eng.State.WornVoucherRerollsLeft = 0;
+                        // fresh roll for the day
+                        eng.RerollRelics(false);
+                        var seen = new HashSet<string>();
+                        foreach (var s in eng.State.ShopRelics) seen.Add(s.RelicId);
+                        for (int k = 0; k < rerolls; k++)
+                        {
+                            eng.State.WornVoucherRerollsLeft = 0;
+                            eng.RerollRelics(false);
+                            foreach (var s in eng.State.ShopRelics)
+                            {
+                                total++;
+                                if (seen.Contains(s.RelicId)) repeats++;
+                                seen.Add(s.RelicId);
+                            }
+                        }
+                    }
+                    return total == 0 ? 0 : (double)repeats / total;
+                };
+                double decayed = repeatRate(6, 1);
+                Console.WriteLine("V8 shop decay: repeat-of-already-seen rate over 6 rerolls = " + decayed.ToString("0.000"));
+                Check(decayed < 0.60, "V8 decay: repeats limited, rate " + decayed.ToString("0.000"));
+
+                // Compare against a no-decay baseline: clear seen counts before every reroll.
+                {
+                    int repeats = 0, total = 0;
+                    for (int seed = 1; seed <= 400; seed++)
+                    {
+                        var eng = MakeEngine(seed * 31 + 1);
+                        eng.State.Day = 5;
+                        eng.State.ShopSeenToday.Clear();
+                        eng.State.Gold = 1000000000L;
+                        eng.State.WornVoucherRerollsLeft = 0;
+                        eng.RerollRelics(false);
+                        var seen = new HashSet<string>();
+                        foreach (var s in eng.State.ShopRelics) seen.Add(s.RelicId);
+                        for (int k = 0; k < 6; k++)
+                        {
+                            eng.State.ShopSeenToday.Clear();
+                            eng.State.WornVoucherRerollsLeft = 0;
+                            eng.RerollRelics(false);
+                            foreach (var s in eng.State.ShopRelics)
+                            {
+                                total++;
+                                if (seen.Contains(s.RelicId)) repeats++;
+                                seen.Add(s.RelicId);
+                            }
+                        }
+                    }
+                    double baseline = (double)repeats / total;
+                    Console.WriteLine("V8 shop no-decay baseline repeat rate = " + baseline.ToString("0.000"));
+                    Check(decayed < baseline * 0.85, "V8 decay: repeat rate drops vs no-decay baseline " + decayed.ToString("0.000") + " < " + baseline.ToString("0.000"));
+                }
+
+                // Seen counts recorded and persisted
+                {
+                    var eng = MakeEngine(77);
+                    eng.State.Day = 5;
+                    eng.State.ShopSeenToday.Clear();
+                    eng.State.Gold = 1000000000L;
+                    eng.RerollRelics(false);
+                    eng.RerollRelics(false);
+                    int sum = 0; foreach (var kv in eng.State.ShopSeenToday) sum += kv.Value;
+                    Check(sum == 6, "V8 decay: 2 rolls x 3 cases recorded, got " + sum);
+                    var eng2 = MakeEngine(78);
+                    Check(eng2.LoadFromJson(eng.SaveToJson()), "V8 decay: load");
+                    bool same = eng2.State.ShopSeenToday.Count == eng.State.ShopSeenToday.Count;
+                    foreach (var kv in eng.State.ShopSeenToday)
+                        if (!eng2.State.ShopSeenToday.TryGetValue(kv.Key, out int c) || c != kv.Value) same = false;
+                    Check(same, "V8 decay: seen counts survive save/load");
+
+                    // next day resets
+                    eng.State.Day = 5;
+                    foreach (var s in eng.State.Swords) { s.Level = 30; s.OnAltar = true; }
+                    eng.RingTributeBell();
+                    Check(eng.State.Day == 6, "V8 decay: advanced to day 6");
+                    int sum2 = 0; foreach (var kv in eng.State.ShopSeenToday) sum2 += kv.Value;
+                    Check(sum2 == eng.State.ShopRelics.Count, "V8 decay: next day resets seen counts (only morning roll), got " + sum2);
+                    eng.StartNewRun();
+                    int sum3 = 0; foreach (var kv in eng.State.ShopSeenToday) sum3 += kv.Value;
+                    Check(sum3 <= eng.State.ShopRelics.Count, "V8 decay: StartNewRun resets seen counts, got " + sum3);
+                }
+            }
+
+            // V8-7 edge cases
+            {
+                // 不屈誓言: 70% on Damage -> level kept (net 0)
+                var eng = MakeEngine();
+                eng.State.Relics.Add("unbroken_oath");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 4; sw.PreheatLeft = 50;
+                var r = eng.StrikeSword(forcedRoll: 70, forcedOathRoll: 0.20);
+                Check(r.Outcome == StrikeOutcome.Damage && sw.Level == 4, "V8 oath: triggered -> level unchanged (net 0), got " + sw.Level);
+                sw.Level = 4;
+                eng.StrikeSword(forcedRoll: 70, forcedOathRoll: 0.95);
+                Check(sw.Level == 3, "V8 oath: not triggered -> -1 level, got " + sw.Level);
+
+                // 裂开的双镜 repeats multiplier bonuses too (cold teacup x1.08 on Hold)
+                var e2 = MakeEngine();
+                e2.State.Relics.Add("split_twin_mirror");
+                e2.State.Relics.Add("cold_teacup");
+                var s2 = e2.GetSelectedSword();
+                s2.PreheatLeft = 50;
+                long v0 = e2.GetSwordValue(s2);
+                e2.StrikeSword(forcedRoll: 300);
+                long v1 = e2.GetSwordValue(s2);
+                e2.StrikeSword(forcedRoll: 300);
+                long v2 = e2.GetSwordValue(s2);
+                double cupGain = v0 * 0.08;
+                Check(Math.Abs((v2 - v1) - (cupGain + v1 * 0.08)) <= 2.0 || (v2 - v1) > (v1 - v0) * 1.5,
+                    "V8 mirror: 2nd identical Hold repeats teacup multiplier gain; deltas " + (v1 - v0) + ", " + (v2 - v1));
+                Check(Math.Abs(s2.ValueMult - 1.08 * 1.08) < 1e-9, "V8 mirror: teacup multiplier itself not re-applied");
+
+                // 骨灰王之鞘: previous result is never Break (a Break ends the sword), Destroy counter stays 0
+                var e3 = MakeEngine();
+                e3.State.Relics.Add("ossuary_kings_scabbard");
+                var s3 = e3.GetSelectedSword();
+                s3.Level = 8;
+                e3.StrikeSword(forcedRoll: 500);
+                e3.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(e3.State.OssuaryTicketDestroy == 0, "V8 ossuary: destroy ticket counter unused");
+                Check(e3.State.OssuaryTicketSuccess + e3.State.OssuaryTicketGreat + e3.State.OssuaryTicketMaintain + e3.State.OssuaryTicketDamage >= 1,
+                    "V8 ossuary: previous result ticket gained");
+
+                // 多巴胺: stacks persist across uninterrupted strikes, reset on release
+                var e4 = MakeEngine();
+                e4.State.Relics.Add("dopamine_syringe");
+                var s4 = e4.GetSelectedSword();
+                s4.PreheatLeft = 50;
+                for (int i = 0; i < 3; i++) e4.StrikeSword(forcedRoll: 500);
+                Check(s4.DopamineStacks == 3, "V8 dopamine: 3 uninterrupted strikes -> 3 stacks, got " + s4.DopamineStacks);
+                e4.ReleaseHammer();
+                Check(s4.DopamineStacks == 0, "V8 dopamine: release resets");
             }
 
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
