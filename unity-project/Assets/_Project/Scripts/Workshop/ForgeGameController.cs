@@ -484,6 +484,20 @@ namespace ForgeTax.Workshop
             SaveAndRefresh();
         }
 
+        public void OnUseCrystalBallClicked()
+        {
+            var res = Engine.UseCrystalBall();
+            ShowToast(res.Ok ? res.Message : res.Reason);
+            SaveAndRefresh();
+        }
+
+        public void OnDiscardTwoFacedAltarClicked()
+        {
+            var res = Engine.DiscardTwoFacedAltar();
+            ShowToast(res.Ok ? res.Message : res.Reason);
+            SaveAndRefresh();
+        }
+
         public void OnAttackBossClicked(bool useUltimate)
         {
             var res = Engine.AttackDragonBoss(useUltimate);

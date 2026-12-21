@@ -168,7 +168,22 @@ namespace ForgeTax.UI
                 case WorkshopStation.AnvilAndProbBoard:
                     SetActionBtn(primaryActionButton, primaryActionLabel, "落锤锻造 [Space]", true);
                     SetActionBtn(secondaryActionButton, secondaryActionLabel, "熔炉预热 [F]", true);
-                    SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"发条回溯 ({engine.GetItemCount("regret_clock")})", engine.GetItemCount("regret_clock") > 0);
+                    // Tertiary: crystal ball (if charged) > two-faced discard > regret clock
+                    if (engine.State.Relics.Contains("ownerless_crystal_ball") && engine.State.CrystalBallCharges > 0)
+                    {
+                        string revealHint = engine.State.CrystalBallReveal >= 0 ? "（已揭示）" : "";
+                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel,
+                            $"水晶球揭示下一锤 ({engine.State.CrystalBallCharges}){revealHint}", true);
+                    }
+                    else if (engine.State.Relics.Contains("two_faced_altar"))
+                    {
+                        string face = engine.State.TwoFacedAltarBreak ? "破坏" : "大成功";
+                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"丢弃双面祭坛→强制{face}", true);
+                    }
+                    else
+                    {
+                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"发条回溯 ({engine.GetItemCount("regret_clock")})", engine.GetItemCount("regret_clock") > 0);
+                    }
                     break;
                 case WorkshopStation.FurnaceAndCalendar:
                     SetActionBtn(primaryActionButton, primaryActionLabel, "放入熔炉预热 [F]", true);
@@ -180,7 +195,15 @@ namespace ForgeTax.UI
                     string altarText = (sw != null && sw.OnAltar) ? "从贡台取回当前剑" : "将当前剑放上贡台";
                     SetActionBtn(primaryActionButton, primaryActionLabel, altarText, sw != null);
                     SetActionBtn(secondaryActionButton, secondaryActionLabel, "摇响黄铜贡铃（结算今日）", true);
-                    SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "返回铁砧", true);
+                    if (engine.State.Relics.Contains("two_faced_altar"))
+                    {
+                        string face = engine.State.TwoFacedAltarBreak ? "破坏" : "大成功";
+                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"丢弃双面祭坛→强制{face}", true);
+                    }
+                    else
+                    {
+                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "返回铁砧", true);
+                    }
                     break;
                 case WorkshopStation.VendingAndGhost:
                     SetActionBtn(primaryActionButton, primaryActionLabel, $"投入当前剑 (+1剑币, 现有{engine.State.VendingSwordCoins})", engine.GetSelectedSword() != null);
@@ -244,11 +267,26 @@ namespace ForgeTax.UI
             if (_controller == null) return;
             switch (_currentStation)
             {
-                case WorkshopStation.AnvilAndProbBoard: _controller.OnUseRegretClockClicked(); break;
+                case WorkshopStation.AnvilAndProbBoard:
+                    if (_controller.Engine.State.Relics.Contains("ownerless_crystal_ball") && _controller.Engine.State.CrystalBallCharges > 0)
+                        _controller.OnUseCrystalBallClicked();
+                    else if (_controller.Engine.State.Relics.Contains("two_faced_altar"))
+                        _controller.OnDiscardTwoFacedAltarClicked();
+                    else
+                        _controller.OnUseRegretClockClicked();
+                    break;
                 case WorkshopStation.FurnaceAndCalendar:
-                case WorkshopStation.DragonAltarAndBell:
                     if (_controller.cameraRig != null) _controller.cameraRig.SetStation(WorkshopStation.AnvilAndProbBoard);
                     _controller.RefreshAll();
+                    break;
+                case WorkshopStation.DragonAltarAndBell:
+                    if (_controller.Engine.State.Relics.Contains("two_faced_altar"))
+                        _controller.OnDiscardTwoFacedAltarClicked();
+                    else
+                    {
+                        if (_controller.cameraRig != null) _controller.cameraRig.SetStation(WorkshopStation.AnvilAndProbBoard);
+                        _controller.RefreshAll();
+                    }
                     break;
                 case WorkshopStation.VendingAndGhost:
                     if (_controller.Engine.State.GhostMerchant.Active) ToggleGhostPanel();
@@ -315,12 +353,13 @@ namespace ForgeTax.UI
             if (ghostMerchantPanel != null) ghostMerchantPanel.SetActive(showGhost);
             if (showGhost && ghostItemButtonTexts != null)
             {
-                // 流浪幽灵的账簿: at most DisplaySlots (4, or 6 with the ledger) offers are shown.
+                // Offers are the rolled display list; show at most DisplaySlots and buttonCount.
                 int displaySlots = engine.GetGhostMerchantDisplaySlots();
+                var offers = st.GhostMerchant.Offers;
                 int buttonCount = ghostItemButtons != null ? ghostItemButtons.Length : ghostItemButtonTexts.Length;
                 for (int i = 0; i < buttonCount; i++)
                 {
-                    bool visible = i < displaySlots && i < ForgeData.GhostItems.Length;
+                    bool visible = i < displaySlots && i < offers.Count;
                     if (ghostItemButtons != null && i < ghostItemButtons.Length && ghostItemButtons[i] != null)
                     {
                         ghostItemButtons[i].gameObject.SetActive(visible);
@@ -330,12 +369,21 @@ namespace ForgeTax.UI
                         ghostItemButtonTexts[i].gameObject.SetActive(visible);
                     }
                     if (!visible || i >= ghostItemButtonTexts.Length) continue;
-                    var item = ForgeData.GhostItems[i];
+                    string offerId = offers[i];
+                    var item = ForgeData.GetGhostItem(offerId);
+                    if (item == null)
+                    {
+                        if (ghostItemButtonTexts[i] != null) ghostItemButtonTexts[i].text = offerId + "（未知）";
+                        continue;
+                    }
                     long price = ForgeData.GetGhostItemPrice(item, st.Day);
+                    if (engine.State.Relics.Contains("underworld_regular_pass"))
+                        price = (long)System.Math.Round(price * 0.65);
                     int stock = st.GhostMerchant.Stock.TryGetValue(item.Id, out int c) ? c : 0;
                     if (ghostItemButtonTexts[i] != null)
                     {
-                        ghostItemButtonTexts[i].text = $"{item.Name} ({ForgeData.FormatGold(price)}G · 余{stock})\n{item.Description}";
+                        ghostItemButtonTexts[i].text = $"{item.Name} ({ForgeData.FormatGold(price)}G · 余{stock})
+{item.Description}";
                     }
                     if (ghostItemButtons != null && i < ghostItemButtons.Length && ghostItemButtons[i] != null)
                     {

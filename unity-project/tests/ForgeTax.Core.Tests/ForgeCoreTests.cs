@@ -778,6 +778,153 @@ namespace ForgeTax.Core.Tests
                 Check(eng3.LoadFromJson("{\"day\":2}") && eng3.State.GhostMerchant.DisplaySlots == 4 && !eng3.State.DragonsPardonUsed, "SAVE old save without relic fields loads defaults");
             }
 
+
+
+            // ================= ba47a12 fix round =================
+            // Shop rarity-first + meta unlock gate (3000 offers per band via 1000 seeds x 3 refreshes)
+            {
+                int[][] bands = new int[][] {
+                    new int[] { 3, 5 },
+                    new int[] { 10, 12 },
+                    new int[] { 18, 20 }
+                };
+                double[] expRare = new double[] { 25.0, 45.0, 45.0 };
+                double[] expLeg = new double[] { 0.0, 15.0, 30.0 };
+                string[] labels = new string[] { "days2-7", "days8-15", "days16+" };
+                for (int bi = 0; bi < bands.Length; bi++)
+                {
+                    int d0 = bands[bi][0], d1 = bands[bi][1];
+                    int n = 0, c = 0, r = 0, l = 0;
+                    for (int seed = 1; seed <= 1000; seed++)
+                    {
+                        var eng = MakeEngine(seed);
+                        for (int refresh = 0; refresh < 3; refresh++)
+                        {
+                            eng.State.Day = (refresh % 2 == 0) ? d0 : d1;
+                            eng.State.AdRerollUsedToday = false;
+                            eng.RerollRelics(true);
+                            foreach (var slot in eng.State.ShopRelics)
+                            {
+                                var def = ForgeData.GetRelic(slot.RelicId);
+                                Check(def != null, "SHOP slot relic exists");
+                                Check(!def.RequiresMetaUnlock, "SHOP locked meta relic must not appear: " + slot.RelicId);
+                                n++;
+                                if (def.Rarity == RelicRarity.Common) c++;
+                                else if (def.Rarity == RelicRarity.Rare) r++;
+                                else l++;
+                            }
+                        }
+                    }
+                    double pr = 100.0 * r / n, pl = 100.0 * l / n, pc = 100.0 * c / n;
+                    Console.WriteLine("SHOP " + labels[bi] + " n=" + n + " common=" + pc.ToString("0.0") + "% rare=" + pr.ToString("0.0") + "% legendary=" + pl.ToString("0.0") + "%");
+                    Check(Math.Abs(pr - expRare[bi]) < 5.0, "SHOP " + labels[bi] + " rare%~" + expRare[bi] + " got " + pr.ToString("0.0"));
+                    Check(Math.Abs(pl - expLeg[bi]) < 5.0, "SHOP " + labels[bi] + " legendary%~" + expLeg[bi] + " got " + pl.ToString("0.0"));
+                }
+
+                bool saw = false;
+                for (int seed = 1; seed <= 800 && !saw; seed++)
+                {
+                    var eng = MakeEngine(seed);
+                    eng.State.Day = 16;
+                    eng.UnlockMetaRelic("undying_wick");
+                    eng.RerollRelics(true);
+                    foreach (var slot in eng.State.ShopRelics)
+                        if (slot.RelicId == "undying_wick") saw = true;
+                }
+                Check(saw, "SHOP unlocked achievement relic can appear");
+            }
+
+            // Crystal ball: reveal == next strike; invalidated when tickets change
+            {
+                var eng = MakeEngine(11);
+                eng.State.Relics.Add("ownerless_crystal_ball");
+                eng.State.CrystalBallCharges = 7;
+                var sw = eng.GetSelectedSword();
+                sw.PreheatLeft = 50;
+                var use = eng.UseCrystalBall();
+                Check(use.Ok, "CRYSTAL use ok");
+                int revealed = eng.State.CrystalBallReveal;
+                Check(revealed >= 0 && revealed <= 4, "CRYSTAL reveal set");
+                var strike = eng.StrikeSword();
+                Check(strike.Ok && (int)strike.Outcome == revealed, "CRYSTAL next strike equals reveal, got " + strike.Outcome + " vs " + (StrikeOutcome)revealed);
+                Check(eng.State.CrystalBallReveal < 0, "CRYSTAL reveal consumed");
+            }
+            {
+                var eng = MakeEngine(12);
+                eng.State.Relics.Add("ownerless_crystal_ball");
+                eng.State.CrystalBallCharges = 7;
+                eng.GetSelectedSword().PreheatLeft = 0;
+                eng.UseCrystalBall();
+                eng.State.FateKnifeRemoved = 4;
+                var strike = eng.StrikeSword();
+                Check(strike.Ok, "CRYSTAL invalidate strike ok");
+                Check(eng.State.CrystalBallReveal < 0, "CRYSTAL faded after ticket change");
+            }
+
+            // Fate knife purchase removes exactly displayed outcome ticket
+            {
+                bool okBuy = false;
+                for (int seed = 1; seed <= 500 && !okBuy; seed++)
+                {
+                    var eng = MakeEngine(seed);
+                    eng.State.Day = 12;
+                    eng.State.VendingSwordCoins = 10;
+                    eng.RerollRelics(true);
+                    for (int i = 0; i < eng.State.ShopRelics.Count; i++)
+                    {
+                        var slot = eng.State.ShopRelics[i];
+                        if (slot.RelicId != "fate_carving_knife") continue;
+                        int shown = slot.DisplayedFateOutcome;
+                        var buy = eng.BuyRelic(i);
+                        Check(buy.Ok, "FATE buy ok: " + buy.Reason);
+                        Check(eng.State.FateKnifeRemoved == shown, "FATE removed == displayed " + shown + " got " + eng.State.FateKnifeRemoved);
+                        okBuy = true;
+                        break;
+                    }
+                }
+                Check(okBuy, "FATE knife appeared and purchased in samples");
+            }
+
+            // Boss save round-trip
+            {
+                var eng = MakeEngine(21);
+                eng.State.Day = 24;
+                foreach (var s in eng.State.Swords) { s.Level = 20; s.OnAltar = false; }
+                eng.StartDragonBoss();
+                Check(eng.State.Boss.Active, "BOSS started");
+                eng.TickDragonBoss(10f);
+                Check(eng.State.Boss.Active && eng.State.Boss.TimeLeft > 0, "BOSS ticking");
+                float left = eng.State.Boss.TimeLeft;
+                int hp = eng.State.Boss.Hp;
+                int php = eng.State.Boss.PlayerHp;
+                bool active = eng.State.Boss.Active;
+                string json = eng.SaveToJson();
+                var eng2 = MakeEngine(22);
+                Check(eng2.LoadFromJson(json), "BOSS load ok");
+                Check(eng2.State.Boss.Active == active, "BOSS active persists got " + eng2.State.Boss.Active);
+                Check(Math.Abs(eng2.State.Boss.TimeLeft - left) < 0.01f, "BOSS timeLeft persists got " + eng2.State.Boss.TimeLeft + " vs " + left);
+                Check(eng2.State.Boss.Hp == hp, "BOSS hp persists");
+                Check(eng2.State.Boss.PlayerHp == php, "BOSS playerHp persists");
+                Check(eng2.State.Phase == GamePhase.DragonBoss, "BOSS phase persists");
+            }
+
+            // Ghost merchant: random offers, no iron_blank, 6 slots with ledger
+            {
+                var eng = MakeEngine(30);
+                eng.State.Day = 2;
+                eng.State.Relics.Add("wandering_ghosts_ledger");
+                foreach (var s in eng.State.Swords) { s.Level = 12; s.OnAltar = true; }
+                eng.RingTributeBell();
+                Check(eng.State.GhostMerchant.Active, "GHOST day3 active");
+                Check(eng.GetGhostMerchantDisplaySlots() == 6, "GHOST 6 slots with ledger");
+                Check(eng.State.GhostMerchant.Offers.Count == 6, "GHOST 6 offers rolled, got " + eng.State.GhostMerchant.Offers.Count);
+                foreach (var id in eng.State.GhostMerchant.Offers)
+                {
+                    Check(id != "iron_blank" && id != "refined_blank", "GHOST no sword blanks: " + id);
+                    Check(ForgeData.GetGhostItem(id) != null, "GHOST offer known: " + id);
+                }
+            }
+
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
         }
