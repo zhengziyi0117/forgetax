@@ -129,8 +129,8 @@ namespace ForgeTax.Editor
             var rackWi = GameObject.Find("Station_SwordRack")?.GetComponent<WorkshopInteractable>();
             Check(rackWi != null, "Station_SwordRack interactable present");
             ctrl.SetContextualTargetsForTest(rackWi, rackWi);
-            Check(hud.primaryActionLabel != null && hud.primaryActionLabel.text == "拿起铁剑",
-                $"SwordRack primary button is '拿起铁剑' (actual='{hud.primaryActionLabel?.text}')");
+            Check(hud.primaryActionLabel != null && hud.primaryActionLabel.text == "拿起剑",
+                $"SwordRack primary button is '拿起剑' (actual='{hud.primaryActionLabel?.text}')");
             hud.primaryActionButton.onClick.Invoke();
             Check(ctrl.SwordLocation == SwordCarryLocation.InPlayerHand,
                 $"After SwordRack pickup: SwordLocation == InPlayerHand (actual={ctrl.SwordLocation})");
@@ -160,9 +160,9 @@ namespace ForgeTax.Editor
             Check(ctrl.HeldSwordVisual != null && !ctrl.HeldSwordVisual.IsVisible,
                 "FirstPersonHeldSword hidden after placing sword on Anvil");
             Check(anvilVis.IsSwordVisibleOnAnvil, "Sword is visibly lying flat on Anvil");
-            Check(hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起铁剑",
-                $"Anvil buttons are '挥锤锻造' + '拿起铁剑' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}')");
-            Check(hud.aimPromptRoot != null && hud.aimPromptRoot.activeSelf && hud.aimPromptText.text == "工坊铁砧 · 挥锤锻造",
+            Check(hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起剑",
+                $"Anvil buttons are '挥锤锻造' + '拿起剑' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}')");
+            Check(hud.aimPromptRoot != null && hud.aimPromptRoot.activeSelf && hud.aimPromptText.text == "铁砧 · 挥锤锻造",
                 $"Compact 1-line crosshair hover tag active on Anvil (actual='{hud.aimPromptText?.text}')");
 
             // ---------------- 6. P0-1 Single-Tap Anti-Stuck Test + Hammer Swing ----------------
@@ -218,16 +218,16 @@ namespace ForgeTax.Editor
             var bellWi = GameObject.Find("TributeBell")?.GetComponent<WorkshopInteractable>();
             Check(altarWi != null && bellWi != null, "Dragon Altar & TributeBell interactables present");
             ctrl.SetContextualTargetsForTest(altarWi, altarWi);
-            Check(hud.primaryActionLabel.text == "放上祭坛",
-                $"Altar primary button while holding sword is '放上祭坛' (actual='{hud.primaryActionLabel.text}')");
+            Check(hud.primaryActionLabel.text == "放上贡台",
+                $"Altar primary button while holding sword is '放上贡台' (actual='{hud.primaryActionLabel.text}')");
             hud.primaryActionButton.onClick.Invoke();
             Check(ctrl.SwordLocation == SwordCarryLocation.OnDragonAltar && engine.GetSelectedSword().OnAltar,
                 $"Sword placed on Dragon Altar (loc={ctrl.SwordLocation}, onAltar={engine.GetSelectedSword().OnAltar})");
             Check(!ctrl.HeldSwordVisual.IsVisible, "Hands empty after placing sword on Dragon Altar");
 
             ctrl.SetContextualTargetsForTest(bellWi, bellWi);
-            Check(hud.primaryActionLabel.text == "敲响纳贡钟" && hud.secondaryActionLabel.text == "拿起铁剑",
-                $"Bell buttons are '敲响纳贡钟' + '拿起铁剑' (p='{hud.primaryActionLabel.text}', s='{hud.secondaryActionLabel.text}')");
+            Check(hud.primaryActionLabel.text == "敲钟" && hud.secondaryActionLabel.text == "拿起剑",
+                $"Bell buttons are '敲钟' + '拿起铁剑' (p='{hud.primaryActionLabel.text}', s='{hud.secondaryActionLabel.text}')");
             hud.primaryActionButton.onClick.Invoke();
             Check(engine.State.Day == 2, $"Ringing bell advanced Day 1 -> Day 2 (actual={engine.State.Day})");
             Check(ctrl.SwordLocation == SwordCarryLocation.OnSwordRack && !anvilVis.IsSwordVisibleOnAnvil,
@@ -241,8 +241,8 @@ namespace ForgeTax.Editor
             var vendInsertWi = GameObject.Find("VendingInsert_InteractHit")?.GetComponent<WorkshopInteractable>();
             Check(vendInsertWi != null, "VendingInsert interactable present");
             ctrl.SetContextualTargetsForTest(vendInsertWi, vendInsertWi);
-            Check(hud.primaryActionLabel.text == "投入实体剑",
-                $"VendingInsert button while holding sword is '投入实体剑' (actual='{hud.primaryActionLabel.text}')");
+            Check(hud.primaryActionLabel.text == "投入剑",
+                $"VendingInsert button while holding sword is '投入剑' (actual='{hud.primaryActionLabel.text}')");
             int coinsBefore = engine.State.VendingSwordCoins;
             hud.primaryActionButton.onClick.Invoke();
             Check(engine.State.VendingSwordCoins > coinsBefore,
@@ -258,7 +258,7 @@ namespace ForgeTax.Editor
             Check(hud.IsCrosshairHoverActive, "Crosshair hover ring active when aiming at Anvil");
             Check(hud.crosshairImage != null && hud.crosshairImage.sprite == hud.crosshairRingSprite,
                 "Crosshair sprite morphed to bright-gold ring on hover");
-            Check(!string.IsNullOrEmpty(hud.CurrentHoverPromptText) && hud.CurrentHoverPromptText.Contains("工坊铁砧"),
+            Check(!string.IsNullOrEmpty(hud.CurrentHoverPromptText) && hud.CurrentHoverPromptText.Contains("铁砧"),
                 $"Crosshair hover tag shows Anvil action (actual='{hud.CurrentHoverPromptText}')");
             Check(hoverCtrl != null && hoverCtrl.IsHighlightActive && hoverCtrl.HighlightedTarget == anvilWi,
                 "Soft warm-gold MaterialPropertyBlock highlight active on aimed Anvil");

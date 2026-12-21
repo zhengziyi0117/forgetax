@@ -226,7 +226,7 @@ namespace ForgeTax.Workshop
                     var mr = go.GetComponent<MeshRenderer>();
                     if (mr != null && bundledFont.material != null) mr.sharedMaterial = bundledFont.material;
                 }
-                greatSuccessLabel.text = "大成功 ×2.5";
+                greatSuccessLabel.text = ForgeUiText.GreatSuccessLabel;
                 greatSuccessLabel.fontSize = 46;
                 greatSuccessLabel.fontStyle = FontStyle.Bold;
                 greatSuccessLabel.anchor = TextAnchor.MiddleCenter;
@@ -305,7 +305,7 @@ namespace ForgeTax.Workshop
                     TriggerGreatSuccessPillar();
                     if (greatSuccessLabel != null)
                     {
-                        greatSuccessLabel.text = "大成功 ×2.5";
+                        greatSuccessLabel.text = ForgeUiText.GreatSuccessLabel;
                         greatSuccessLabel.gameObject.SetActive(true);
                     }
                     break;
@@ -611,7 +611,7 @@ namespace ForgeTax.Workshop
                 {
                     greatSuccessLabel.gameObject.SetActive(_rainbowActive);
                     if (_rainbowActive && string.IsNullOrEmpty(greatSuccessLabel.text))
-                        greatSuccessLabel.text = "大成功 ×2.5";
+                        greatSuccessLabel.text = ForgeUiText.GreatSuccessLabel;
                 }
                 return;
             }
@@ -694,7 +694,7 @@ namespace ForgeTax.Workshop
             {
                 greatSuccessLabel.gameObject.SetActive(_rainbowActive);
                 if (_rainbowActive && string.IsNullOrEmpty(greatSuccessLabel.text))
-                    greatSuccessLabel.text = "大成功 ×2.5";
+                    greatSuccessLabel.text = ForgeUiText.GreatSuccessLabel;
             }
         }
 

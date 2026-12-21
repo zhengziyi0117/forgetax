@@ -162,8 +162,8 @@ namespace ForgeTax.Workshop
                 {
                     slotInteractables[slot].slotIndex = slot;
                     slotInteractables[slot].swordId = s.Id;
-                    slotInteractables[slot].displayName = s.Level > 0 ? $"剑架铁剑 (+{s.Level})" : "剑架铁剑";
-                    slotInteractables[slot].actionHint = "拿起铁剑";
+                    slotInteractables[slot].displayName = s.Level > 0 ? $"剑架剑 (+{s.Level})" : "剑架剑";
+                    slotInteractables[slot].actionHint = "拿起剑";
                 }
                 slot++;
             }
