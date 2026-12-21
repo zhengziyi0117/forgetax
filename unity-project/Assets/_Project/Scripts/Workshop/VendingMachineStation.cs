@@ -6,14 +6,21 @@ namespace ForgeTax.Workshop
 {
     /// <summary>
     /// Controls the industrial Relic Vending Machine: physical sword insertion slot,
-    /// digital 00 sword-coin counter, 3 relic display bays, and gold reroll readout.
+    /// digital 00 sword-coin counter, up to 7 relic display bays (top row slots 0..3,
+    /// bottom row slots 4..6, including late-game extra shelves / credit shelf),
+    /// gold reroll readout, and 3D shelf hit volumes that hide when a slot is not stocked.
     /// </summary>
     public sealed class VendingMachineStation : MonoBehaviour
     {
+        public const int MaxShopSlots = 7;
+
         public Text swordCoinCounterText;
         public Text rerollPriceText;
         public Text[] bayTitleTexts;
         public Text[] bayDescTexts;
+        public GameObject[] bayRoots;
+        public GameObject[] shopSlotHitVolumes;
+        public WorkshopInteractable[] shopSlotInteractables;
         public Text ghostCornerStatusText;
 
         /// <summary>1=Break, 2=Damage, 3=Hold, 4=Success, 5=Great; null when not rolled.</summary>
@@ -27,6 +34,14 @@ namespace ForgeTax.Workshop
                 case 4: return "成功";
                 case 5: return "大成功";
                 default: return null;
+            }
+        }
+
+        private static void SetActiveSafe(GameObject[] arr, int i, bool active)
+        {
+            if (arr != null && i < arr.Length && arr[i] != null && arr[i].activeSelf != active)
+            {
+                arr[i].SetActive(active);
             }
         }
 
@@ -44,27 +59,28 @@ namespace ForgeTax.Workshop
                 rerollPriceText.text = $"金币刷新：{engine.GetRerollCost()} G";
             }
 
-            for (int i = 0; i < 3; i++)
+            int count = engine.State.ShopRelics != null ? engine.State.ShopRelics.Count : 0;
+            int slots = Mathf.Max(
+                bayTitleTexts != null ? bayTitleTexts.Length : 0,
+                Mathf.Max(bayRoots != null ? bayRoots.Length : 0, shopSlotHitVolumes != null ? shopSlotHitVolumes.Length : 0));
+            slots = Mathf.Min(slots, MaxShopSlots);
+
+            for (int i = 0; i < slots; i++)
             {
-                if (bayTitleTexts == null || i >= bayTitleTexts.Length || bayTitleTexts[i] == null) continue;
-                if (i >= engine.State.ShopRelics.Count)
-                {
-                    bayTitleTexts[i].text = "空货架";
-                    if (bayDescTexts != null && i < bayDescTexts.Length && bayDescTexts[i] != null) bayDescTexts[i].text = "";
-                    continue;
-                }
+                bool stocked = i < count;
+                SetActiveSafe(bayRoots, i, stocked);
+                SetActiveSafe(shopSlotHitVolumes, i, stocked);
+                if (!stocked) continue;
 
                 var slot = engine.State.ShopRelics[i];
                 var def = ForgeData.GetRelic(slot.RelicId);
                 if (def == null) continue;
 
-                if (slot.Bought)
+                if (bayTitleTexts != null && i < bayTitleTexts.Length && bayTitleTexts[i] != null)
                 {
-                    bayTitleTexts[i].text = $"[{i + 1}] {def.Name} (已售罄)";
-                }
-                else
-                {
-                    bayTitleTexts[i].text = $"[{i + 1}] {def.Name}  ·  {def.CostSwords} 剑币";
+                    bayTitleTexts[i].text = slot.Bought
+                        ? $"[{i + 1}] {def.Name}\n(已售罄)"
+                        : $"[{i + 1}] {def.Name}\n{def.CostSwords} 剑币";
                 }
 
                 if (bayDescTexts != null && i < bayDescTexts.Length && bayDescTexts[i] != null)
@@ -79,6 +95,17 @@ namespace ForgeTax.Workshop
                     {
                         bayDescTexts[i].text = def.ShortDesc;
                     }
+                }
+
+                if (shopSlotInteractables != null && i < shopSlotInteractables.Length && shopSlotInteractables[i] != null)
+                {
+                    WorkshopInteractable wi = shopSlotInteractables[i];
+                    wi.kind = InteractableKind.VendingSlot;
+                    wi.slotIndex = i;
+                    wi.displayName = def.Name;
+                    wi.actionHint = slot.Bought
+                        ? $"货架 {i + 1}：{def.Name}（已售罄）"
+                        : $"点击购买货架 {i + 1}：{def.Name} · {def.CostSwords} 剑币";
                 }
             }
 

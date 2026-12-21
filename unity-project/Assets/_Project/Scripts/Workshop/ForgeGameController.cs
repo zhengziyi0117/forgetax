@@ -114,12 +114,6 @@ namespace ForgeTax.Workshop
             {
                 wxTouch = es.gameObject.AddComponent<WXTouchInputOverride>();
             }
-#if UNITY_WEBGL && !UNITY_EDITOR
-            if (sim.inputOverride == null && wxTouch != null)
-            {
-                sim.inputOverride = wxTouch;
-            }
-#endif
 #endif
         }
 
