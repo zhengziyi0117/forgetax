@@ -13,7 +13,7 @@ Shader "ForgeTax/WorkshopLit"
         [HDR] _EmissionColor("Emission", Color) = (0,0,0,1)
         _AlbedoGain("Albedo Gain (lifts very dark stylized maps)", Range(0.25,8)) = 1.0
         _AmbientFloor("Ambient Floor", Range(0,0.2)) = 0.015
-        _SpecContrast("Spec Contrast", Range(0.5,2.5)) = 1.35
+        _SpecContrast("Spec Contrast", Range(0.5,2.5)) = 1.0
     }
     SubShader
     {
@@ -99,14 +99,16 @@ Shader "ForgeTax/WorkshopLit"
                 half ndh = saturate(dot(N, H));
                 half atten = l.distanceAttenuation * l.shadowAttenuation;
 
-                // Sharper highlights on dark iron / brass; softer on stone / timber
+                // v22 matte medieval specular: energy-normalized Blinn-Phong with zero rough-surface plastic floor
                 half specPow = exp2(1.5h + smoothness * 9.0h);
+                half normFactor = (specPow + 2.0h) * 0.125h;
+                half smoothWeight = smoothness * smoothness * 0.32h;
                 half fresnel = pow(max(1.0h - saturate(dot(N, V)), 1e-4h), 3.0h);
-                half spec = (ndl > 0.0h) ? pow(max(ndh, 1e-4h), specPow) * (0.04h + smoothness * 0.55h) * _SpecContrast : 0.0h;
-                spec *= lerp(1.0h, 1.0h + fresnel, metallic);
+                half spec = (ndl > 0.0h) ? min(pow(max(ndh, 1e-4h), specPow) * normFactor * smoothWeight * _SpecContrast, 2.2h) : 0.0h;
+                spec *= lerp(1.0h, 1.0h + fresnel * 0.65h, metallic);
 
-                half3 diffuseCol = albedo * (1.0h - metallic * 0.85h);
-                half3 specCol = lerp(half3(0.04h, 0.04h, 0.04h), albedo, metallic);
+                half3 diffuseCol = albedo * (1.0h - metallic * 0.82h);
+                half3 specCol = lerp(half3(0.025h, 0.025h, 0.025h), albedo, metallic);
                 return (diffuseCol * ndl + specCol * spec * ndl) * l.color * atten;
             }
 

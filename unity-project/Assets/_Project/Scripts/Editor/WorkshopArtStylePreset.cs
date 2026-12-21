@@ -164,7 +164,7 @@ namespace ForgeTax.Editor
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", bumpScale);
             if (mat.HasProperty("_AmbientFloor")) mat.SetFloat("_AmbientFloor", 0.045f);
-            if (mat.HasProperty("_SpecContrast")) mat.SetFloat("_SpecContrast", metallic > 0.4f ? 1.55f : 1.2f);
+            if (mat.HasProperty("_SpecContrast")) mat.SetFloat("_SpecContrast", metallic >= 0.25f ? 1.0f : (smoothness >= 0.09f ? 0.85f : 0.80f));
 
             Texture2D albedo = LoadTexture(ResolveTextureAssetPath(prefix, "albedo.jpg"), false);
             Texture2D normal = LoadTexture(ResolveTextureAssetPath(prefix, "normal.jpg"), true);
@@ -214,8 +214,8 @@ namespace ForgeTax.Editor
         public static void RetuneNamedLights()
         {
             Retune("Workshop_MainFillLight", intensity: 0.78f, color: new Color(1.0f, 0.84f, 0.70f), range: 30f);
-            Retune("Anvil_RimSpotLight", intensity: 15.0f, color: new Color(1f, 0.82f, 0.58f), range: 11f, spotAngle: 68f);
-            Retune("Anvil_HeroSpotLight", intensity: 12.0f, color: new Color(1f, 0.84f, 0.62f), range: 7.5f, spotAngle: 58f);
+            Retune("Anvil_RimSpotLight", intensity: 10.5f, color: new Color(1f, 0.82f, 0.58f), range: 11.5f, spotAngle: 76f);
+            Retune("Anvil_HeroSpotLight", intensity: 8.6f, color: new Color(1f, 0.84f, 0.62f), range: 8.5f, spotAngle: 68f);
             Retune("NorthWall_ForgeGlow", intensity: 5.2f, color: new Color(1.0f, 0.74f, 0.46f), range: 9.5f);
             Retune("RelicShelf_WarmKeyLight", intensity: 5.2f, color: new Color(1.0f, 0.84f, 0.62f), range: 7.5f);
             Retune("Sword_GlowLight", intensity: 1.1f, color: new Color(1f, 0.55f, 0.22f), range: 3.5f);
@@ -349,7 +349,7 @@ namespace ForgeTax.Editor
             if (isNew) mat = new Material(shader);
             else if (shader != null) mat.shader = shader;
 
-            StyleMaterial(mat, RedCord, "wood", 0.02f, 0.28f, new Vector2(2.5f, 2.5f), 1.0f, 0.35f);
+            StyleMaterial(mat, RedCord, "wood", 0.0f, 0.12f, new Vector2(2.5f, 2.5f), 1.0f, 0.35f);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", RedCord);
 
             if (isNew) AssetDatabase.CreateAsset(mat, path);
@@ -377,32 +377,33 @@ namespace ForgeTax.Editor
             Material matDragonRed,
             Material matSageBay)
         {
-            StyleMaterial(matDarkForgeStone, WallStone, "brick", 0.04f, 0.18f, new Vector2(2.8f, 1.6f), 1.35f, 0.65f);
-            SetGain(matDarkForgeStone, 1.7f);
-            StyleMaterial(matFloorStone, FloorTile, "slate", 0.04f, 0.16f, new Vector2(4.0f, 4.0f), 1.1f, 0.7f);
-            SetGain(matFloorStone, 1.6f);
-            StyleMaterial(matCeilingStone, CeilingStone, "brick", 0.04f, 0.12f, new Vector2(2.5f, 2.5f), 1.0f, 0.6f);
-            SetGain(matCeilingStone, 1.5f);
-            // cast_iron_albedo is ~0.01 linear and high metallic kills diffuse -> anvil read as a black silhouette.
-            StyleMaterial(matAnvilIron, CastIron, "metal", 0.42f, 0.36f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
-            SetGain(matAnvilIron, 3.0f);
-            StyleMaterial(matHammerIron, HammerIron, "metal", 0.42f, 0.36f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
-            SetGain(matHammerIron, 3.0f);
-            // Hammer leather becomes red-cord look (placeholder handle + grip remap)
-            StyleMaterial(matHammerLeather, RedCord, "wood", 0.02f, 0.26f, new Vector2(2.0f, 2.0f), 1.0f, 0.3f);
-            StyleMaterial(matCarvedStone, PaleArchStone, "pale_arch_stone", 0.04f, 0.20f, new Vector2(1.4f, 1.4f), 1.25f, 0.55f);
-            StyleMaterial(matMatteIronBar, MatteIron, "metal", 0.55f, 0.26f, new Vector2(1.6f, 1.6f), 1.1f, 0.5f);
-            SetGain(matMatteIronBar, 2.4f);
-            StyleMaterial(matAltarWood, DarkTimber, "wood", 0.03f, 0.22f, new Vector2(1.6f, 1.6f), 1.15f, 0.55f);
-            SetGain(matAltarWood, 1.8f);
-            StyleMaterial(matBellBase, MatteIron, "metal", 0.50f, 0.28f, new Vector2(1.4f, 1.4f), 1.0f, 0.45f);
-            SetGain(matBellBase, 2.2f);
-            // v20: metallic 0.88 brass had no reflection probe, so the tribute bell dome rendered near-black.
-            StyleMaterial(matBrass, Brass, "metal", 0.45f, 0.55f, new Vector2(1.8f, 1.8f), 1.1f, 0.35f);
-            SetGain(matBrass, 14f);
-            StyleMaterial(matBlade, BladeSteel, "metal", 0.92f, 0.62f, new Vector2(1.5f, 1.5f), 1.0f, 0.25f);
-            StyleMaterial(matVendingBody, VendingBody, "metal", 0.45f, 0.28f, new Vector2(1.8f, 1.8f), 1.1f, 0.5f);
-            SetGain(matVendingBody, 2.4f);
+            // v22 matte medieval PBR tuning: rough stone/wood zero-glare, forged iron low-gloss, aged brass balanced gain
+            StyleMaterial(matDarkForgeStone, WallStone, "brick", 0.0f, 0.06f, new Vector2(2.8f, 1.6f), 1.35f, 0.65f);
+            SetGain(matDarkForgeStone, 1.55f);
+            StyleMaterial(matFloorStone, FloorTile, "slate", 0.0f, 0.06f, new Vector2(4.0f, 4.0f), 1.1f, 0.7f);
+            SetGain(matFloorStone, 1.45f);
+            StyleMaterial(matCeilingStone, CeilingStone, "brick", 0.0f, 0.05f, new Vector2(2.5f, 2.5f), 1.0f, 0.6f);
+            SetGain(matCeilingStone, 1.35f);
+            StyleMaterial(matAnvilIron, CastIron, "metal", 0.30f, 0.18f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
+            SetGain(matAnvilIron, 2.45f);
+            StyleMaterial(matHammerIron, HammerIron, "metal", 0.30f, 0.18f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
+            SetGain(matHammerIron, 2.45f);
+            StyleMaterial(matHammerLeather, RedCord, "wood", 0.0f, 0.12f, new Vector2(2.0f, 2.0f), 1.0f, 0.3f);
+            StyleMaterial(matCarvedStone, PaleArchStone, "pale_arch_stone", 0.0f, 0.08f, new Vector2(1.4f, 1.4f), 1.25f, 0.55f);
+            SetGain(matCarvedStone, 1.15f);
+            StyleMaterial(matMatteIronBar, MatteIron, "metal", 0.32f, 0.16f, new Vector2(1.6f, 1.6f), 1.1f, 0.5f);
+            SetGain(matMatteIronBar, 2.0f);
+            StyleMaterial(matAltarWood, DarkTimber, "wood", 0.0f, 0.10f, new Vector2(1.6f, 1.6f), 1.15f, 0.55f);
+            SetGain(matAltarWood, 1.60f);
+            StyleMaterial(matBellBase, MatteIron, "metal", 0.30f, 0.18f, new Vector2(1.4f, 1.4f), 1.0f, 0.45f);
+            SetGain(matBellBase, 1.95f);
+            // v22: aged medieval brass — drop gain from 14 -> 4.4 so brass reads warm and metallic without clipping
+            StyleMaterial(matBrass, Brass, "metal", 0.60f, 0.32f, new Vector2(1.8f, 1.8f), 1.1f, 0.35f);
+            SetGain(matBrass, 4.4f);
+            StyleMaterial(matBlade, BladeSteel, "metal", 0.70f, 0.38f, new Vector2(1.5f, 1.5f), 1.0f, 0.25f);
+            SetGain(matBlade, 1.65f);
+            StyleMaterial(matVendingBody, VendingBody, "metal", 0.28f, 0.18f, new Vector2(1.8f, 1.8f), 1.1f, 0.5f);
+            SetGain(matVendingBody, 2.0f);
             if (matVendingGlass != null)
             {
                 if (matVendingGlass.HasProperty("_BaseColor")) matVendingGlass.SetColor("_BaseColor", new Color(0.75f, 0.68f, 0.42f));
@@ -462,13 +463,13 @@ namespace ForgeTax.Editor
                 Material mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/" + n + ".mat");
                 if (mat == null) continue;
                 // Best-effort remap by name
-                if (n.Contains("Floor")) StyleMaterial(mat, FloorTile, "slate", 0.04f, 0.16f, new Vector2(4f, 4f));
-                else if (n.Contains("Carved")) StyleMaterial(mat, PaleArchStone, "pale_arch_stone", 0.04f, 0.20f, new Vector2(1.4f, 1.4f));
-                else if (n.Contains("Altar") || n.Contains("Leather")) StyleMaterial(mat, n.Contains("Leather") ? RedCord : DarkTimber, "wood", 0.03f, 0.22f, new Vector2(1.6f, 1.6f));
+                if (n.Contains("Floor")) StyleMaterial(mat, FloorTile, "slate", 0.0f, 0.06f, new Vector2(4f, 4f));
+                else if (n.Contains("Carved")) StyleMaterial(mat, PaleArchStone, "pale_arch_stone", 0.0f, 0.08f, new Vector2(1.4f, 1.4f));
+                else if (n.Contains("Altar") || n.Contains("Leather")) StyleMaterial(mat, n.Contains("Leather") ? RedCord : DarkTimber, "wood", 0.0f, 0.10f, new Vector2(1.6f, 1.6f));
                 else if (n.Contains("Anvil") || n.Contains("HammerCast") || n.Contains("Matte") || n.Contains("VendingIndustrial"))
-                    StyleMaterial(mat, CastIron, "metal", 0.75f, 0.28f, new Vector2(1.8f, 1.8f));
-                else if (n.Contains("Sage")) StyleMaterial(mat, SageInterior, "slate", 0.02f, 0.18f, new Vector2(1.5f, 1.5f));
-                else StyleMaterial(mat, WallStone, "brick", 0.04f, 0.18f, new Vector2(2.8f, 1.6f));
+                    StyleMaterial(mat, CastIron, "metal", 0.30f, 0.18f, new Vector2(1.8f, 1.8f));
+                else if (n.Contains("Sage")) StyleMaterial(mat, SageInterior, "slate", 0.0f, 0.08f, new Vector2(1.5f, 1.5f));
+                else StyleMaterial(mat, WallStone, "brick", 0.0f, 0.06f, new Vector2(2.8f, 1.6f));
             }
             AssetDatabase.SaveAssets();
         }

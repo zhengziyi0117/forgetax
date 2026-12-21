@@ -335,6 +335,7 @@ namespace ForgeTax.Editor
             }, 32, matHammerIron);
 
             DragonAltarStation dragonStation = BuildDragonAltarUi(stationDragon, eyeBall.GetComponent<Renderer>(), dragonEyeLight, pupil.transform, clawRenderers, uiFont);
+            BuildDragonAltar3DSwordsAndClaw(barsRoot.transform, dragonStation, bellRootObj.transform, barsPh.transform, matBlade, matBrass, matHammerLeather, matMatteIronBar, matCarvedStone);
 
             // 6. Station 3 (South -Z, West/Right half beside Dragon Cage + East Wall Ghost Merchant)
             GameObject stationVending = new GameObject("Station3_VendingAndGhost");
@@ -395,7 +396,7 @@ namespace ForgeTax.Editor
 
             // 6b. In-World 3D Starter Relic Offering Table (front-right of spawn, visible on Frame 1) & 3D Sword Rack (front-left)
             StarterRelicTableStation starterRelicTable = BuildStarterRelicTable(matAltarWood, matCarvedStone, matBrass, uiFont);
-            BuildSwordRack(matAltarWood, matBlade, matBrass, matHammerLeather);
+            SwordRackStation swordRackStation = BuildSwordRack(matAltarWood, matBlade, matBrass, matHammerLeather, matMatteIronBar, matPitchBlack);
 
             // 7. Minimal Screen-Space Overlay HUD + Right-Side Relic Trigger Popups + EventSystem (with WXTouchInputOverride)
             GameObject eventSystemObj = new GameObject("EventSystem");
@@ -418,6 +419,7 @@ namespace ForgeTax.Editor
             controller.dragonAltarStation = dragonStation;
             controller.vendingMachineStation = vendingStation;
             controller.starterRelicTable = starterRelicTable;
+            controller.swordRackStation = swordRackStation;
             controller.minimalHud = hud;
             controller.relicTriggerPopups = relicPopups;
             controller.adService = adService;
@@ -477,6 +479,7 @@ namespace ForgeTax.Editor
                         }
                         if (b.objName == "DragonBars")
                         {
+                            if (dragonStation != null) dragonStation.ironBarsPivot = inst.transform;
                             // v20 review: Dragon Cage surround must be dark ashlar stone, not bright red/pale brick.
                             foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
                             {
@@ -974,9 +977,9 @@ namespace ForgeTax.Editor
                 if (starterPadCol != null) UnityEngine.Object.DestroyImmediate(starterPadCol);
 
                 // Crafted distinct 3D fantasy blacksmith relic artifact (NOT a crude octahedron on a grey can!)
-                Material matCore = CreateUrpMaterial("Mat_StarterRelicCore_" + i, crystalColors[i], 0.25f, 0.90f, crystalColors[i] * 1.85f);
-                Material matRelicIron = CreateUrpMaterial("Mat_StarterRelicIron_" + i, new Color(0.32f, 0.34f, 0.38f), 0.82f, 0.52f);
-                BindPbrMaps(matRelicIron, "metal", 0.72f, 0.54f, new Vector2(2f, 2f), 0.28f);
+                Material matCore = CreateUrpMaterial("Mat_StarterRelicCore_" + i, crystalColors[i], 0.25f, 0.45f, crystalColors[i] * 1.85f);
+                Material matRelicIron = CreateUrpMaterial("Mat_StarterRelicIron_" + i, new Color(0.32f, 0.34f, 0.38f), 0.35f, 0.22f);
+                BindPbrMaps(matRelicIron, "metal", 0.35f, 0.22f, new Vector2(2f, 2f), 0.28f);
                 GameObject artifact = CreateCraftedRelicArtifact(i, ped.transform, new Vector3(0f, 0f, 0f), matRelicIron, matBrass, matStone, matCore, out Renderer coreRenderer);
 
                 // Local-space point light illuminating this pedestal on Station_StarterRelicTable
@@ -1011,31 +1014,212 @@ namespace ForgeTax.Editor
             return st;
         }
 
-        private static void BuildSwordRack(Material matWood, Material matBlade, Material matBrass, Material matLeather)
+        private static GameObject Instantiate3DSword(
+            Transform parent, string name,
+            Material matBlade, Material matBrass, Material matLeather,
+            Vector3 localPos, Vector3 localEuler, Vector3 localScale)
+        {
+            const string swordPath = "Assets/_Project/Models/Sword.obj";
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(swordPath);
+            GameObject inst;
+            if (prefab != null)
+            {
+                inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+                if (inst == null) inst = UnityEngine.Object.Instantiate(prefab, parent);
+                inst.name = name;
+                inst.transform.localPosition = localPos;
+                inst.transform.localEulerAngles = localEuler;
+                inst.transform.localScale = localScale;
+                foreach (MeshRenderer mr in inst.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    string n = mr.gameObject.name.ToLowerInvariant();
+                    if (n.Contains("guard") || n.Contains("pommel")) mr.sharedMaterial = matBrass;
+                    else if (n.Contains("grip") || n.Contains("handle")) mr.sharedMaterial = matLeather;
+                    else mr.sharedMaterial = matBlade;
+                }
+            }
+            else
+            {
+                inst = new GameObject(name);
+                inst.transform.SetParent(parent, false);
+                inst.transform.localPosition = localPos;
+                inst.transform.localEulerAngles = localEuler;
+                inst.transform.localScale = localScale;
+                CreatePrimitive("Blade", PrimitiveType.Cube, inst.transform, new Vector3(0.32f, 0f, 0f), new Vector3(1.12f, 0.03f, 0.11f), matBlade);
+                CreatePrimitive("Crossguard", PrimitiveType.Cube, inst.transform, new Vector3(-0.24f, 0f, 0f), new Vector3(0.06f, 0.05f, 0.34f), matBrass);
+                CreatePrimitive("Grip", PrimitiveType.Cylinder, inst.transform, new Vector3(-0.44f, 0f, 0f), new Vector3(0.045f, 0.18f, 0.045f), matLeather, new Vector3(0f, 0f, 90f));
+            }
+            return inst;
+        }
+
+        private static void BuildDragonAltar3DSwordsAndClaw(
+            Transform barsRoot,
+            DragonAltarStation station,
+            Transform bellTransform,
+            Transform barsFallbackPivot,
+            Material matBlade,
+            Material matBrass,
+            Material matLeather,
+            Material matDarkIron,
+            Material matBoneTalon)
+        {
+            if (barsRoot == null || station == null) return;
+
+            // 1. Unscaled AltarSwordMount sibling of AltarTable (NOT parented to non-uniformly scaled AltarTable!)
+            GameObject mountObj = new GameObject("AltarSwordMount");
+            mountObj.transform.SetParent(barsRoot, false);
+            mountObj.transform.localPosition = new Vector3(0.22f, 0.965f, -1.00f);
+            mountObj.transform.localEulerAngles = Vector3.zero;
+            mountObj.transform.localScale = Vector3.one;
+
+            station.altarSwordMount = mountObj.transform;
+            station.altarSwordObjects = new GameObject[3];
+            // Place up to 3 physical 3D swords cleanly resting across the wooden altar counter,
+            // angled gently toward the player at eye level so blade, crossguard & hilt silhouette are unmistakable.
+            Vector3[] swordOffsets = new Vector3[]
+            {
+                new Vector3(0.00f, 0.03f,  0.00f),
+                new Vector3(0.08f, 0.03f, -0.22f),
+                new Vector3(-0.08f, 0.03f, 0.22f)
+            };
+            Vector3[] swordEulers = new Vector3[]
+            {
+                new Vector3(14f,  168f, 0f),
+                new Vector3(14f,  176f, 0f),
+                new Vector3(14f,  158f, 0f)
+            };
+            for (int i = 0; i < 3; i++)
+            {
+                GameObject sw = Instantiate3DSword(
+                    mountObj.transform,
+                    "AltarSword3D_" + i,
+                    matBlade, matBrass, matLeather,
+                    swordOffsets[i],
+                    swordEulers[i],
+                    Vector3.one * 0.72f);
+                sw.SetActive(false);
+                station.altarSwordObjects[i] = sw;
+            }
+
+            // 2. Real 3D Dragon Claw Rig (dark matte scaly forearm + wrist + palm + 4 curved articulated talons)
+            GameObject clawRoot = new GameObject("DragonClawRig");
+            clawRoot.transform.SetParent(barsRoot, false);
+            clawRoot.transform.localPosition = new Vector3(0.14f, 1.38f, 0.78f);
+            clawRoot.transform.localEulerAngles = Vector3.zero;
+            clawRoot.transform.localScale = Vector3.one;
+
+            // Thick dark scaly forearm extending forward along -Z (out through the iron bars toward the altar)
+            CreatePrimitive("Claw_Forearm", PrimitiveType.Cube, clawRoot.transform, new Vector3(0f, 0.08f, 0.68f), new Vector3(0.28f, 0.22f, 1.15f), matDarkIron, new Vector3(-6f, 0f, 0f));
+            CreatePrimitive("Claw_ForearmRidge", PrimitiveType.Cube, clawRoot.transform, new Vector3(0f, 0.20f, 0.56f), new Vector3(0.14f, 0.09f, 0.96f), matDarkIron, new Vector3(-6f, 0f, 0f));
+            CreatePrimitive("Claw_Wrist", PrimitiveType.Sphere, clawRoot.transform, new Vector3(0f, 0.03f, 0.14f), new Vector3(0.28f, 0.20f, 0.26f), matDarkIron);
+            CreatePrimitive("Claw_Palm", PrimitiveType.Cube, clawRoot.transform, new Vector3(0f, 0.00f, -0.06f), new Vector3(0.32f, 0.13f, 0.30f), matDarkIron, new Vector3(10f, 0f, 0f));
+
+            station.clawFingerPivots = new Transform[4];
+            float[] fingerXs = new float[] { -0.14f, -0.05f, 0.05f, 0.14f };
+            float[] fingerLens = new float[] { 0.22f, 0.28f, 0.27f, 0.21f };
+            for (int f = 0; f < 4; f++)
+            {
+                GameObject pivot = new GameObject("Claw_FingerPivot_" + f);
+                pivot.transform.SetParent(clawRoot.transform, false);
+                pivot.transform.localPosition = new Vector3(fingerXs[f], -0.02f, -0.18f);
+                pivot.transform.localEulerAngles = new Vector3(-18f, (f - 1.5f) * 10f, 0f);
+
+                float len = fingerLens[f];
+                CreatePrimitive("Phalanx_" + f, PrimitiveType.Cube, pivot.transform, new Vector3(0f, -0.03f, -len * 0.5f), new Vector3(0.065f, 0.065f, len), matDarkIron, new Vector3(14f, 0f, 0f));
+                CreatePrimitive("Talon_" + f, PrimitiveType.Cube, pivot.transform, new Vector3(0f, -0.10f, -len - 0.06f), new Vector3(0.042f, 0.048f, 0.17f), matBoneTalon, new Vector3(44f, 0f, 0f));
+                station.clawFingerPivots[f] = pivot.transform;
+            }
+
+            clawRoot.SetActive(false);
+            station.dragonClawRig = clawRoot.transform;
+            station.tributeBellTransform = bellTransform;
+            station.ironBarsPivot = barsFallbackPivot;
+        }
+
+        private static SwordRackStation BuildSwordRack(
+            Material matWood, Material matBlade, Material matBrass, Material matLeather,
+            Material matIron, Material matPitchBlack)
         {
             GameObject rack = new GameObject("Station_SwordRack");
             rack.transform.position = new Vector3(-3.72f, 0f, -1.45f);
             rack.transform.eulerAngles = new Vector3(0f, -90f, 0f);
 
+            // Base rack fallback collider (slotIndex = -1 so aiming at empty rack returns held sword cleanly)
             BoxCollider col = rack.AddComponent<BoxCollider>();
-            col.center = new Vector3(0f, 0.85f, 0f);
-            col.size = new Vector3(1.25f, 1.70f, 0.55f);
-            AddInteractable(rack, InteractableKind.SwordRack, 0, "工坊剑架", "拿起铁剑");
+            col.center = new Vector3(0f, 0.45f, 0.08f);
+            col.size = new Vector3(1.38f, 0.90f, 0.44f);
+            AddInteractable(rack, InteractableKind.SwordRack, -1, "工坊剑架", "拿起或放回铁剑");
 
-            CreatePrimitive("Rack_Base", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.08f, 0f), new Vector3(1.20f, 0.16f, 0.44f), matWood);
-            CreatePrimitive("Rack_PostL", PrimitiveType.Cube, rack.transform, new Vector3(-0.50f, 0.85f, 0f), new Vector3(0.10f, 1.55f, 0.14f), matWood);
-            CreatePrimitive("Rack_PostR", PrimitiveType.Cube, rack.transform, new Vector3(0.50f, 0.85f, 0f), new Vector3(0.10f, 1.55f, 0.14f), matWood);
-            CreatePrimitive("Rack_BarTop", PrimitiveType.Cube, rack.transform, new Vector3(0f, 1.32f, 0f), new Vector3(1.12f, 0.08f, 0.10f), matWood);
-            CreatePrimitive("Rack_BarMid", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.78f, 0f), new Vector3(1.12f, 0.08f, 0.10f), matWood);
+            // Matte dark wooden upright sword stand
+            CreatePrimitive("Rack_Base", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.08f, 0f), new Vector3(1.38f, 0.16f, 0.48f), matWood);
+            CreatePrimitive("Rack_PostL", PrimitiveType.Cube, rack.transform, new Vector3(-0.62f, 0.85f, 0.04f), new Vector3(0.10f, 1.56f, 0.14f), matWood);
+            CreatePrimitive("Rack_PostR", PrimitiveType.Cube, rack.transform, new Vector3(0.62f, 0.85f, 0.04f), new Vector3(0.10f, 1.56f, 0.14f), matWood);
+            CreatePrimitive("Rack_BarTop", PrimitiveType.Cube, rack.transform, new Vector3(0f, 1.24f, 0.04f), new Vector3(1.26f, 0.08f, 0.10f), matWood);
+            CreatePrimitive("Rack_BarMid", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.56f, 0.04f), new Vector3(1.26f, 0.08f, 0.10f), matWood);
 
-            // Two decorative display swords resting on the rack
-            for (int s = 0; s < 2; s++)
+            // West-wall Daily Sword Delivery Chute / Hatch directly above the sword rack
+            GameObject chute = new GameObject("Station_SwordChute");
+            chute.transform.SetParent(rack.transform, false);
+            chute.transform.localPosition = new Vector3(0f, 2.02f, 0.18f);
+            CreatePrimitive("Chute_Opening", PrimitiveType.Cube, chute.transform, new Vector3(0f, 0f, 0.02f), new Vector3(1.06f, 0.42f, 0.12f), matPitchBlack);
+            CreatePrimitive("Chute_FrameTop", PrimitiveType.Cube, chute.transform, new Vector3(0f, 0.25f, -0.04f), new Vector3(1.22f, 0.09f, 0.18f), matIron);
+            CreatePrimitive("Chute_FrameBot", PrimitiveType.Cube, chute.transform, new Vector3(0f, -0.25f, -0.06f), new Vector3(1.22f, 0.09f, 0.24f), matIron);
+            CreatePrimitive("Chute_FrameL", PrimitiveType.Cube, chute.transform, new Vector3(-0.57f, 0f, -0.04f), new Vector3(0.09f, 0.56f, 0.18f), matIron);
+            CreatePrimitive("Chute_FrameR", PrimitiveType.Cube, chute.transform, new Vector3(0.57f, 0f, -0.04f), new Vector3(0.09f, 0.56f, 0.18f), matIron);
+            CreatePrimitive("Chute_Lip", PrimitiveType.Cube, chute.transform, new Vector3(0f, -0.32f, -0.22f), new Vector3(1.12f, 0.05f, 0.28f), matIron, new Vector3(24f, 0f, 0f));
+
+            GameObject hatchPivot = new GameObject("Chute_HatchDoor");
+            hatchPivot.transform.SetParent(chute.transform, false);
+            hatchPivot.transform.localPosition = new Vector3(0f, 0.20f, -0.10f);
+            CreatePrimitive("Chute_HatchPlate", PrimitiveType.Cube, hatchPivot.transform, new Vector3(0f, -0.20f, 0f), new Vector3(1.02f, 0.38f, 0.05f), matIron);
+            CreatePrimitive("Chute_HatchHandle", PrimitiveType.Cube, hatchPivot.transform, new Vector3(0f, -0.30f, -0.04f), new Vector3(0.28f, 0.04f, 0.05f), matBrass);
+
+            GameObject chuteExit = new GameObject("ChuteExitPoint");
+            chuteExit.transform.SetParent(chute.transform, false);
+            chuteExit.transform.localPosition = new Vector3(0f, -0.14f, -0.12f);
+
+            // 6 real 3D upright sword slots (0-2 primary front row matching DailyMorningSwords=3, 3-5 overflow back row)
+            SwordRackStation rackStation = rack.AddComponent<SwordRackStation>();
+            rackStation.chuteHatchDoor = hatchPivot.transform;
+            rackStation.chuteExitPoint = chuteExit.transform;
+            rackStation.slotRoots = new Transform[SwordRackStation.MaxRackSlots];
+            rackStation.slotInteractables = new WorkshopInteractable[SwordRackStation.MaxRackSlots];
+
+            float[] xs = new float[] { -0.36f, 0.00f, 0.36f };
+            for (int i = 0; i < SwordRackStation.MaxRackSlots; i++)
             {
-                float y = s == 0 ? 1.38f : 0.84f;
-                CreatePrimitive("RackSword_Blade_" + s, PrimitiveType.Cube, rack.transform, new Vector3(0.10f, y, -0.06f), new Vector3(0.86f, 0.04f, 0.10f), matBlade);
-                CreatePrimitive("RackSword_Guard_" + s, PrimitiveType.Cube, rack.transform, new Vector3(-0.32f, y, -0.06f), new Vector3(0.06f, 0.05f, 0.24f), matBrass);
-                CreatePrimitive("RackSword_Grip_" + s, PrimitiveType.Cylinder, rack.transform, new Vector3(-0.46f, y, -0.06f), new Vector3(0.04f, 0.12f, 0.04f), matLeather, new Vector3(0f, 0f, 90f));
+                bool front = i < 3;
+                float x = xs[i % 3];
+                float z = front ? -0.14f : 0.04f;
+                GameObject slotObj = new GameObject("RackSwordSlot_" + i);
+                slotObj.transform.SetParent(rack.transform, false);
+                slotObj.transform.localPosition = new Vector3(x, 0.78f, z);
+                slotObj.transform.localEulerAngles = Vector3.zero;
+
+                BoxCollider slotCol = slotObj.AddComponent<BoxCollider>();
+                slotCol.center = new Vector3(0f, 0.14f, 0f);
+                slotCol.size = new Vector3(0.28f, 1.24f, 0.24f);
+                AddInteractable(slotObj, InteractableKind.SwordRack, i, "剑架铁剑", "拿起铁剑");
+                WorkshopInteractable wi = slotObj.GetComponent<WorkshopInteractable>();
+
+                // Upright 3D Sword.obj: blade tip pointing UP (+Y), brass crossguard wide along X facing the room
+                Instantiate3DSword(
+                    slotObj.transform,
+                    "RackSword3D_" + i,
+                    matBlade, matBrass, matLeather,
+                    Vector3.zero,
+                    new Vector3(6f, 90f, -90f),
+                    Vector3.one * 0.78f);
+
+                slotObj.SetActive(i < ForgeData.DailyMorningSwords);
+                rackStation.slotRoots[i] = slotObj.transform;
+                rackStation.slotInteractables[i] = wi;
             }
+
+            // Subtle warm fill light illuminating the 3 upright 3D swords & delivery hatch clearly
+            CreateLight("SwordRack_WarmKeyLight", LightType.Point, new Vector3(-2.55f, 1.95f, -1.45f), Vector3.zero, new Color(1.0f, 0.84f, 0.64f), 3.4f, 5.2f, rack.transform);
+
+            return rackStation;
         }
 
         private static MinimalHudController BuildMinimalHud(Font font, out RelicTriggerPopupController relicPopups)

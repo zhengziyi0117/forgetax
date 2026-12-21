@@ -1,0 +1,301 @@
+using System.Collections.Generic;
+using UnityEngine;
+using ForgeTax.Core;
+using ForgeTax.Audio;
+
+namespace ForgeTax.Workshop
+{
+    /// <summary>
+    /// Controls the west-wall 3D Sword Rack (up to 6 real 3D physical upright sword slots matching
+    /// daily inventory & carryover swords) and the wall-mounted Daily Sword Delivery Chute / Hatch
+    /// that delivers 3 swords each morning (or hurls them angrily after a missed tribute).
+    /// </summary>
+    public sealed class SwordRackStation : MonoBehaviour
+    {
+        public const int MaxRackSlots = 6;
+
+        [Header("3D Upright Sword Slots (0-2 primary front, 3-5 overflow back)")]
+        public Transform[] slotRoots;
+        public WorkshopInteractable[] slotInteractables;
+
+        [Header("Daily Sword Delivery Chute / Hatch")]
+        public Transform chuteHatchDoor;
+        public Transform chuteExitPoint;
+
+        private readonly int[] _slotSwordIds = new int[MaxRackSlots];
+        private Vector3[] _slotRestPos;
+        private Quaternion[] _slotRestRot;
+        private Vector3 _hatchRestEuler;
+        private bool _restCaptured;
+
+        private bool _deliveryPlaying;
+        private bool _deliveryAngry;
+        private float _deliveryTimer;
+        private int _deliveryCount;
+        private readonly bool[] _landSoundPlayed = new bool[MaxRackSlots];
+        private WorkshopCameraRig _deliveryCamRig;
+
+        public bool IsDeliveryPlaying => _deliveryPlaying;
+        public bool LastDeliveryWasAngry => _deliveryAngry;
+
+        public int VisibleSwordCount
+        {
+            get
+            {
+                if (slotRoots == null) return 0;
+                int count = 0;
+                for (int i = 0; i < slotRoots.Length; i++)
+                {
+                    if (slotRoots[i] != null && slotRoots[i].gameObject.activeSelf) count++;
+                }
+                return count;
+            }
+        }
+
+        private void Awake()
+        {
+            CaptureRestTransforms();
+        }
+
+        private void CaptureRestTransforms()
+        {
+            if (_restCaptured) return;
+            _restCaptured = true;
+            if (slotRoots != null)
+            {
+                _slotRestPos = new Vector3[slotRoots.Length];
+                _slotRestRot = new Quaternion[slotRoots.Length];
+                for (int i = 0; i < slotRoots.Length; i++)
+                {
+                    if (slotRoots[i] != null)
+                    {
+                        _slotRestPos[i] = slotRoots[i].localPosition;
+                        _slotRestRot[i] = slotRoots[i].localRotation;
+                    }
+                }
+            }
+            if (chuteHatchDoor != null)
+            {
+                _hatchRestEuler = chuteHatchDoor.localEulerAngles;
+            }
+        }
+
+        public int GetSwordIdAtSlot(int slotIndex)
+        {
+            if (slotIndex >= 0 && slotIndex < _slotSwordIds.Length && _slotSwordIds[slotIndex] >= 0)
+            {
+                return _slotSwordIds[slotIndex];
+            }
+            for (int i = 0; i < _slotSwordIds.Length; i++)
+            {
+                if (_slotSwordIds[i] >= 0) return _slotSwordIds[i];
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// Synchronizes the visible 3D rack swords 1:1 with Engine.State.Swords, excluding swords
+        /// currently held in hand, resting on the anvil, or placed on the dragon altar.
+        /// </summary>
+        public void RefreshRackSwords(ForgeEngine engine, SwordCarryLocation carryLocation)
+        {
+            CaptureRestTransforms();
+            for (int i = 0; i < _slotSwordIds.Length; i++) _slotSwordIds[i] = -1;
+
+            if (slotRoots == null || slotRoots.Length == 0) return;
+
+            if (engine == null || engine.State == null || engine.State.Swords == null)
+            {
+                for (int i = 0; i < slotRoots.Length; i++)
+                {
+                    if (slotRoots[i] != null) slotRoots[i].gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            int selectedId = engine.State.SelectedSwordId;
+            bool selectedAway = carryLocation == SwordCarryLocation.InPlayerHand
+                             || carryLocation == SwordCarryLocation.OnAnvil;
+
+            int slot = 0;
+            List<Sword> swords = engine.State.Swords;
+            for (int i = 0; i < swords.Count && slot < slotRoots.Length; i++)
+            {
+                Sword s = swords[i];
+                if (s == null || s.OnAltar) continue;
+                if (selectedAway && s.Id == selectedId) continue;
+
+                _slotSwordIds[slot] = s.Id;
+                if (slotRoots[slot] != null)
+                {
+                    slotRoots[slot].gameObject.SetActive(true);
+                    if (!_deliveryPlaying && _slotRestPos != null && slot < _slotRestPos.Length)
+                    {
+                        slotRoots[slot].localPosition = _slotRestPos[slot];
+                        slotRoots[slot].localRotation = _slotRestRot[slot];
+                    }
+                }
+                if (slotInteractables != null && slot < slotInteractables.Length && slotInteractables[slot] != null)
+                {
+                    slotInteractables[slot].slotIndex = slot;
+                    slotInteractables[slot].displayName = s.Level > 0 ? $"剑架铁剑 (+{s.Level})" : "剑架铁剑";
+                    slotInteractables[slot].actionHint = "拿起铁剑";
+                }
+                slot++;
+            }
+
+            for (int i = slot; i < slotRoots.Length; i++)
+            {
+                if (slotRoots[i] != null) slotRoots[i].gameObject.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// Plays the morning 3-sword delivery animation from the wall hatch into the sword rack.
+        /// If angryThrow is true (after a missed tribute), swords are hurled out with spin, bounce, and dragon growl.
+        /// </summary>
+        public void PlayMorningDelivery(bool angryThrow, WorkshopCameraRig cameraRig = null)
+        {
+            CaptureRestTransforms();
+            _deliveryAngry = angryThrow;
+            _deliveryCamRig = cameraRig;
+            _deliveryTimer = 0f;
+            _deliveryCount = Mathf.Min(ForgeData.DailyMorningSwords, VisibleSwordCount);
+            for (int i = 0; i < _landSoundPlayed.Length; i++) _landSoundPlayed[i] = false;
+
+            if (_deliveryCount <= 0)
+            {
+                _deliveryPlaying = false;
+                return;
+            }
+
+            _deliveryPlaying = true;
+            if (angryThrow)
+            {
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayDragonGrowl();
+                if (_deliveryCamRig != null) _deliveryCamRig.TriggerShake(0.11f, 0.22f);
+            }
+            ApplyDeliveryPose(0f);
+        }
+
+        public void FinishDeliveryImmediate()
+        {
+            CaptureRestTransforms();
+            _deliveryPlaying = false;
+            _deliveryTimer = 0f;
+            if (chuteHatchDoor != null)
+            {
+                chuteHatchDoor.localEulerAngles = _hatchRestEuler;
+            }
+            if (slotRoots != null && _slotRestPos != null)
+            {
+                for (int i = 0; i < slotRoots.Length; i++)
+                {
+                    if (slotRoots[i] != null)
+                    {
+                        slotRoots[i].localPosition = _slotRestPos[i];
+                        slotRoots[i].localRotation = _slotRestRot[i];
+                    }
+                }
+            }
+        }
+
+        public void StepDeliveryForTest(float timeSec, bool angryThrow)
+        {
+            CaptureRestTransforms();
+            _deliveryAngry = angryThrow;
+            _deliveryCount = Mathf.Min(ForgeData.DailyMorningSwords, VisibleSwordCount);
+            _deliveryPlaying = true;
+            _deliveryTimer = timeSec;
+            ApplyDeliveryPose(timeSec);
+        }
+
+        private void Update()
+        {
+            if (!_deliveryPlaying) return;
+            _deliveryTimer += Time.deltaTime;
+            float totalDuration = _deliveryAngry ? 1.25f : 1.35f;
+            if (_deliveryTimer >= totalDuration)
+            {
+                FinishDeliveryImmediate();
+                return;
+            }
+            ApplyDeliveryPose(_deliveryTimer);
+        }
+
+        private void ApplyDeliveryPose(float t)
+        {
+            if (slotRoots == null || _slotRestPos == null) return;
+
+            float totalDuration = _deliveryAngry ? 1.25f : 1.35f;
+            float stagger = _deliveryAngry ? 0.16f : 0.24f;
+            float flightDur = _deliveryAngry ? 0.36f : 0.48f;
+
+            // Hatch opens quickly at start, stays open while swords emerge, then slams/closes shut
+            if (chuteHatchDoor != null)
+            {
+                float openAngle = _deliveryAngry ? -78f : -58f;
+                float hatchT;
+                if (t < 0.14f) hatchT = Mathf.SmoothStep(0f, 1f, t / 0.14f);
+                else if (t < totalDuration - 0.22f) hatchT = 1f;
+                else hatchT = Mathf.SmoothStep(1f, 0f, (t - (totalDuration - 0.22f)) / 0.22f);
+                chuteHatchDoor.localEulerAngles = _hatchRestEuler + new Vector3(openAngle * hatchT, 0f, 0f);
+            }
+
+            Vector3 startLocal = chuteExitPoint != null
+                ? transform.InverseTransformPoint(chuteExitPoint.position)
+                : new Vector3(0f, 1.92f, 0.08f);
+
+            for (int i = 0; i < _deliveryCount && i < slotRoots.Length; i++)
+            {
+                Transform sw = slotRoots[i];
+                if (sw == null || !sw.gameObject.activeSelf) continue;
+
+                float startT = 0.08f + i * stagger;
+                float u = (t - startT) / flightDur;
+
+                if (u <= 0f)
+                {
+                    sw.localPosition = startLocal + new Vector3((i - 1) * 0.08f, 0.05f, 0.18f);
+                    sw.localRotation = _slotRestRot[i] * Quaternion.Euler(0f, 0f, -65f);
+                }
+                else if (u < 1f)
+                {
+                    float ease = 1f - Mathf.Pow(1f - u, 2.2f);
+                    Vector3 target = _slotRestPos[i];
+                    Vector3 pos = Vector3.Lerp(startLocal, target, ease);
+                    // Parabolic arc out from the wall hatch into the rack slot
+                    float arcOut = Mathf.Sin(u * Mathf.PI) * (_deliveryAngry ? -0.52f : -0.26f);
+                    float arcUp = Mathf.Sin(u * Mathf.PI) * (_deliveryAngry ? 0.34f : 0.14f);
+                    // Small settle bounce at landing
+                    float bounce = u > 0.78f ? Mathf.Abs(Mathf.Sin((u - 0.78f) / 0.22f * Mathf.PI)) * (_deliveryAngry ? 0.10f : 0.035f) : 0f;
+                    pos.z += arcOut;
+                    pos.y += arcUp + bounce;
+                    sw.localPosition = pos;
+
+                    if (_deliveryAngry)
+                    {
+                        float spin = (1f - ease) * (i % 2 == 0 ? 420f : -380f);
+                        sw.localRotation = _slotRestRot[i] * Quaternion.Euler(spin * 0.35f, spin * 0.25f, spin);
+                    }
+                    else
+                    {
+                        float tilt = (1f - ease) * -55f;
+                        sw.localRotation = _slotRestRot[i] * Quaternion.Euler(0f, 0f, tilt);
+                    }
+                }
+                else
+                {
+                    sw.localPosition = _slotRestPos[i];
+                    sw.localRotation = _slotRestRot[i];
+                    if (Application.isPlaying && !_landSoundPlayed[i])
+                    {
+                        _landSoundPlayed[i] = true;
+                        if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
+                        if (_deliveryAngry && _deliveryCamRig != null) _deliveryCamRig.TriggerShake(0.05f, 0.10f);
+                    }
+                }
+            }
+        }
+    }
+}
