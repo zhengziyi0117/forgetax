@@ -446,7 +446,6 @@ namespace ForgeTax.Core
         public int ExtraSwordsTomorrow;
         public int UndertakerLedgerExtra;
         public bool DragonsPardonUsed;
-        public int OssuaryTicketDestroy;
         public int OssuaryTicketDamage;
         public int OssuaryTicketMaintain;
         public int OssuaryTicketSuccess;

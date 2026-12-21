@@ -1330,14 +1330,13 @@ namespace ForgeTax.Core.Tests
                     "V8 mirror: 2nd identical Hold repeats teacup multiplier gain; deltas " + (v1 - v0) + ", " + (v2 - v1));
                 Check(Math.Abs(s2.ValueMult - 1.08 * 1.08) < 1e-9, "V8 mirror: teacup multiplier itself not re-applied");
 
-                // 骨灰王之鞘: previous result is never Break (a Break ends the sword), Destroy counter stays 0
+                // 骨灰王之鞘: previous result is never Break (a Break ends the sword), grants ticket for prior non-break outcome
                 var e3 = MakeEngine();
                 e3.State.Relics.Add("ossuary_kings_scabbard");
                 var s3 = e3.GetSelectedSword();
                 s3.Level = 8;
                 e3.StrikeSword(forcedRoll: 500);
                 e3.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
-                Check(e3.State.OssuaryTicketDestroy == 0, "V8 ossuary: destroy ticket counter unused");
                 Check(e3.State.OssuaryTicketSuccess + e3.State.OssuaryTicketGreat + e3.State.OssuaryTicketMaintain + e3.State.OssuaryTicketDamage >= 1,
                     "V8 ossuary: previous result ticket gained");
 

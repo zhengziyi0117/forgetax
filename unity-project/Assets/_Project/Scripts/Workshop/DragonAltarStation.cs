@@ -5,9 +5,9 @@ using ForgeTax.Core;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Controls the pitch-black iron bars with the angled glowing red vertical-slit Dragon Eye,
-    /// 3 red dragon-rage claw scratch marks on the right stone pillar (Dragon Rage 0-3),
-    /// hanging wooden tribute sign, and smooth brass desk bell on the clean stone/wood altar.
+    /// Controls the pitch-black iron bars with the angled (-7°) glowing red vertical-slit Dragon Eye,
+    /// 3 jagged red dragon-rage claw scratch marks on the right carved stone pillar (Dragon Rage 0-3),
+    /// hanging wooden tribute sign, and smooth lathe brass desk bell on the clean tribute altar.
     /// </summary>
     public sealed class DragonAltarStation : MonoBehaviour
     {
@@ -26,10 +26,17 @@ namespace ForgeTax.Workshop
 
         private void Awake()
         {
+            ApplyDragonEyeAngle();
             if (dragonEyeRenderer != null)
             {
                 _eyeMat = dragonEyeRenderer.material;
-                // Subtle menacing angle matching Steam ForgeTax ft-1.jpg
+            }
+        }
+
+        private void ApplyDragonEyeAngle()
+        {
+            if (dragonEyeRenderer != null)
+            {
                 var e = dragonEyeRenderer.transform.localEulerAngles;
                 dragonEyeRenderer.transform.localEulerAngles = new Vector3(e.x, e.y, -7f);
             }
@@ -40,6 +47,7 @@ namespace ForgeTax.Workshop
             if (engine == null) return;
             _currentRage = engine.State.DragonRage;
             var sum = engine.GetAltarSummary();
+            ApplyDragonEyeAngle();
 
             if (tributeSignText != null)
             {
@@ -59,9 +67,9 @@ namespace ForgeTax.Workshop
                     if (clawMarkRenderers[i] == null) continue;
                     bool lit = i < _currentRage;
                     var mat = clawMarkRenderers[i].material;
-                    mat.color = lit ? new Color(0.88f, 0.16f, 0.12f, 1f) : new Color(0.55f, 0.12f, 0.10f, 1f);
+                    mat.color = lit ? new Color(0.92f, 0.16f, 0.12f, 1f) : new Color(0.58f, 0.12f, 0.10f, 1f);
                     mat.EnableKeyword("_EMISSION");
-                    // Keep the 3 red claw scratches visible on the right stone pillar even at rage 0,
+                    // Keep the 3 jagged red claw scratches visible on the right stone pillar even at rage 0,
                     // intensifying brightly as dragon rage stacks 1..3.
                     mat.SetColor("_EmissionColor", lit ? new Color(1.0f, 0.14f, 0.08f) * 2.6f : new Color(0.45f, 0.06f, 0.04f) * 0.45f);
                 }

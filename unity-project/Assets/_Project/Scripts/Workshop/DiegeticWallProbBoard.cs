@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using ForgeTax.Core;
@@ -5,24 +6,47 @@ using ForgeTax.Core;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Controls the 3D World-Space Canvas mounted on the stone wall directly behind the anvil:
-    /// Live 破坏 / 损伤 / 维持 / 成功 / 大成功 percentages, sword level +N, value G,
-    /// 10-pip 入神 charge bar, and Preheat shield indicator.
+    /// Controls the 3D World-Space Canvas mounted on the dark forge stone wall directly behind the anvil:
+    /// Full Steam ForgeTax ft-2 / ft-5 layout:
+    /// - Sword form name + +Level + TRIBUTE VALUE + formatted gold (e.g. 92,264 G)
+    /// - GREAT +2 badge & exact bonus sub-line (+X G · 2.5x using Round(tribute - tribute / greatMult))
+    /// - Frenzy charge bar (N / 10 + 10 pips) + glowing green FRENZY label + timer when active
+    /// - 5 color-coded odds columns (破坏 / 损伤 / 维持 / 成功 / 大成功)
+    /// - Dynamic 5-segment proportional horizontal color bar
     /// </summary>
     public sealed class DiegeticWallProbBoard : MonoBehaviour
     {
-        [Header("World-Space Text Fields")]
+        [Header("ft-2 / ft-5 Header & Value Fields")]
         public Text headerText;
+        public Text swordNameText;
+        public Text swordLevelText;
+        public Text tributeHeaderText;
+        public Text tributeValueText;
+        public Text greatBadgeText;
+        public Text greatBonusText;
+
+        [Header("5-Column Color-Coded Odds")]
         public Text destroyPctText;
         public Text damagePctText;
         public Text maintainPctText;
         public Text successPctText;
         public Text greatPctText;
-        public Text statusBadgeText;
-        public Text frenzyLabelText;
 
-        [Header("10-Pip Frenzy Bar Images")]
+        [Header("5-Segment Proportional Color Bar")]
+        public RectTransform probBarContainer;
+        public Image[] probBarSegments;
+
+        [Header("Status & 10-Pip Frenzy Bar")]
+        public Text statusBadgeText;
+        public Text frenzyBannerText;
+        public Text frenzyLabelText;
         public Image[] frenzyPipImages;
+
+        private static readonly Color ColDestroy = new Color(1.00f, 0.42f, 0.36f, 1f);  // #ff6a5c
+        private static readonly Color ColDamage = new Color(1.00f, 0.66f, 0.32f, 1f);   // #ffa852
+        private static readonly Color ColMaintain = new Color(0.62f, 0.90f, 0.49f, 1f); // #9ee67e
+        private static readonly Color ColSuccess = new Color(0.48f, 0.83f, 1.00f, 1f);  // #7ad4ff
+        private static readonly Color ColGreat = new Color(1.00f, 0.85f, 0.36f, 1f);    // #ffd95c
 
         public void Refresh(ForgeEngine engine)
         {
@@ -30,26 +54,87 @@ namespace ForgeTax.Workshop
             var sw = engine.GetSelectedSword();
             var probs = engine.GetEffectiveTickets(sw);
 
+            long val = sw != null ? engine.GetSwordValue(sw) : 0L;
+            string formName = "剑架为空";
+            if (sw != null)
+            {
+                var form = sw.GetCurrentForm();
+                formName = form != null && !string.IsNullOrEmpty(form.NameZh)
+                    ? form.NameZh
+                    : (form != null ? form.NameEn : ForgeData.GetSwordTierTitle(sw.Level));
+            }
+
             if (headerText != null)
             {
-                if (sw == null)
+                headerText.text = sw == null
+                    ? "剑架为空  ·  请摇铃进入次日"
+                    : $"{formName}  +{sw.Level}   |   {ForgeData.FormatGold(val)} G";
+            }
+
+            if (swordNameText != null)
+            {
+                swordNameText.text = sw == null ? "剑架为空" : formName;
+            }
+            if (swordLevelText != null)
+            {
+                swordLevelText.text = sw == null ? "" : $"+{sw.Level}";
+            }
+            if (tributeHeaderText != null)
+            {
+                tributeHeaderText.text = "TRIBUTE VALUE";
+            }
+            if (tributeValueText != null)
+            {
+                tributeValueText.text = sw == null ? "0 G" : $"{ForgeData.FormatGold(val)} G";
+            }
+
+            double greatMult = ForgeData.GreatSuccessMult; // 2.5x
+            long greatBonus = sw != null && val > 0
+                ? (long)Math.Round(val - val / greatMult)
+                : 0L;
+            if (greatBadgeText != null)
+            {
+                greatBadgeText.text = sw != null ? "GREAT +2" : string.Empty;
+            }
+            if (greatBonusText != null)
+            {
+                greatBonusText.text = sw != null && greatBonus > 0
+                    ? $"+{ForgeData.FormatGold(greatBonus)} G  ·  {greatMult:0.0}x"
+                    : string.Empty;
+            }
+
+            if (destroyPctText != null) { destroyPctText.text = $"破坏\n{probs.DestroyPct:0.0}%"; destroyPctText.color = ColDestroy; }
+            if (damagePctText != null) { damagePctText.text = $"损伤\n{probs.DamagePct:0.0}%"; damagePctText.color = ColDamage; }
+            if (maintainPctText != null) { maintainPctText.text = $"维持\n{probs.MaintainPct:0.0}%"; maintainPctText.color = ColMaintain; }
+            if (successPctText != null) { successPctText.text = $"成功\n{probs.SuccessPct:0.0}%"; successPctText.color = ColSuccess; }
+            if (greatPctText != null) { greatPctText.text = $"大成功\n{probs.GreatSuccessPct:0.0}%"; greatPctText.color = ColGreat; }
+
+            UpdateProportionalBar(probs);
+
+            int reqPips = engine.GetFrenzyRequiredPips();
+            int curPips = sw != null ? sw.FrenzyPips : 0;
+            bool inFrenzy = engine.IsFrenzyActiveOn(sw);
+
+            if (frenzyBannerText != null)
+            {
+                frenzyBannerText.gameObject.SetActive(inFrenzy);
+                frenzyBannerText.text = "FRENZY";
+                frenzyBannerText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
+            }
+
+            if (frenzyLabelText != null)
+            {
+                if (inFrenzy)
                 {
-                    headerText.text = "剑架为空  ·  请摇铃进入次日";
+                    frenzyLabelText.text = $"{engine.State.Frenzy.TimeLeft:0.0}s  ·  {reqPips} / {reqPips}";
+                    frenzyLabelText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
                 }
                 else
                 {
-                    long val = engine.GetSwordValue(sw);
-                    var form = sw.GetCurrentForm();
-                    string formName = form != null && !string.IsNullOrEmpty(form.NameZh) ? form.NameZh : (form != null ? form.NameEn : ForgeData.GetSwordTierTitle(sw.Level));
-                    headerText.text = $"{formName}  +{sw.Level}   |   {ForgeData.FormatGold(val)} G";
+                    frenzyLabelText.text = $"{curPips} / {reqPips}";
+                    frenzyLabelText.color = new Color(0.78f, 0.75f, 0.71f, 1f);
                 }
             }
-
-            if (destroyPctText != null) destroyPctText.text = $"破坏  {probs.DestroyPct:0.0}%";
-            if (damagePctText != null) damagePctText.text = $"损伤  {probs.DamagePct:0.0}%";
-            if (maintainPctText != null) maintainPctText.text = $"维持  {probs.MaintainPct:0.0}%";
-            if (successPctText != null) successPctText.text = $"成功  {probs.SuccessPct:0.0}%";
-            if (greatPctText != null) greatPctText.text = $"大成功  {probs.GreatSuccessPct:0.0}%";
 
             if (statusBadgeText != null)
             {
@@ -57,37 +142,26 @@ namespace ForgeTax.Workshop
                 {
                     statusBadgeText.text = "";
                 }
-                else if (engine.IsFrenzyActiveOn(sw))
+                else if (inFrenzy)
                 {
-                    statusBadgeText.text = $"【入神狂敲中 {engine.State.Frenzy.TimeLeft:0.0}s · 破坏率 0%】";
-                    statusBadgeText.color = new Color(1f, 0.86f, 0.22f);
+                    statusBadgeText.text = $"【入神狂敲中 {engine.State.Frenzy.TimeLeft:0.0}s · 破坏率 0.0%】";
+                    statusBadgeText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
                 }
                 else if (sw.PreheatLeft > 0)
                 {
                     statusBadgeText.text = $"【熔炉预热护盾：剩余 {sw.PreheatLeft} 锤免碎】";
-                    statusBadgeText.color = new Color(1f, 0.52f, 0.16f);
+                    statusBadgeText.color = new Color(1f, 0.56f, 0.20f, 1f);
                 }
                 else if (sw.Strikes == 0)
                 {
                     statusBadgeText.text = "按 [F] 熔炉预热（前3锤免碎）  |  按 [空格/左键] 落锤锻造";
-                    statusBadgeText.color = new Color(0.78f, 0.82f, 0.88f);
+                    statusBadgeText.color = new Color(0.78f, 0.82f, 0.88f, 1f);
                 }
                 else
                 {
                     statusBadgeText.text = $"已锻打 {sw.Strikes} 锤  ·  按 [空格/左键] 继续锻打";
-                    statusBadgeText.color = new Color(0.75f, 0.78f, 0.82f);
+                    statusBadgeText.color = new Color(0.75f, 0.78f, 0.82f, 1f);
                 }
-            }
-
-            int reqPips = engine.GetFrenzyRequiredPips();
-            int curPips = sw != null ? sw.FrenzyPips : 0;
-            bool inFrenzy = engine.IsFrenzyActiveOn(sw);
-
-            if (frenzyLabelText != null)
-            {
-                frenzyLabelText.text = inFrenzy
-                    ? $"入神狂敲：{engine.State.Frenzy.TimeLeft:0.0}s"
-                    : $"入神充能：{curPips} / {reqPips}";
             }
 
             if (frenzyPipImages != null)
@@ -95,23 +169,51 @@ namespace ForgeTax.Workshop
                 for (int i = 0; i < frenzyPipImages.Length; i++)
                 {
                     if (frenzyPipImages[i] == null) continue;
-                    bool visible = i < reqPips;
-                    frenzyPipImages[i].gameObject.SetActive(visible);
-                    if (!visible) continue;
-
-                    if (inFrenzy)
-                    {
-                        frenzyPipImages[i].color = new Color(1f, 0.86f, 0.22f);
-                    }
-                    else if (i < curPips)
-                    {
-                        frenzyPipImages[i].color = new Color(0.98f, 0.55f, 0.14f);
-                    }
-                    else
-                    {
-                        frenzyPipImages[i].color = new Color(0.18f, 0.18f, 0.22f);
-                    }
+                    bool withinReq = i < reqPips;
+                    frenzyPipImages[i].gameObject.SetActive(withinReq);
+                    bool filled = inFrenzy || i < curPips;
+                    frenzyPipImages[i].color = filled
+                        ? (inFrenzy ? new Color(1.00f, 0.76f, 0.32f, 1f) : new Color(1.00f, 0.62f, 0.23f, 1f))
+                        : new Color(0.23f, 0.20f, 0.17f, 0.92f);
                 }
+            }
+        }
+
+        private void UpdateProportionalBar(EffectiveProbabilities probs)
+        {
+            if (probBarSegments == null || probBarSegments.Length < 5) return;
+
+            float[] weights = new float[]
+            {
+                Mathf.Max(0f, (float)(probs.DestroyPct / 100.0)),
+                Mathf.Max(0f, (float)(probs.DamagePct / 100.0)),
+                Mathf.Max(0f, (float)(probs.MaintainPct / 100.0)),
+                Mathf.Max(0f, (float)(probs.SuccessPct / 100.0)),
+                Mathf.Max(0f, (float)(probs.GreatSuccessPct / 100.0))
+            };
+            Color[] colors = new Color[] { ColDestroy, ColDamage, ColMaintain, ColSuccess, ColGreat };
+
+            float sum = weights[0] + weights[1] + weights[2] + weights[3] + weights[4];
+            if (sum <= 0.0001f) sum = 1f;
+
+            float cursor = 0f;
+            for (int i = 0; i < 5; i++)
+            {
+                Image seg = probBarSegments[i];
+                if (seg == null) continue;
+                float frac = weights[i] / sum;
+                float next = (i == 4) ? 1f : Mathf.Clamp01(cursor + frac);
+                seg.color = colors[i];
+                RectTransform rt = seg.rectTransform;
+                if (rt != null)
+                {
+                    rt.anchorMin = new Vector2(cursor, 0f);
+                    rt.anchorMax = new Vector2(next, 1f);
+                    rt.offsetMin = Vector2.zero;
+                    rt.offsetMax = Vector2.zero;
+                }
+                seg.gameObject.SetActive(frac > 0.0005f);
+                cursor = next;
             }
         }
     }
