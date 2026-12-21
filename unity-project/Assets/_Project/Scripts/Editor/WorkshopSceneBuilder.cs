@@ -151,6 +151,8 @@ namespace ForgeTax.Editor
             CreateAnchorRoot("Furnace", new Vector3(-3.3f, 0f, -0.7f), out GameObject furnacePh, stationFurnace.transform);
             GameObject furnaceBodyObj = CreatePrimitive("Furnace_Body", PrimitiveType.Cube, furnacePh.transform, new Vector3(0, 1.25f, 0), new Vector3(1.4f, 2.5f, 1.6f), matDarkForgeStone);
             AddInteractable(furnaceBodyObj, InteractableKind.Furnace, 0, "熔炉", "点击预热当前剑胚");
+            // Always-active hit volume (Furnace_Placeholder is disabled once Furnace.obj binds, and the OBJ has no collider).
+            CreateInteractHitVolume(furnaceBodyObj.transform.parent.parent, "Furnace_InteractHit", new Vector3(0f, 1.68f, 0.10f), new Vector3(1.96f, 3.35f, 1.52f), InteractableKind.Furnace, 0, "熔炉", "点击预热当前剑胚");
             CreatePrimitive("Furnace_MouthEmbers", PrimitiveType.Cube, furnacePh.transform, new Vector3(0.62f, 0.95f, 0), new Vector3(0.25f, 0.7f, 0.9f), matFurnaceGlow);
             CreateLight("Furnace_WarmLight", LightType.Point, new Vector3(-2.1f, 1.15f, -0.7f), Vector3.zero, new Color(1f, 0.48f, 0.16f), 6.0f, 8.5f, stationFurnace.transform);
 
@@ -246,13 +248,18 @@ namespace ForgeTax.Editor
             CreatePrimitive("Vending_Body", PrimitiveType.Cube, vendingPh.transform, new Vector3(0, 1.35f, 0), new Vector3(1.1f, 2.7f, 1.7f), matVendingBody);
             GameObject vendInsertObj = CreatePrimitive("VendingSlot_Insert", PrimitiveType.Cube, vendingPh.transform, new Vector3(-0.56f, 1.15f, -0.5f), new Vector3(0.14f, 0.45f, 0.18f), matBrass);
             AddInteractable(vendInsertObj, InteractableKind.VendingInsert, 0, "投剑换币口", "点击投入当前剑换取剑币");
-            for (int vSlot = 0; vSlot < 3; vSlot++)
+            // Always-active insert hit volume (VendingMachine_Placeholder is disabled once VendingMachine.obj binds).
+            CreateInteractHitVolume(vendInsertObj.transform.parent.parent, "VendingInsert_InteractHit", new Vector3(-0.62f, 1.15f, -0.50f), new Vector3(0.30f, 0.55f, 0.34f), InteractableKind.VendingInsert, 0, "投剑换币口", "点击投入当前剑换取剑币");
+            // All 7 shop slots (0..6, including late-game extra shelves / credit shelf):
+            // top row slots 0..3, bottom row slots 4..6, laid out over VendingDisplay_Canvas (x=2.62, rotY=90 -> world z = 0.55 - localX * 0.0026).
+            for (int vSlot = 0; vSlot < VendingMachineStation.MaxShopSlots; vSlot++)
             {
+                Vector2 c = ShopSlotCanvasCenter(vSlot);
                 GameObject bayHit = new GameObject("ShopSlot_" + vSlot);
                 bayHit.transform.SetParent(stationVending.transform, false);
-                bayHit.transform.localPosition = new Vector3(2.58f, 1.72f - vSlot * 0.36f, 0.55f);
+                bayHit.transform.localPosition = new Vector3(2.56f, 1.65f + c.y * 0.0026f, 0.55f - c.x * 0.0026f);
                 BoxCollider bc = bayHit.AddComponent<BoxCollider>();
-                bc.size = new Vector3(0.18f, 0.32f, 1.45f);
+                bc.size = new Vector3(0.10f, ShopSlotCanvasSize(vSlot).y * 0.0026f, ShopSlotCanvasSize(vSlot).x * 0.0026f - 0.012f);
                 AddInteractable(bayHit, InteractableKind.VendingSlot, vSlot, $"遗物货架 {vSlot + 1}", $"点击购买货架 {vSlot + 1} 遗物");
             }
             CreateLight("Vending_ColdLight", LightType.Point, new Vector3(2.1f, 2.1f, 0.55f), Vector3.zero, new Color(0.62f, 0.86f, 1f), 3.6f, 7.2f, stationVending.transform);
@@ -260,6 +267,8 @@ namespace ForgeTax.Editor
             CreateAnchorRoot("GhostMerchant", new Vector3(3.1f, 0f, -1.75f), out GameObject ghostPh, stationVending.transform);
             GameObject ghostCloakObj = CreatePrimitive("GhostCorner_Cloak", PrimitiveType.Capsule, ghostPh.transform, new Vector3(0, 1.0f, 0), new Vector3(0.75f, 1.0f, 0.75f), matPitchBlack);
             AddInteractable(ghostCloakObj, InteractableKind.GhostMerchant, 0, "幽灵商摊", "点击查看幽灵商摊");
+            // Always-active hit volume (GhostMerchant_Placeholder is disabled once GhostMerchant.obj binds).
+            CreateInteractHitVolume(ghostCloakObj.transform.parent.parent, "GhostMerchant_InteractHit", new Vector3(0f, 1.0f, -0.01f), new Vector3(0.94f, 1.72f, 0.80f), InteractableKind.GhostMerchant, 0, "幽灵商摊", "点击查看幽灵商摊");
             CreateLight("Ghost_EerieLight", LightType.Point, new Vector3(2.4f, 1.8f, -1.75f), Vector3.zero, new Color(0.45f, 0.65f, 1f), 1.6f, 4.5f, stationVending.transform);
 
             VendingMachineStation vendingStation = BuildVendingUi(stationVending, uiFont);
@@ -543,19 +552,77 @@ namespace ForgeTax.Editor
             st.swordCoinCounterText = AddText(canvasObj.transform, "CoinCounter", "00", font, 46, TextAnchor.MiddleCenter, new Color(0.32f, 1f, 0.45f), new Vector2(-190, 165), new Vector2(150, 74));
             st.rerollPriceText = AddText(canvasObj.transform, "RerollPrice", "金币刷新：150 G", font, 22, TextAnchor.MiddleCenter, new Color(1f, 0.85f, 0.35f), new Vector2(95, 165), new Vector2(340, 56));
 
-            st.bayTitleTexts = new Text[3];
-            st.bayDescTexts = new Text[3];
-            for (int i = 0; i < 3; i++)
+            int shopSlots = VendingMachineStation.MaxShopSlots;
+            st.bayTitleTexts = new Text[shopSlots];
+            st.bayDescTexts = new Text[shopSlots];
+            st.bayRoots = new GameObject[shopSlots];
+            st.shopSlotHitVolumes = new GameObject[shopSlots];
+            st.shopSlotInteractables = new WorkshopInteractable[shopSlots];
+            for (int i = 0; i < shopSlots; i++)
             {
-                float y = 65 - i * 110;
-                st.bayTitleTexts[i] = AddText(canvasObj.transform, "BayTitle_" + i, $"[{i + 1}] 遗物", font, 23, TextAnchor.MiddleLeft, new Color(0.98f, 0.92f, 0.65f), new Vector2(0, y), new Vector2(560, 38));
-                st.bayDescTexts[i] = AddText(canvasObj.transform, "BayDesc_" + i, "效果说明", font, 18, TextAnchor.MiddleLeft, new Color(0.80f, 0.85f, 0.90f), new Vector2(0, y - 34), new Vector2(560, 36));
+                Vector2 c = ShopSlotCanvasCenter(i);
+                Vector2 sz = ShopSlotCanvasSize(i);
+                GameObject bay = CreateUiRect("ShopBay_" + i, canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), c, sz, new Vector2(0.5f, 0.5f));
+                AddPanelBg(bay.transform, new Color(0.12f, 0.16f, 0.32f, 0.92f));
+                Image bayBg = bay.GetComponent<Image>();
+                if (bayBg != null) bayBg.raycastTarget = false;
+
+                Text title = AddText(bay.transform, "BayTitle_" + i, $"[{i + 1}] 遗物", font, 19, TextAnchor.MiddleCenter, new Color(0.98f, 0.92f, 0.65f), new Vector2(0, sz.y * 0.5f - 30f), new Vector2(sz.x - 8f, 54f));
+                title.horizontalOverflow = HorizontalWrapMode.Wrap;
+                title.verticalOverflow = VerticalWrapMode.Truncate;
+                title.resizeTextForBestFit = true;
+                title.resizeTextMinSize = 12;
+                title.resizeTextMaxSize = 19;
+                title.raycastTarget = false;
+
+                Text desc = AddText(bay.transform, "BayDesc_" + i, "效果说明", font, 15, TextAnchor.UpperCenter, new Color(0.80f, 0.85f, 0.90f), new Vector2(0, -26f), new Vector2(sz.x - 10f, sz.y - 66f));
+                desc.horizontalOverflow = HorizontalWrapMode.Wrap;
+                desc.verticalOverflow = VerticalWrapMode.Truncate;
+                desc.resizeTextForBestFit = true;
+                desc.resizeTextMinSize = 10;
+                desc.resizeTextMaxSize = 15;
+                desc.raycastTarget = false;
+
+                st.bayRoots[i] = bay;
+                st.bayTitleTexts[i] = title;
+                st.bayDescTexts[i] = desc;
+
+                GameObject hit = GameObject.Find("ShopSlot_" + i);
+                if (hit != null)
+                {
+                    st.shopSlotHitVolumes[i] = hit;
+                    st.shopSlotInteractables[i] = hit.GetComponent<WorkshopInteractable>();
+                }
             }
 
             GameObject ghostCanvas = CreateWorldCanvas("GhostSign_Canvas", stationRoot.transform, new Vector3(2.85f, 2.25f, -1.75f), new Vector3(0f, 90f, 0f), new Vector2(460, 160), 0.0026f);
             AddPanelBg(ghostCanvas.transform, new Color(0.06f, 0.08f, 0.14f, 0.90f));
             st.ghostCornerStatusText = AddText(ghostCanvas.transform, "GhostStatus", "幽灵商人（每3天到访）", font, 22, TextAnchor.MiddleCenter, new Color(0.55f, 0.82f, 1f), Vector2.zero, new Vector2(430, 130));
             return st;
+        }
+
+        /// <summary>Creates an always-active, renderer-less child with a BoxCollider + WorkshopInteractable under an anchor root.</summary>
+        private static GameObject CreateInteractHitVolume(Transform anchorRoot, string name, Vector3 localCenter, Vector3 size, InteractableKind kind, int slotIndex, string displayName, string actionHint)
+        {
+            GameObject hit = new GameObject(name);
+            hit.transform.SetParent(anchorRoot, false);
+            hit.transform.localPosition = localCenter;
+            BoxCollider bc = hit.AddComponent<BoxCollider>();
+            bc.size = size;
+            AddInteractable(hit, kind, slotIndex, displayName, actionHint);
+            return hit;
+        }
+
+        // Vending display canvas local layout (620x560 units, scale 0.0026). Top row slots 0..3, bottom row slots 4..6.
+        private static Vector2 ShopSlotCanvasCenter(int slot)
+        {
+            if (slot < 4) return new Vector2(-228f + slot * 152f, 62f);
+            return new Vector2(-152f + (slot - 4) * 152f, -142f);
+        }
+
+        private static Vector2 ShopSlotCanvasSize(int slot)
+        {
+            return new Vector2(146f, slot < 4 ? 190f : 196f);
         }
 
         private static void AddInteractable(GameObject obj, InteractableKind kind, int slotIndex, string displayName, string actionHint)
@@ -585,9 +652,10 @@ namespace ForgeTax.Editor
             CreatePrimitive("RelicTable_LegR", PrimitiveType.Cube, root.transform, new Vector3(0.78f, 0.42f, 0f), new Vector3(0.14f, 0.84f, 0.56f), matWood);
 
             // Warm table sign
-            GameObject signCanvas = CreateWorldCanvas("StarterTableSign_Canvas", root.transform, new Vector3(0f, 0.62f, -0.38f), Vector3.zero, new Vector2(560, 90), 0.0022f);
+            GameObject signCanvas = CreateWorldCanvas("StarterTableSign_Canvas", root.transform, new Vector3(0f, 0.62f, -0.38f), Vector3.zero, new Vector2(560, 90), 0.0022f, true);
+            st.tableSignRoot = signCanvas;
             AddPanelBg(signCanvas.transform, new Color(0.12f, 0.09f, 0.06f, 0.92f));
-            AddText(signCanvas.transform, "SignTitle", "第 1 天免费初始遗物台（点击 3D 底座拿取）", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.38f), Vector2.zero, new Vector2(540, 76));
+            st.tableSignText = AddText(signCanvas.transform, "SignTitle", "第 1 天免费初始遗物台（点击 3D 底座拿取）", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.38f), Vector2.zero, new Vector2(540, 76));
 
             Color[] crystalColors = new Color[]
             {
@@ -628,7 +696,7 @@ namespace ForgeTax.Editor
                 Light pedLight = CreateLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.45f, -0.18f), Vector3.zero, crystalColors[i], 1.8f, 2.4f, ped.transform);
 
                 // Crisp world-space Chinese plaque above crystal
-                GameObject plaque = CreateWorldCanvas("RelicPlaque_" + i, ped.transform, new Vector3(0f, 0.72f, -0.02f), Vector3.zero, new Vector2(310, 170), 0.00165f);
+                GameObject plaque = CreateWorldCanvas("RelicPlaque_" + i, ped.transform, new Vector3(0f, 0.72f, -0.02f), Vector3.zero, new Vector2(310, 170), 0.00165f, true);
                 AddPanelBg(plaque.transform, new Color(0.06f, 0.07f, 0.11f, 0.90f));
                 Text nameTxt = AddText(plaque.transform, "RelicName", "遗物名称", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.40f), new Vector2(0f, 46f), new Vector2(290f, 50f));
                 nameTxt.resizeTextForBestFit = true;
@@ -917,12 +985,20 @@ namespace ForgeTax.Editor
             return l;
         }
 
-        private static GameObject CreateWorldCanvas(string name, Transform parent, Vector3 pos, Vector3 euler, Vector2 size, float scale)
+        private static GameObject CreateWorldCanvas(string name, Transform parent, Vector3 pos, Vector3 euler, Vector2 size, float scale, bool useLocal = false)
         {
             GameObject go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.eulerAngles = euler;
+            if (useLocal)
+            {
+                go.transform.localPosition = pos;
+                go.transform.localEulerAngles = euler;
+            }
+            else
+            {
+                go.transform.position = pos;
+                go.transform.eulerAngles = euler;
+            }
             Canvas c = go.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
             RectTransform rt = go.GetComponent<RectTransform>();

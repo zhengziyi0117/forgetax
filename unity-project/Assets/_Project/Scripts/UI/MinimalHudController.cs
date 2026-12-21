@@ -17,11 +17,22 @@ namespace ForgeTax.UI
         public Action OnHoldEnd;
         public Func<bool> CanHold;
         private bool _holding;
+        private bool _holdStartedThisPress;
+
+        /// <summary>True if the current press started a hold (pointer-down already struck); clears the flag.</summary>
+        public bool ConsumeHoldStarted()
+        {
+            bool v = _holdStartedThisPress;
+            _holdStartedThisPress = false;
+            return v;
+        }
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            _holdStartedThisPress = false;
             if (CanHold == null || !CanHold()) return;
             _holding = true;
+            _holdStartedThisPress = true;
             OnHoldStart?.Invoke();
         }
 
@@ -165,7 +176,7 @@ namespace ForgeTax.UI
                 HoldStrikeTrigger hold = primaryActionButton.GetComponent<HoldStrikeTrigger>();
                 if (hold == null) hold = primaryActionButton.gameObject.AddComponent<HoldStrikeTrigger>();
                 hold.CanHold = () => _controller != null
-                    && _aimedInteractable == null
+                    && (_aimedInteractable == null || _aimedInteractable.kind == InteractableKind.Anvil)
                     && _currentStation == WorkshopStation.AnvilAndProbBoard
                     && !_controller.NeedsStarterRelicChoice()
                     && !_controller.HasBlockingModalOpen();
@@ -530,6 +541,12 @@ namespace ForgeTax.UI
         private void OnPrimaryAction()
         {
             if (_controller == null) return;
+            // Pointer-down already struck via HoldStrikeTrigger; release fires onClick too, so don't double-strike.
+            if (_primaryHoldWired && primaryActionButton != null)
+            {
+                HoldStrikeTrigger hold = primaryActionButton.GetComponent<HoldStrikeTrigger>();
+                if (hold != null && hold.ConsumeHoldStarted()) return;
+            }
             if (_aimedInteractable != null && (_aimedInteractable.kind == InteractableKind.StarterRelic || _aimedInteractable.kind == InteractableKind.VendingSlot))
             {
                 _controller.InteractWith(_aimedInteractable);
@@ -537,7 +554,7 @@ namespace ForgeTax.UI
             }
             if (_currentStation == WorkshopStation.AnvilAndProbBoard)
             {
-                if (_primaryHoldWired) return;
+                // Tap fallback (e.g. hold refused): still strike once.
                 _controller.OnStrikeClicked();
             }
             else if (_currentStation == WorkshopStation.FurnaceAndCalendar) _controller.OnPreheatClicked();

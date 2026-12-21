@@ -14,6 +14,8 @@ namespace ForgeTax.Workshop
     public sealed class StarterRelicTableStation : MonoBehaviour
     {
         public GameObject tableVisualRoot;
+        public GameObject tableSignRoot;
+        public Text tableSignText;
         public GameObject[] pedestalRoots;
         public Transform[] floatingCrystals;
         public Renderer[] crystalRenderers;
@@ -58,6 +60,18 @@ namespace ForgeTax.Workshop
             CaptureBasePositions();
 
             _activeChoice = engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
+
+            // Once the starter relic is claimed, stop prompting to pick one.
+            if (tableSignRoot != null)
+            {
+                tableSignRoot.SetActive(_activeChoice);
+            }
+            else if (tableSignText != null)
+            {
+                tableSignText.text = _activeChoice
+                    ? "第 1 天免费初始遗物台（点击 3D 底座拿取）"
+                    : "今日初始遗物已领取";
+            }
 
             // Build deduplicated list of up to 3 starter relics
             var uniqueIds = new List<string>(3);
