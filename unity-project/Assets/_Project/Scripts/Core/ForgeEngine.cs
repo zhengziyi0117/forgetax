@@ -1910,7 +1910,8 @@ namespace ForgeTax.Core
                 if (i > 0) sb.Append(',');
                 sb.Append("{\"id\":");
                 AppendJsonString(sb, State.ShopRelics[i].RelicId);
-                sb.Append(",\"bought\":").Append(State.ShopRelics[i].Bought ? "true" : "false").Append('}');
+                sb.Append(",\"bought\":").Append(State.ShopRelics[i].Bought ? "true" : "false");
+                sb.Append(",\"fate\":").Append(State.ShopRelics[i].DisplayedFateOutcome).Append('}');
             }
             sb.Append(']');
 
@@ -1939,6 +1940,8 @@ namespace ForgeTax.Core
                 sb.Append(",\"family\":").Append((int)s.Family);
                 sb.Append(",\"onAltar\":").Append(s.OnAltar ? "true" : "false");
                 sb.Append(",\"inherited\":").Append(s.Inherited ? "true" : "false");
+                sb.Append(",\"dopamineStacks\":").Append(s.DopamineStacks);
+                sb.Append(",\"dawnInheritBreakLevels\":").Append(s.DawnInheritBreakLevels);
                 sb.Append('}');
             }
             sb.Append(']');
@@ -1954,7 +1957,9 @@ namespace ForgeTax.Core
             }
             sb.Append('}');
 
+            sb.Append(",\"dragonsPardonUsed\":").Append(State.DragonsPardonUsed ? "true" : "false");
             sb.Append(",\"ghostActive\":").Append(State.GhostMerchant.Active ? "true" : "false");
+            sb.Append(",\"ghostDisplaySlots\":").Append(State.GhostMerchant.DisplaySlots);
             sb.Append(",\"ghostStock\":{");
             bool firstGhost = true;
             foreach (var kv in State.GhostMerchant.Stock)
@@ -2018,7 +2023,8 @@ namespace ForgeTax.Core
                             s.ShopRelics.Add(new ShopRelicSlot
                             {
                                 RelicId = d.TryGetValue("id", out var idObj) ? idObj as string : "",
-                                Bought = GetBool(d, "bought", false)
+                                Bought = GetBool(d, "bought", false),
+                                DisplayedFateOutcome = GetInt(d, "fate", 0)
                             });
                         }
                     }
@@ -2049,7 +2055,9 @@ namespace ForgeTax.Core
                                 FamilyBranch = GetInt(d, "familyBranch", 0),
                                 Family = (SwordFamily)GetInt(d, "family", 0),
                                 OnAltar = GetBool(d, "onAltar", false),
-                                Inherited = GetBool(d, "inherited", false)
+                                Inherited = GetBool(d, "inherited", false),
+                                DopamineStacks = GetInt(d, "dopamineStacks", 0),
+                                DawnInheritBreakLevels = GetInt(d, "dawnInheritBreakLevels", 0)
                             });
                         }
                     }
@@ -2059,7 +2067,9 @@ namespace ForgeTax.Core
                     foreach (var kv in itDict) s.Items[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
                 }
 
+                s.DragonsPardonUsed = GetBool(root, "dragonsPardonUsed", false);
                 s.GhostMerchant.Active = GetBool(root, "ghostActive", false);
+                s.GhostMerchant.DisplaySlots = GetInt(root, "ghostDisplaySlots", 4);
                 if (root.TryGetValue("ghostStock", out var gsObj) && gsObj is Dictionary<string, object> gsDict)
                 {
                     foreach (var kv in gsDict) s.GhostMerchant.Stock[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);

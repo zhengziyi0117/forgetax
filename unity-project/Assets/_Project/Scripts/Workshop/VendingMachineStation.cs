@@ -16,6 +16,20 @@ namespace ForgeTax.Workshop
         public Text[] bayDescTexts;
         public Text ghostCornerStatusText;
 
+        /// <summary>1=Break, 2=Damage, 3=Hold, 4=Success, 5=Great; null when not rolled.</summary>
+        private static string FateOutcomeName(int outcome)
+        {
+            switch (outcome)
+            {
+                case 1: return "破坏";
+                case 2: return "损伤";
+                case 3: return "维持";
+                case 4: return "成功";
+                case 5: return "大成功";
+                default: return null;
+            }
+        }
+
         public void Refresh(ForgeEngine engine)
         {
             if (engine == null) return;
@@ -55,7 +69,16 @@ namespace ForgeTax.Workshop
 
                 if (bayDescTexts != null && i < bayDescTexts.Length && bayDescTexts[i] != null)
                 {
-                    bayDescTexts[i].text = def.ShortDesc;
+                    // 削命之刃: the shop slot shows which result it will remove.
+                    if (slot.RelicId == "fate_carving_knife" && !slot.Bought)
+                    {
+                        string shown = FateOutcomeName(slot.DisplayedFateOutcome);
+                        bayDescTexts[i].text = shown != null ? $"{def.ShortDesc}\n展示结果：{shown}" : def.ShortDesc;
+                    }
+                    else
+                    {
+                        bayDescTexts[i].text = def.ShortDesc;
+                    }
                 }
             }
 
