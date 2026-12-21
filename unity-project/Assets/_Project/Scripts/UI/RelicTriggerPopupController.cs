@@ -134,13 +134,13 @@ namespace ForgeTax.UI
 
             if (pushed < MaxSlots && result.ChaliceTributeAdded > 0)
             {
-                PushPopup("☥", $"+{ForgeData.FormatGold(result.ChaliceTributeAdded)} G", GoldAccent);
+                PushPopup("+", $"+{ForgeData.FormatGold(result.ChaliceTributeAdded)} G", GoldAccent);
                 pushed++;
             }
 
             if (pushed < MaxSlots && result.AshGoldAdded > 0)
             {
-                PushPopup("✦", $"+{ForgeData.FormatGold(result.AshGoldAdded)} G", GoldAccent);
+                PushPopup("★", $"+{ForgeData.FormatGold(result.AshGoldAdded)} G", GoldAccent);
                 pushed++;
             }
 
@@ -181,7 +181,7 @@ namespace ForgeTax.UI
             }
             else
             {
-                glyph = "✦";
+                glyph = "★";
                 accent = SpecialAccent;
                 valueStr = detail;
             }

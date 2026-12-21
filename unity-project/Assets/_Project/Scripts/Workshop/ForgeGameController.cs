@@ -7,9 +7,9 @@ using ForgeTax.UI;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Central MonoBehaviour bridging ForgeEngine (Pure C#) to all 4 diegetic 3D workshop stations,
-    /// camera rig, minimal HUD, mobile touch gestures (tap, hold-to-forge, horizontal swipe),
-    /// WeChat rewarded video ads, and cross-platform save service.
+    /// Central MonoBehaviour bridging ForgeEngine (pure C# core) to the 3D first-person workshop,
+    /// in-world 3D interactables (including 3D Starter Relic Offering Table), and UGUI mobile controls
+    /// routed 100% through EventSystem + WXTouchInputOverride for WeChat Mini Game reliability.
     /// </summary>
     public sealed class ForgeGameController : MonoBehaviour
     {
@@ -20,37 +20,25 @@ namespace ForgeTax.Workshop
         public DiegeticCalendarBoard calendarBoard;
         public DragonAltarStation dragonAltarStation;
         public VendingMachineStation vendingMachineStation;
+        public StarterRelicTableStation starterRelicTable;
 
-        [Header("UI & Platform References")]
+        [Header("UI & Platform")]
         public MinimalHudController minimalHud;
         public RelicTriggerPopupController relicTriggerPopups;
         public WeChatAdService adService;
         public WorkshopAudio workshopAudio;
 
         public ForgeEngine Engine { get; private set; }
+        public WorkshopInteractable CurrentAimedInteractable { get; private set; }
 
-        [Header("Hammer Timing & Mobile Touch")]
-        [Tooltip("Seconds between hammer strikes while holding, before speed relics (原作约 0.64 秒/锤).")]
+        [Header("Hammer Timing")]
+        [Tooltip("Base seconds between auto-strikes while holding the forge button / anvil.")]
         public float baseHammerInterval = 0.64f;
-        [Tooltip("Minimum horizontal swipe distance (pixels) to switch workshop stations.")]
-        public float swipeThresholdPixels = 80f;
 
-        // 多巴胺注射器: hold-to-forge state. Stacks build while the hammer is held and reset on release.
         private bool _hammerHeld;
-        private bool _holdFromMouse;
         private bool _holdFromSpace;
-        private bool _holdFromTouch;
         private bool _holdFromUiButton;
         private float _holdRepeatTimer;
-
-        // Mobile single-finger touch tracking (tap / long-press hold / horizontal swipe)
-        private bool _touchActive;
-        private bool _touchIgnoredUi;
-        private int _touchFingerId = -1;
-        private Vector2 _touchStartPos;
-        private float _touchStartTime;
-        private bool _touchSwiped;
-        private bool _touchStartedAnvilHold;
 
         private void Awake()
         {
@@ -58,34 +46,51 @@ namespace ForgeTax.Workshop
             Input.multiTouchEnabled = true;
 
             Engine = new ForgeEngine();
-            string meta = SaveService.LoadMetaJson();
-            if (!string.IsNullOrEmpty(meta))
+            string metaJson = SaveService.LoadMetaJson();
+            if (!string.IsNullOrEmpty(metaJson)) Engine.LoadMetaUnlocksFromJson(metaJson);
+
+            string savedJson = SaveService.LoadJson();
+            if (string.IsNullOrEmpty(savedJson) || !Engine.LoadFromJson(savedJson))
             {
-                Engine.LoadMetaUnlocksFromJson(meta);
-            }
-            string saved = SaveService.LoadJson();
-            if (!string.IsNullOrEmpty(saved))
-            {
-                Engine.LoadFromJson(saved);
+                Engine.StartNewRun();
+                SaveService.SaveJson(Engine.SaveToJson());
             }
         }
 
         private void Start()
         {
             EnsureEventSystemReady();
-            ForgeFontProvider.EnsureRuntimeChineseFont(_ =>
-            {
-                if (minimalHud != null) ForgeFontProvider.ApplyFontToHierarchy(minimalHud.gameObject, false);
-                if (wallProbBoard != null) ForgeFontProvider.ApplyFontToHierarchy(wallProbBoard.gameObject, true);
-                if (calendarBoard != null) ForgeFontProvider.ApplyFontToHierarchy(calendarBoard.gameObject, true);
-            });
 
-            if (workshopAudio == null) workshopAudio = GetComponent<WorkshopAudio>() ?? gameObject.AddComponent<WorkshopAudio>();
+            if (cameraRig != null)
+            {
+                cameraRig.OnStationChanged += OnCameraStationChanged;
+            }
             if (minimalHud != null)
             {
                 minimalHud.Bind(this);
+                minimalHud.ApplySafeArea();
             }
             RefreshAll();
+        }
+
+        private void OnDestroy()
+        {
+            if (cameraRig != null)
+            {
+                cameraRig.OnStationChanged -= OnCameraStationChanged;
+            }
+        }
+
+        private void OnCameraStationChanged(WorkshopStation next)
+        {
+            if (next != WorkshopStation.AnvilAndProbBoard && _hammerHeld)
+            {
+                StopHammering();
+            }
+            if (minimalHud != null)
+            {
+                minimalHud.Refresh(Engine, next);
+            }
         }
 
         private static void EnsureEventSystemReady()
@@ -96,41 +101,44 @@ namespace ForgeTax.Workshop
                 GameObject esObj = new GameObject("EventSystem");
                 es = esObj.AddComponent<EventSystem>();
             }
+
             StandaloneInputModule sim = es.GetComponent<StandaloneInputModule>();
             if (sim == null)
             {
                 sim = es.gameObject.AddComponent<StandaloneInputModule>();
             }
-            sim.forceModuleActive = true;
+
+#if UNITY_WEBGL || WEIXINMINIGAME || UNITY_EDITOR
+            WXTouchInputOverride wxTouch = es.GetComponent<WXTouchInputOverride>();
+            if (wxTouch == null)
+            {
+                wxTouch = es.gameObject.AddComponent<WXTouchInputOverride>();
+            }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (sim.inputOverride == null && wxTouch != null)
+            {
+                sim.inputOverride = wxTouch;
+            }
+#endif
+#endif
+        }
+
+        public bool NeedsStarterRelicChoice()
+        {
+            return Engine != null && Engine.State != null
+                && Engine.State.StarterRelicChoices != null
+                && Engine.State.StarterRelicChoices.Count > 0;
         }
 
         public bool HasBlockingModalOpen()
         {
             if (Engine == null || Engine.State == null) return false;
             var st = Engine.State;
-            return st.StarterRelicChoices.Count > 0
-                || st.PendingShatter != null
+            return st.PendingShatter != null
                 || st.Boss.Active
                 || st.Phase == GamePhase.Victory
                 || st.GameOver
                 || (minimalHud != null && minimalHud.IsGhostModalOpen);
-        }
-
-        private static bool IsPointerOverUi(int fingerId = -1)
-        {
-            EventSystem es = EventSystem.current;
-            if (es == null) return false;
-
-            if (fingerId >= 0 && es.IsPointerOverGameObject(fingerId)) return true;
-
-            int tc = Input.touchCount;
-            for (int i = 0; i < tc; i++)
-            {
-                if (es.IsPointerOverGameObject(Input.GetTouch(i).fingerId)) return true;
-            }
-
-            if (tc == 0 && es.IsPointerOverGameObject()) return true;
-            return false;
         }
 
         private void Update()
@@ -140,10 +148,9 @@ namespace ForgeTax.Workshop
             bool frenzyEnded = Engine.TickFrenzy(Time.deltaTime);
             if (cameraRig != null)
             {
-                cameraRig.SetFrenzyVisual(Engine.State.Frenzy.Active);
+                cameraRig.SetFrenzy(Engine.State.Frenzy.Active);
             }
-            // 巨龙赦免状 / Day 24 boss: run the dragon attacks and the 120 s timer.
-            // Core applies the pardon itself on defeat (fight restarts) or ends the run.
+
             if (Engine.State.Boss.Active)
             {
                 bool pardonHeld = Engine.State.Relics.Contains("dragons_pardon") && !Engine.State.DragonsPardonUsed;
@@ -164,29 +171,168 @@ namespace ForgeTax.Workshop
                 RefreshAll();
             }
 
-            HandleKeyboardInput();
-            HandleTouchInput();
-            HandleMouseWorldClick();
-            HandleHammerHold();
-            HandleHammerReleaseWithoutHold();
-        }
-
-        /// <summary>
-        /// Single taps (HUD strike button, quick clicks) are press + release too: once the input is up
-        /// and nothing is being held, 多巴胺注射器 stacks reset.
-        /// </summary>
-        private void HandleHammerReleaseWithoutHold()
-        {
-            if (_hammerHeld) return;
-            if (Input.touchCount == 0 && (Input.GetMouseButtonUp(0) || Input.GetKeyUp(KeyCode.Space)))
+            if (HasBlockingModalOpen())
             {
-                ReleaseHammerAndSave();
+                if (_hammerHeld) StopHammering();
+                if (cameraRig != null) cameraRig.SetMoveInput(Vector2.zero);
+                UpdateAimedInteractable(null);
+                return;
+            }
+
+            // Combine virtual joystick (mobile UGUI) + optional WASD (Editor/desktop testing)
+            Vector2 move = Vector2.zero;
+            if (minimalHud != null && minimalHud.virtualJoystick != null)
+            {
+                move = minimalHud.virtualJoystick.Value;
+            }
+#if UNITY_EDITOR || UNITY_STANDALONE
+            float kbX = (Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f);
+            float kbY = (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f);
+            if (Mathf.Abs(kbX) > 0.01f || Mathf.Abs(kbY) > 0.01f)
+            {
+                move = new Vector2(kbX, kbY);
+            }
+            if (Input.GetKeyDown(KeyCode.Space) && CanHammerHere())
+            {
+                OnStrikeClicked();
+                BeginHammerHold(true, false);
+            }
+#endif
+            if (cameraRig != null)
+            {
+                cameraRig.SetMoveInput(move);
+            }
+
+            UpdateCenterAimRaycast();
+
+            if (_hammerHeld)
+            {
+                HandleHammerHold();
             }
         }
 
-        // -------------------- Hold-to-forge (多巴胺注射器 stacks / forge speed) --------------------
+        private void UpdateCenterAimRaycast()
+        {
+            Camera cam = Camera.main;
+            if (cam == null)
+            {
+                UpdateAimedInteractable(null);
+                return;
+            }
 
-        /// <summary>Interval between strikes while holding: base interval divided by the relic speed multiplier.</summary>
+            Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            WorkshopInteractable found = null;
+            if (Physics.Raycast(ray, out RaycastHit hit, 5.8f))
+            {
+                found = hit.collider.GetComponentInParent<WorkshopInteractable>();
+            }
+            UpdateAimedInteractable(found);
+        }
+
+        private void UpdateAimedInteractable(WorkshopInteractable next)
+        {
+            if (CurrentAimedInteractable == next) return;
+            CurrentAimedInteractable = next;
+            if (minimalHud != null)
+            {
+                minimalHud.SetAimedInteractable(next, Engine);
+            }
+        }
+
+        // -------------------- UGUI TouchLookPad Callbacks (100% WXTouchInputOverride safe) --------------------
+
+        public void OnTouchLookDelta(Vector2 delta)
+        {
+            if (HasBlockingModalOpen() || cameraRig == null) return;
+            cameraRig.AddLookDelta(delta);
+        }
+
+        public bool CanStartTouchHoldAt(Vector2 screenPos)
+        {
+            if (!CanHammerHere() || Camera.main == null) return false;
+            Ray ray = Camera.main.ScreenPointToRay(screenPos);
+            if (Physics.Raycast(ray, out RaycastHit hit, 8f))
+            {
+                WorkshopInteractable wi = hit.collider.GetComponentInParent<WorkshopInteractable>();
+                if (wi != null) return wi.kind == InteractableKind.Anvil;
+                string n = hit.collider.gameObject.name;
+                if (n.Contains("Anvil") || n.Contains("SwordBlade")) return true;
+            }
+            return false;
+        }
+
+        public void OnTouchWorldTap(Vector2 screenPos)
+        {
+            if (HasBlockingModalOpen() || Camera.main == null) return;
+
+            Ray ray = Camera.main.ScreenPointToRay(screenPos);
+            if (Physics.Raycast(ray, out RaycastHit hit, 12f))
+            {
+                WorkshopInteractable wi = hit.collider.GetComponentInParent<WorkshopInteractable>();
+                if (wi != null)
+                {
+                    InteractWith(wi);
+                    return;
+                }
+
+                string hitName = hit.collider.gameObject.name;
+                if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade")) { OnStrikeClicked(); return; }
+                if (hitName.Contains("Furnace")) { OnPreheatClicked(); return; }
+                if (hitName.Contains("TributeBell")) { OnRingBellClicked(); return; }
+                if (hitName.Contains("AltarTable")) { OnToggleAltarClicked(); return; }
+                if (hitName.Contains("VendingSlot")) { OnInsertSwordToVendingClicked(); return; }
+                if (hitName.Contains("GhostCorner"))
+                {
+                    if (minimalHud != null) minimalHud.ToggleGhostPanel();
+                    return;
+                }
+            }
+        }
+
+        public void InteractWith(WorkshopInteractable wi)
+        {
+            if (wi == null) return;
+            switch (wi.kind)
+            {
+                case InteractableKind.StarterRelic:
+                    if (starterRelicTable != null)
+                    {
+                        string relicId = starterRelicTable.GetRelicIdForSlot(wi.slotIndex);
+                        if (!string.IsNullOrEmpty(relicId))
+                        {
+                            OnSelectStarterRelic(relicId);
+                        }
+                    }
+                    break;
+                case InteractableKind.Anvil:
+                    OnStrikeClicked();
+                    break;
+                case InteractableKind.Furnace:
+                    OnPreheatClicked();
+                    break;
+                case InteractableKind.DragonAltar:
+                    OnToggleAltarClicked();
+                    break;
+                case InteractableKind.TributeBell:
+                    OnRingBellClicked();
+                    break;
+                case InteractableKind.SwordRack:
+                    CycleSword(1);
+                    break;
+                case InteractableKind.VendingInsert:
+                    OnInsertSwordToVendingClicked();
+                    break;
+                case InteractableKind.VendingSlot:
+                    OnBuyRelicClicked(wi.slotIndex);
+                    break;
+                case InteractableKind.GhostMerchant:
+                    if (minimalHud != null) minimalHud.ToggleGhostPanel();
+                    break;
+            }
+        }
+
+        // -------------------- Hammer Hold Loop --------------------
+
         public float GetHammerInterval()
         {
             float mult = Engine.GetForgeSpeedMult(Engine.GetSelectedSword());
@@ -196,18 +342,15 @@ namespace ForgeTax.Workshop
 
         private bool CanHammerHere()
         {
-            return !HasBlockingModalOpen()
-                && (cameraRig == null || cameraRig.CurrentStation == WorkshopStation.AnvilAndProbBoard);
+            return !HasBlockingModalOpen() && !NeedsStarterRelicChoice();
         }
 
-        private void BeginHammerHold(bool fromMouse, bool fromSpace, bool fromTouch = false, bool fromUiButton = false)
+        private void BeginHammerHold(bool fromSpace, bool fromUiButton)
         {
             if (!CanHammerHere()) return;
             if (!_hammerHeld) _holdRepeatTimer = 0f;
             _hammerHeld = true;
-            if (fromMouse) _holdFromMouse = true;
             if (fromSpace) _holdFromSpace = true;
-            if (fromTouch) _holdFromTouch = true;
             if (fromUiButton) _holdFromUiButton = true;
         }
 
@@ -215,14 +358,14 @@ namespace ForgeTax.Workshop
         {
             if (!CanHammerHere()) return;
             OnStrikeClicked();
-            BeginHammerHold(false, false, false, true);
+            BeginHammerHold(false, true);
         }
 
         public void EndButtonHammerHold()
         {
             if (!_holdFromUiButton) return;
             _holdFromUiButton = false;
-            if (!_holdFromMouse && !_holdFromSpace && !_holdFromTouch)
+            if (!_holdFromSpace)
             {
                 _hammerHeld = false;
                 _holdRepeatTimer = 0f;
@@ -233,12 +376,9 @@ namespace ForgeTax.Workshop
         private void HandleHammerHold()
         {
             if (!_hammerHeld) return;
-
-            if (_holdFromMouse && !Input.GetMouseButton(0)) _holdFromMouse = false;
             if (_holdFromSpace && !Input.GetKey(KeyCode.Space)) _holdFromSpace = false;
-            if (_holdFromTouch && Input.touchCount == 0) _holdFromTouch = false;
 
-            if (!_holdFromMouse && !_holdFromSpace && !_holdFromTouch && !_holdFromUiButton)
+            if (!_holdFromSpace && !_holdFromUiButton)
             {
                 _hammerHeld = false;
                 ReleaseHammerAndSave();
@@ -263,13 +403,10 @@ namespace ForgeTax.Workshop
             }
         }
 
-        /// <summary>Stops any hold and resets 多巴胺注射器 stacks (switch sword, leave anvil, ring bell...).</summary>
         private void StopHammering()
         {
             _hammerHeld = false;
-            _holdFromMouse = false;
             _holdFromSpace = false;
-            _holdFromTouch = false;
             _holdFromUiButton = false;
             _holdRepeatTimer = 0f;
             ReleaseHammerAndSave();
@@ -277,212 +414,16 @@ namespace ForgeTax.Workshop
 
         private void ReleaseHammerAndSave()
         {
+            if (Engine == null) return;
             bool hadStacks = false;
             for (int i = 0; i < Engine.State.Swords.Count; i++)
             {
                 if (Engine.State.Swords[i].DopamineStacks != 0) { hadStacks = true; break; }
             }
             Engine.ReleaseHammer();
-            if (hadStacks) SaveAndRefresh();
-        }
-
-        // -------------------- Mobile Touch Gestures & 3D World Interaction --------------------
-
-        private void HandleTouchInput()
-        {
-            int tc = Input.touchCount;
-            if (tc <= 0)
+            if (hadStacks)
             {
-                _touchActive = false;
-                _touchIgnoredUi = false;
-                _touchStartedAnvilHold = false;
-                return;
-            }
-
-            if (HasBlockingModalOpen())
-            {
-                _touchActive = false;
-                _touchIgnoredUi = true;
-                if (_holdFromTouch) StopHammering();
-                return;
-            }
-
-            Touch t = Input.GetTouch(0);
-            if (t.phase == TouchPhase.Began)
-            {
-                if (IsPointerOverUi(t.fingerId))
-                {
-                    _touchActive = false;
-                    _touchIgnoredUi = true;
-                    return;
-                }
-                _touchActive = true;
-                _touchIgnoredUi = false;
-                _touchFingerId = t.fingerId;
-                _touchStartPos = t.position;
-                _touchStartTime = Time.unscaledTime;
-                _touchSwiped = false;
-                _touchStartedAnvilHold = false;
-                return;
-            }
-
-            if (!_touchActive || _touchIgnoredUi || t.fingerId != _touchFingerId) return;
-
-            if (t.phase == TouchPhase.Moved || t.phase == TouchPhase.Stationary)
-            {
-                Vector2 delta = t.position - _touchStartPos;
-                float absX = Mathf.Abs(delta.x);
-                float absY = Mathf.Abs(delta.y);
-
-                if (!_touchSwiped && absX >= swipeThresholdPixels && absX > absY * 1.15f)
-                {
-                    _touchSwiped = true;
-                    if (_touchStartedAnvilHold)
-                    {
-                        _touchStartedAnvilHold = false;
-                        StopHammering();
-                    }
-                    if (delta.x > 0f) TurnLeft();
-                    else TurnRight();
-                    return;
-                }
-
-                // Long-press on the anvil/sword area triggers continuous hold-to-forge
-                if (!_touchSwiped && !_touchStartedAnvilHold && CanHammerHere()
-                    && (Time.unscaledTime - _touchStartTime) >= 0.22f && delta.magnitude < 45f)
-                {
-                    _touchStartedAnvilHold = true;
-                    OnStrikeClicked();
-                    BeginHammerHold(false, false, true, false);
-                }
-                return;
-            }
-
-            if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
-            {
-                if (_touchStartedAnvilHold)
-                {
-                    _touchStartedAnvilHold = false;
-                    _holdFromTouch = false;
-                    if (!_holdFromMouse && !_holdFromSpace && !_holdFromUiButton)
-                    {
-                        _hammerHeld = false;
-                        ReleaseHammerAndSave();
-                    }
-                }
-                else if (!_touchSwiped && t.phase == TouchPhase.Ended)
-                {
-                    HandleWorldTapAt(t.position, false);
-                }
-
-                _touchActive = false;
-                _touchIgnoredUi = false;
-                _touchFingerId = -1;
-            }
-        }
-
-        private void HandleKeyboardInput()
-        {
-            if (HasBlockingModalOpen()) return;
-
-            if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow))
-            {
-                TurnLeft();
-            }
-            else if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow))
-            {
-                TurnRight();
-            }
-            else if (Input.GetKeyDown(KeyCode.Q))
-            {
-                CycleSword(-1);
-            }
-            else if (Input.GetKeyDown(KeyCode.E))
-            {
-                CycleSword(1);
-            }
-            else if (Input.GetKeyDown(KeyCode.F))
-            {
-                OnPreheatClicked();
-            }
-            else if (Input.GetKeyDown(KeyCode.R))
-            {
-                OnUseRegretClockClicked();
-            }
-            else if (Input.GetKeyDown(KeyCode.Space))
-            {
-                if (Engine.State.Boss.Active)
-                {
-                    OnAttackBossClicked(false);
-                }
-                else if (cameraRig == null || cameraRig.CurrentStation == WorkshopStation.AnvilAndProbBoard)
-                {
-                    OnStrikeClicked();
-                    BeginHammerHold(false, true);
-                }
-            }
-        }
-
-        private void HandleMouseWorldClick()
-        {
-            // When real touch input is active, HandleTouchInput owns all 3D taps & swipes.
-            if (Input.touchCount > 0) return;
-            if (HasBlockingModalOpen()) return;
-            if (!Input.GetMouseButtonDown(0)) return;
-            if (IsPointerOverUi()) return;
-
-            HandleWorldTapAt(Input.mousePosition, true);
-        }
-
-        private void HandleWorldTapAt(Vector2 screenPos, bool allowMouseHold)
-        {
-            if (Camera.main == null) return;
-
-            Ray ray = Camera.main.ScreenPointToRay(screenPos);
-            if (Physics.Raycast(ray, out RaycastHit hit, 25f))
-            {
-                string hitName = hit.collider.gameObject.name;
-                if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade"))
-                {
-                    OnStrikeClicked();
-                    if (allowMouseHold) BeginHammerHold(true, false);
-                    return;
-                }
-                if (hitName.Contains("Furnace"))
-                {
-                    OnPreheatClicked();
-                    return;
-                }
-                if (hitName.Contains("TributeBell"))
-                {
-                    OnRingBellClicked();
-                    return;
-                }
-                if (hitName.Contains("AltarTable"))
-                {
-                    OnToggleAltarClicked();
-                    return;
-                }
-                if (hitName.Contains("VendingSlot"))
-                {
-                    OnInsertSwordToVendingClicked();
-                    return;
-                }
-                if (hitName.Contains("GhostCorner"))
-                {
-                    if (workshopAudio == null) workshopAudio = GetComponent<WorkshopAudio>() ?? gameObject.AddComponent<WorkshopAudio>();
-                    if (minimalHud != null) minimalHud.ToggleGhostPanel();
-                    return;
-                }
-            }
-
-            // Friendly mobile fallback: tapping the center 2D sword sprite on the Anvil station strikes even if outside the 3D anvil collider.
-            if (CanHammerHere()
-                && screenPos.x > Screen.width * 0.14f && screenPos.x < Screen.width * 0.86f
-                && screenPos.y > Screen.height * 0.20f && screenPos.y < Screen.height * 0.82f)
-            {
-                OnStrikeClicked();
-                if (allowMouseHold) BeginHammerHold(true, false);
+                SaveAndRefresh();
             }
         }
 
@@ -490,29 +431,31 @@ namespace ForgeTax.Workshop
 
         public void TurnLeft()
         {
-            var before = cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard;
             if (cameraRig != null) cameraRig.TurnLeft();
-            if (cameraRig != null && before == WorkshopStation.AnvilAndProbBoard && cameraRig.CurrentStation != before) StopHammering();
             RefreshAll();
         }
 
         public void TurnRight()
         {
-            var before = cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard;
             if (cameraRig != null) cameraRig.TurnRight();
-            if (cameraRig != null && before == WorkshopStation.AnvilAndProbBoard && cameraRig.CurrentStation != before) StopHammering();
             RefreshAll();
         }
 
         public void CycleSword(int delta)
         {
             var list = Engine.State.Swords;
-            if (list.Count <= 1) return;
+            if (list.Count <= 1)
+            {
+                ShowToast("当前仅有 1 把剑");
+                return;
+            }
             int idx = list.FindIndex(s => s.Id == Engine.State.SelectedSwordId);
             if (idx < 0) idx = 0;
             idx = (idx + delta + list.Count) % list.Count;
             StopHammering();
             Engine.SelectSword(list[idx].Id);
+            var sw = Engine.GetSelectedSword();
+            if (sw != null) ShowToast($"已切换至：+{sw.Level} 剑");
             RefreshAll();
         }
 
@@ -534,6 +477,11 @@ namespace ForgeTax.Workshop
 
         public void OnStrikeClicked()
         {
+            if (NeedsStarterRelicChoice())
+            {
+                ShowToast("请先走向右前方遗物台，点击选择免费初始遗物！");
+                return;
+            }
             if (Engine.State.PendingShatter != null)
             {
                 return;
@@ -554,7 +502,7 @@ namespace ForgeTax.Workshop
             {
                 float mag = res.Outcome == StrikeOutcome.GreatSuccess ? 0.08f
                           : (res.Outcome == StrikeOutcome.Destroy || res.Outcome == StrikeOutcome.PendingShatter ? 0.12f : 0.03f);
-                cameraRig.TriggerShake(0.12f, mag);
+                cameraRig.TriggerShake(mag, 0.12f);
             }
 
             string msg;
@@ -734,7 +682,7 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            if (cameraRig != null) cameraRig.TriggerShake(0.14f, useUltimate ? 0.14f : 0.06f);
+            if (cameraRig != null) cameraRig.TriggerShake(useUltimate ? 0.14f : 0.06f, 0.14f);
             ShowToast(res.Victory ? "屠龙成功！" : $"对巨龙造成 {res.Damage} 伤害！");
             SaveAndRefresh();
         }
@@ -750,7 +698,7 @@ namespace ForgeTax.Workshop
         {
             SaveService.ClearSave();
             Engine.StartNewRun();
-            ShowToast("新轮回开启：第1天免费三选一初始遗物");
+            ShowToast("新轮回开启：请到右前方遗物台选择免费初始遗物");
             SaveAndRefresh();
         }
 
@@ -769,8 +717,13 @@ namespace ForgeTax.Workshop
             if (calendarBoard != null) calendarBoard.Refresh(Engine);
             if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
             if (vendingMachineStation != null) vendingMachineStation.Refresh(Engine);
+            if (starterRelicTable != null) starterRelicTable.Refresh(Engine);
             if (workshopAudio == null) workshopAudio = GetComponent<WorkshopAudio>() ?? gameObject.AddComponent<WorkshopAudio>();
-            if (minimalHud != null) minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
+            if (minimalHud != null)
+            {
+                minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
+                minimalHud.SetAimedInteractable(CurrentAimedInteractable, Engine);
+            }
         }
 
         private void ShowToast(string message)
