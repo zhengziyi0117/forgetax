@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.UI;
 using ForgeTax.Core;
+using ForgeTax.UI;
 
 namespace ForgeTax.Workshop
 {
@@ -47,6 +48,11 @@ namespace ForgeTax.Workshop
         private static readonly Color ColMaintain = new Color(0.62f, 0.90f, 0.49f, 1f); // #9ee67e
         private static readonly Color ColSuccess = new Color(0.48f, 0.83f, 1.00f, 1f);  // #7ad4ff
         private static readonly Color ColGreat = new Color(1.00f, 0.85f, 0.36f, 1f);    // #ffd95c
+
+        private void Awake()
+        {
+            ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
+        }
 
         public void Refresh(ForgeEngine engine)
         {
@@ -154,12 +160,12 @@ namespace ForgeTax.Workshop
                 }
                 else if (sw.Strikes == 0)
                 {
-                    statusBadgeText.text = "按 [F] 熔炉预热（前3锤免碎）  |  按 [空格/左键] 落锤锻造";
+                    statusBadgeText.text = "点「熔炉预热」前3锤免碎  ·  点铁砧或「锻造」落锤";
                     statusBadgeText.color = new Color(0.78f, 0.82f, 0.88f, 1f);
                 }
                 else
                 {
-                    statusBadgeText.text = $"已锻打 {sw.Strikes} 锤  ·  按 [空格/左键] 继续锻打";
+                    statusBadgeText.text = $"已锻打 {sw.Strikes} 锤  ·  点铁砧或长按「锻造」连打";
                     statusBadgeText.color = new Color(0.75f, 0.78f, 0.82f, 1f);
                 }
             }

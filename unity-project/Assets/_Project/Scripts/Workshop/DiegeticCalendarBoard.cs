@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using ForgeTax.Core;
+using ForgeTax.UI;
 
 namespace ForgeTax.Workshop
 {
@@ -50,6 +51,11 @@ namespace ForgeTax.Workshop
             }
 
             return topTag + numStr + mark;
+        }
+
+        private void Awake()
+        {
+            ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
         }
 
         public void Refresh(ForgeEngine engine)

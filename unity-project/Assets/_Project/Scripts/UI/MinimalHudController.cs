@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using ForgeTax.Core;
 using ForgeTax.Workshop;
@@ -6,12 +10,63 @@ using ForgeTax.Workshop;
 namespace ForgeTax.UI
 {
     /// <summary>
-    /// Ultra-minimal ForgeTax-style corner HUD keeping the 3D workshop front and center:
-    /// Corner Gold/Day/Relics readout, Left/Right station turn arrows, compact station action bar,
-    /// and contextual modals only for Starter Relic Pick / Shatter Rescue / Ghost Merchant / Dragon Boss / Endings.
+    /// Pointer hold listener attached to the primary forge button so mobile players can
+    /// tap to strike once or press-and-hold for continuous forging (including 多巴胺注射器 stacks).
+    /// </summary>
+    public sealed class HoldStrikeTrigger : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    {
+        public Action OnHoldStart;
+        public Action OnHoldEnd;
+        public Func<bool> CanHold;
+        private bool _holding;
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (CanHold == null || !CanHold()) return;
+            _holding = true;
+            OnHoldStart?.Invoke();
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            EndHold();
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            EndHold();
+        }
+
+        private void OnDisable()
+        {
+            EndHold();
+        }
+
+        private void EndHold()
+        {
+            if (!_holding) return;
+            _holding = false;
+            OnHoldEnd?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Mobile-first WeChat Mini Game HUD:
+    /// - Full touch interaction (zero PC keyboard hints)
+    /// - Safe area + WeChat top-right capsule avoidance
+    /// - Hold-to-forge support on the primary strike button
+    /// - Wrapped, legible Chinese starter relic cards &amp; modals always layered on top
     /// </summary>
     public sealed class MinimalHudController : MonoBehaviour
     {
+        [Header("Safe-Area Layout Containers")]
+        public RectTransform topCornerStripRect;
+        public RectTransform stationLabelRect;
+        public RectTransform bottomActionBarRect;
+        public RectTransform relicActionBarRect;
+        public RectTransform turnLeftButtonRect;
+        public RectTransform turnRightButtonRect;
+
         [Header("Corner HUD")]
         public Text cornerInfoText;
         public Text stationNameText;
@@ -62,36 +117,122 @@ namespace ForgeTax.UI
         public Text endRunPrimaryLabel;
         public Button endRunRestartButton;
 
+        public bool IsGhostModalOpen => _ghostModalOpen;
+
         private ForgeGameController _controller;
         private WorkshopStation _currentStation;
         private float _toastTimer;
         private bool _ghostModalOpen;
+        private bool _primaryHoldWired;
+        private int _lastScreenW;
+        private int _lastScreenH;
+
+        private void Start()
+        {
+            ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
+            ApplySafeArea();
+        }
 
         public void Bind(ForgeGameController controller)
         {
             _controller = controller;
+            ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
+            ApplySafeArea();
 
-            if (turnLeftButton != null) turnLeftButton.onClick.AddListener(() => _controller.TurnLeft());
-            if (turnRightButton != null) turnRightButton.onClick.AddListener(() => _controller.TurnRight());
-            if (cycleSwordButton != null) cycleSwordButton.onClick.AddListener(() => _controller.CycleSword(1));
+            if (turnLeftButton != null)
+            {
+                turnLeftButton.onClick.RemoveAllListeners();
+                turnLeftButton.onClick.AddListener(() => _controller.TurnLeft());
+            }
+            if (turnRightButton != null)
+            {
+                turnRightButton.onClick.RemoveAllListeners();
+                turnRightButton.onClick.AddListener(() => _controller.TurnRight());
+            }
+            if (cycleSwordButton != null)
+            {
+                cycleSwordButton.onClick.RemoveAllListeners();
+                cycleSwordButton.onClick.AddListener(() => _controller.CycleSword(1));
+            }
 
-            if (primaryActionButton != null) primaryActionButton.onClick.AddListener(OnPrimaryAction);
-            if (secondaryActionButton != null) secondaryActionButton.onClick.AddListener(OnSecondaryAction);
-            if (tertiaryActionButton != null) tertiaryActionButton.onClick.AddListener(OnTertiaryAction);
-            if (crystalBallActionButton != null) crystalBallActionButton.onClick.AddListener(() => _controller.OnUseCrystalBallClicked());
-            if (discardAltarActionButton != null) discardAltarActionButton.onClick.AddListener(() => _controller.OnDiscardTwoFacedAltarClicked());
+            if (primaryActionButton != null)
+            {
+                primaryActionButton.onClick.RemoveAllListeners();
+                primaryActionButton.onClick.AddListener(OnPrimaryAction);
 
-            if (rescueScaleButton != null) rescueScaleButton.onClick.AddListener(() => _controller.OnRescueWithDragonScaleClicked());
-            if (rescueClockButton != null) rescueClockButton.onClick.AddListener(() => _controller.OnUseRegretClockClicked());
-            if (acceptShatterButton != null) acceptShatterButton.onClick.AddListener(() => _controller.OnConfirmShatterClicked());
+                HoldStrikeTrigger hold = primaryActionButton.GetComponent<HoldStrikeTrigger>();
+                if (hold == null) hold = primaryActionButton.gameObject.AddComponent<HoldStrikeTrigger>();
+                hold.CanHold = () => _controller != null
+                    && _currentStation == WorkshopStation.AnvilAndProbBoard
+                    && !_controller.HasBlockingModalOpen();
+                hold.OnHoldStart = () => _controller?.BeginButtonHammerHold();
+                hold.OnHoldEnd = () => _controller?.EndButtonHammerHold();
+                _primaryHoldWired = true;
+            }
+            if (secondaryActionButton != null)
+            {
+                secondaryActionButton.onClick.RemoveAllListeners();
+                secondaryActionButton.onClick.AddListener(OnSecondaryAction);
+            }
+            if (tertiaryActionButton != null)
+            {
+                tertiaryActionButton.onClick.RemoveAllListeners();
+                tertiaryActionButton.onClick.AddListener(OnTertiaryAction);
+            }
+            if (crystalBallActionButton != null)
+            {
+                crystalBallActionButton.onClick.RemoveAllListeners();
+                crystalBallActionButton.onClick.AddListener(() => _controller.OnUseCrystalBallClicked());
+            }
+            if (discardAltarActionButton != null)
+            {
+                discardAltarActionButton.onClick.RemoveAllListeners();
+                discardAltarActionButton.onClick.AddListener(() => _controller.OnDiscardTwoFacedAltarClicked());
+            }
 
-            if (closeGhostButton != null) closeGhostButton.onClick.AddListener(() => { _ghostModalOpen = false; _controller.RefreshAll(); });
+            if (rescueScaleButton != null)
+            {
+                rescueScaleButton.onClick.RemoveAllListeners();
+                rescueScaleButton.onClick.AddListener(() => _controller.OnRescueWithDragonScaleClicked());
+            }
+            if (rescueClockButton != null)
+            {
+                rescueClockButton.onClick.RemoveAllListeners();
+                rescueClockButton.onClick.AddListener(() => _controller.OnUseRegretClockClicked());
+            }
+            if (acceptShatterButton != null)
+            {
+                acceptShatterButton.onClick.RemoveAllListeners();
+                acceptShatterButton.onClick.AddListener(() => _controller.OnConfirmShatterClicked());
+            }
 
-            if (bossSlashButton != null) bossSlashButton.onClick.AddListener(() => _controller.OnAttackBossClicked(false));
-            if (bossUltButton != null) bossUltButton.onClick.AddListener(() => _controller.OnAttackBossClicked(true));
+            if (closeGhostButton != null)
+            {
+                closeGhostButton.onClick.RemoveAllListeners();
+                closeGhostButton.onClick.AddListener(() => { _ghostModalOpen = false; _controller.RefreshAll(); });
+            }
 
-            if (endRunRestartButton != null) endRunRestartButton.onClick.AddListener(() => _controller.OnRestartRunClicked());
-            if (endRunPrimaryButton != null) endRunPrimaryButton.onClick.AddListener(OnEndRunPrimary);
+            if (bossSlashButton != null)
+            {
+                bossSlashButton.onClick.RemoveAllListeners();
+                bossSlashButton.onClick.AddListener(() => _controller.OnAttackBossClicked(false));
+            }
+            if (bossUltButton != null)
+            {
+                bossUltButton.onClick.RemoveAllListeners();
+                bossUltButton.onClick.AddListener(() => _controller.OnAttackBossClicked(true));
+            }
+
+            if (endRunRestartButton != null)
+            {
+                endRunRestartButton.onClick.RemoveAllListeners();
+                endRunRestartButton.onClick.AddListener(() => _controller.OnRestartRunClicked());
+            }
+            if (endRunPrimaryButton != null)
+            {
+                endRunPrimaryButton.onClick.RemoveAllListeners();
+                endRunPrimaryButton.onClick.AddListener(OnEndRunPrimary);
+            }
 
             if (ghostItemButtons != null)
             {
@@ -99,10 +240,114 @@ namespace ForgeTax.UI
                 {
                     int idx = i;
                     if (ghostItemButtons[i] != null)
+                    {
+                        ghostItemButtons[i].onClick.RemoveAllListeners();
                         ghostItemButtons[i].onClick.AddListener(() => _controller.OnBuyGhostItemClicked(idx));
+                    }
                 }
             }
         }
+
+        /// <summary>
+        /// Insets top/side/bottom HUD strips for mobile notches, home indicators, and the
+        /// WeChat Mini Game top-right capsule button (••• / ◎).
+        /// </summary>
+        public void ApplySafeArea()
+        {
+            int sw = Screen.width;
+            int sh = Screen.height;
+            if (sw <= 0 || sh <= 0) return;
+            _lastScreenW = sw;
+            _lastScreenH = sh;
+
+            RectTransform canvasRt = GetComponent<RectTransform>();
+            float canvasW = (canvasRt != null && canvasRt.rect.width > 10f) ? canvasRt.rect.width : 1280f;
+            float canvasH = (canvasRt != null && canvasRt.rect.height > 10f) ? canvasRt.rect.height : 720f;
+
+            Rect sa = Screen.safeArea;
+            float leftInset = Mathf.Max(0f, sa.xMin / sw * canvasW);
+            float rightInset = Mathf.Max(0f, (sw - sa.xMax) / sw * canvasW);
+            float topInset = Mathf.Max(0f, (sh - sa.yMax) / sh * canvasH);
+            float bottomInset = Mathf.Max(0f, sa.yMin / sh * canvasH);
+
+            // Compute WeChat capsule right clearance so the top-right station badge sits cleanly to its left.
+            float capsuleRightClearance = QueryWeChatCapsuleRightClearance(canvasW);
+            float topRightOffset = Mathf.Max(rightInset + 18f, capsuleRightClearance);
+
+            if (topCornerStripRect != null)
+            {
+                topCornerStripRect.anchoredPosition = new Vector2(18f + leftInset, -(14f + topInset));
+            }
+            if (stationLabelRect != null)
+            {
+                stationLabelRect.anchoredPosition = new Vector2(-topRightOffset, -(14f + topInset));
+            }
+            if (turnLeftButtonRect != null)
+            {
+                turnLeftButtonRect.anchoredPosition = new Vector2(44f + leftInset, 0f);
+            }
+            if (turnRightButtonRect != null)
+            {
+                turnRightButtonRect.anchoredPosition = new Vector2(-(44f + rightInset), 0f);
+            }
+            if (bottomActionBarRect != null)
+            {
+                bottomActionBarRect.anchoredPosition = new Vector2(0f, 16f + bottomInset);
+            }
+            if (relicActionBarRect != null)
+            {
+                relicActionBarRect.anchoredPosition = new Vector2(0f, 96f + bottomInset);
+            }
+        }
+
+        private static float QueryWeChatCapsuleRightClearance(float canvasW)
+        {
+            // Default generous clearance for WeChat Mini Game top-right capsule (••• / ◎)
+            float fallback = 188f;
+#if WEIXINMINIGAME && !UNITY_EDITOR
+            try
+            {
+                Type wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
+                if (wxType != null)
+                {
+                    MethodInfo getMenu = wxType.GetMethod("GetMenuButtonBoundingClientRect", BindingFlags.Public | BindingFlags.Static);
+                    MethodInfo getSys = wxType.GetMethod("GetSystemInfoSync", BindingFlags.Public | BindingFlags.Static);
+                    if (getMenu != null && getSys != null)
+                    {
+                        object menuRect = getMenu.Invoke(null, null);
+                        object sysInfo = getSys.Invoke(null, null);
+                        if (menuRect != null && sysInfo != null)
+                        {
+                            double left = ReadNumericMember(menuRect, "left");
+                            double winW = ReadNumericMember(sysInfo, "windowWidth");
+                            if (winW > 100.0 && left > 0.0 && left < winW)
+                            {
+                                float occupiedRight = (float)((winW - left) / winW) * canvasW;
+                                return Mathf.Max(fallback, occupiedRight + 20f);
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to safe static clearance.
+            }
+#endif
+            return fallback;
+        }
+
+#if WEIXINMINIGAME && !UNITY_EDITOR
+        private static double ReadNumericMember(object obj, string name)
+        {
+            Type t = obj.GetType();
+            FieldInfo f = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (f != null) return Convert.ToDouble(f.GetValue(obj));
+            PropertyInfo p = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (p != null) return Convert.ToDouble(p.GetValue(obj, null));
+            return 0.0;
+        }
+#endif
 
         public void ToggleGhostPanel()
         {
@@ -125,6 +370,11 @@ namespace ForgeTax.UI
 
         private void Update()
         {
+            if (Screen.width != _lastScreenW || Screen.height != _lastScreenH)
+            {
+                ApplySafeArea();
+            }
+
             if (_toastTimer > 0f)
             {
                 _toastTimer -= Time.deltaTime;
@@ -144,24 +394,24 @@ namespace ForgeTax.UI
             if (cornerInfoText != null)
             {
                 string mode = st.EndlessMode ? "无尽" : $"契约 {st.Day}/{ForgeData.ContractDays}";
-                cornerInfoText.text = $"第 {st.Day} 天 ({mode})   |   金币 {ForgeData.FormatGold(st.Gold)} G   |   遗物 {st.Relics.Count}/{ForgeData.MaxRelicSlots}   |   怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
+                cornerInfoText.text = $"第 {st.Day} 天 ({mode})  ·  金币 {ForgeData.FormatGold(st.Gold)} G  ·  遗物 {st.Relics.Count}/{ForgeData.MaxRelicSlots}  ·  怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
             }
 
             if (stationNameText != null)
             {
                 switch (station)
                 {
-                    case WorkshopStation.AnvilAndProbBoard: stationNameText.text = "工位 1/4 · 铁砧与概率黑板"; break;
-                    case WorkshopStation.FurnaceAndCalendar: stationNameText.text = "工位 2/4 · 熔炉与24天日历"; break;
-                    case WorkshopStation.DragonAltarAndBell: stationNameText.text = "工位 3/4 · 巨龙铁栏与贡铃"; break;
-                    case WorkshopStation.VendingAndGhost: stationNameText.text = "工位 4/4 · 遗物售卖机与幽灵角"; break;
+                    case WorkshopStation.AnvilAndProbBoard: stationNameText.text = "工位 1/4 · 铁砧"; break;
+                    case WorkshopStation.FurnaceAndCalendar: stationNameText.text = "工位 2/4 · 熔炉日历"; break;
+                    case WorkshopStation.DragonAltarAndBell: stationNameText.text = "工位 3/4 · 巨龙贡台"; break;
+                    case WorkshopStation.VendingAndGhost: stationNameText.text = "工位 4/4 · 遗物商店"; break;
                 }
             }
 
             if (cycleSwordLabel != null)
             {
                 cycleSwordLabel.text = sw != null
-                    ? $"换剑 ({st.Swords.Count}把 · +{sw.Level})"
+                    ? $"选剑 ({st.Swords.Count}把 · +{sw.Level})"
                     : "无可用剑";
             }
 
@@ -175,26 +425,26 @@ namespace ForgeTax.UI
             switch (station)
             {
                 case WorkshopStation.AnvilAndProbBoard:
-                    SetActionBtn(primaryActionButton, primaryActionLabel, "落锤锻造 [Space]", true);
-                    SetActionBtn(secondaryActionButton, secondaryActionLabel, "熔炉预热 [F]", true);
+                    SetActionBtn(primaryActionButton, primaryActionLabel, "锻造 · 长按连打", true);
+                    SetActionBtn(secondaryActionButton, secondaryActionLabel, "熔炉预热", true);
                     // Tertiary stays dedicated to Regret Clockwork (never hijacked by Crystal Ball or Two-Faced Altar).
                     SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"发条回溯 ({engine.GetItemCount("regret_clock")})", engine.GetItemCount("regret_clock") > 0);
                     break;
                 case WorkshopStation.FurnaceAndCalendar:
-                    SetActionBtn(primaryActionButton, primaryActionLabel, "放入熔炉预热 [F]", true);
+                    SetActionBtn(primaryActionButton, primaryActionLabel, "熔炉预热", true);
                     SetActionBtn(secondaryActionButton, secondaryActionLabel, $"星屑充能 ({engine.GetItemCount("cool_stardust")})", engine.GetItemCount("cool_stardust") > 0);
                     SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "返回铁砧", true);
                     break;
                 case WorkshopStation.DragonAltarAndBell:
-                    string altarText = (sw != null && sw.OnAltar) ? "从贡台取回当前剑" : "将当前剑放上贡台";
+                    string altarText = (sw != null && sw.OnAltar) ? "取回当前剑" : "放上贡台";
                     SetActionBtn(primaryActionButton, primaryActionLabel, altarText, sw != null);
-                    SetActionBtn(secondaryActionButton, secondaryActionLabel, "摇响黄铜贡铃（结算今日）", true);
+                    SetActionBtn(secondaryActionButton, secondaryActionLabel, "摇铃纳贡（结算）", true);
                     SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "返回铁砧", true);
                     break;
                 case WorkshopStation.VendingAndGhost:
-                    SetActionBtn(primaryActionButton, primaryActionLabel, $"投入当前剑 (+1剑币, 现有{engine.State.VendingSwordCoins})", sw != null);
-                    SetActionBtn(secondaryActionButton, secondaryActionLabel, $"购买1号遗物 / 刷新({engine.GetRerollCost()}G)", true);
-                    SetActionBtn(tertiaryActionButton, tertiaryActionLabel, engine.State.GhostMerchant.Active ? "幽灵商人货摊 (已到访)" : "激励视频免费刷新", true);
+                    SetActionBtn(primaryActionButton, primaryActionLabel, $"投剑换币 (+1 · 现有{engine.State.VendingSwordCoins})", sw != null);
+                    SetActionBtn(secondaryActionButton, secondaryActionLabel, $"购遗物 / 刷新({engine.GetRerollCost()}G)", true);
+                    SetActionBtn(tertiaryActionButton, tertiaryActionLabel, engine.State.GhostMerchant.Active ? "幽灵货摊 (已到访)" : "免费刷新", true);
                     break;
             }
 
@@ -239,7 +489,10 @@ namespace ForgeTax.UI
             if (_controller == null) return;
             switch (_currentStation)
             {
-                case WorkshopStation.AnvilAndProbBoard: _controller.OnStrikeClicked(); break;
+                case WorkshopStation.AnvilAndProbBoard:
+                    // When HoldStrikeTrigger is wired, OnPointerDown already fired the strike + hold.
+                    if (!_primaryHoldWired) _controller.OnStrikeClicked();
+                    break;
                 case WorkshopStation.FurnaceAndCalendar: _controller.OnPreheatClicked(); break;
                 case WorkshopStation.DragonAltarAndBell: _controller.OnToggleAltarClicked(); break;
                 case WorkshopStation.VendingAndGhost: _controller.OnInsertSwordToVendingClicked(); break;
@@ -259,7 +512,6 @@ namespace ForgeTax.UI
                     break;
                 case WorkshopStation.DragonAltarAndBell: _controller.OnRingBellClicked(); break;
                 case WorkshopStation.VendingAndGhost:
-                    // Buy first affordable unbought relic, otherwise reroll with gold
                     bool bought = false;
                     for (int i = 0; i < _controller.Engine.State.ShopRelics.Count; i++)
                     {
@@ -320,20 +572,42 @@ namespace ForgeTax.UI
 
             // 1. Starter Relic Modal (Day 1 free 3-choose-1)
             bool showStarter = st.StarterRelicChoices.Count > 0;
-            if (starterRelicPanel != null) starterRelicPanel.SetActive(showStarter);
+            if (starterRelicPanel != null)
+            {
+                starterRelicPanel.SetActive(showStarter);
+                if (showStarter) starterRelicPanel.transform.SetAsLastSibling();
+            }
             if (showStarter && starterRelicButtons != null)
             {
+                // Defensively deduplicate choices when rendering cards.
+                var uniqueChoices = new List<string>(st.StarterRelicChoices.Count);
+                for (int c = 0; c < st.StarterRelicChoices.Count; c++)
+                {
+                    string candidate = st.StarterRelicChoices[c];
+                    if (!string.IsNullOrEmpty(candidate) && !uniqueChoices.Contains(candidate))
+                    {
+                        uniqueChoices.Add(candidate);
+                    }
+                }
+
                 for (int i = 0; i < starterRelicButtons.Length; i++)
                 {
                     if (starterRelicButtons[i] == null) continue;
-                    bool has = i < st.StarterRelicChoices.Count;
+                    bool has = i < uniqueChoices.Count;
                     starterRelicButtons[i].gameObject.SetActive(has);
                     if (!has) continue;
-                    string rId = st.StarterRelicChoices[i];
+                    string rId = uniqueChoices[i];
                     var def = ForgeData.GetRelic(rId);
                     if (starterRelicButtonTexts != null && i < starterRelicButtonTexts.Length && starterRelicButtonTexts[i] != null && def != null)
                     {
-                        starterRelicButtonTexts[i].text = $"{def.Name}\n{def.ShortDesc}";
+                        Text cardTxt = starterRelicButtonTexts[i];
+                        cardTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
+                        cardTxt.verticalOverflow = VerticalWrapMode.Truncate;
+                        cardTxt.resizeTextForBestFit = true;
+                        cardTxt.resizeTextMinSize = 13;
+                        cardTxt.resizeTextMaxSize = 20;
+                        cardTxt.raycastTarget = false;
+                        cardTxt.text = $"<b><color=#ffd966>{def.Name}</color></b>\n\n{def.ShortDesc}";
                     }
                     starterRelicButtons[i].onClick.RemoveAllListeners();
                     starterRelicButtons[i].onClick.AddListener(() => _controller.OnSelectStarterRelic(rId));
@@ -342,7 +616,11 @@ namespace ForgeTax.UI
 
             // 2. Pending Shatter Rescue Modal
             bool showRescue = st.PendingShatter != null;
-            if (shatterRescuePanel != null) shatterRescuePanel.SetActive(showRescue);
+            if (shatterRescuePanel != null)
+            {
+                shatterRescuePanel.SetActive(showRescue);
+                if (showRescue) shatterRescuePanel.transform.SetAsLastSibling();
+            }
             if (showRescue && shatterRescueText != null)
             {
                 shatterRescueText.text = $"+{st.PendingShatter.Level} 剑即将碎裂！\n龙鳞：{engine.GetItemCount("dragon_scale")}  |  悔恨发条：{engine.GetItemCount("regret_clock")}";
@@ -352,10 +630,13 @@ namespace ForgeTax.UI
 
             // 3. Ghost Merchant Modal
             bool showGhost = _ghostModalOpen && st.GhostMerchant.Active && !showStarter && !showRescue;
-            if (ghostMerchantPanel != null) ghostMerchantPanel.SetActive(showGhost);
+            if (ghostMerchantPanel != null)
+            {
+                ghostMerchantPanel.SetActive(showGhost);
+                if (showGhost) ghostMerchantPanel.transform.SetAsLastSibling();
+            }
             if (showGhost && ghostItemButtonTexts != null)
             {
-                // Offers are the rolled display list; show at most DisplaySlots and buttonCount.
                 int displaySlots = engine.GetGhostMerchantDisplaySlots();
                 var offers = st.GhostMerchant.Offers;
                 int buttonCount = ghostItemButtons != null ? ghostItemButtons.Length : ghostItemButtonTexts.Length;
@@ -380,12 +661,11 @@ namespace ForgeTax.UI
                     }
                     long price = ForgeData.GetGhostItemPrice(item, st.Day);
                     if (engine.State.Relics.Contains("underworld_regular_pass"))
-                        price = (long)System.Math.Round(price * 0.65);
+                        price = (long)Math.Round(price * 0.65);
                     int stock = st.GhostMerchant.Stock.TryGetValue(item.Id, out int c) ? c : 0;
                     if (ghostItemButtonTexts[i] != null)
                     {
-                        ghostItemButtonTexts[i].text = $"{item.Name} ({ForgeData.FormatGold(price)}G · 余{stock})
-{item.Description}";
+                        ghostItemButtonTexts[i].text = $"{item.Name} ({ForgeData.FormatGold(price)}G · 余{stock})\n{item.Description}";
                     }
                     if (ghostItemButtons != null && i < ghostItemButtons.Length && ghostItemButtons[i] != null)
                     {
@@ -396,7 +676,11 @@ namespace ForgeTax.UI
 
             // 4. Day 24 Dragon Boss Panel
             bool showBoss = st.Boss.Active;
-            if (bossPanel != null) bossPanel.SetActive(showBoss);
+            if (bossPanel != null)
+            {
+                bossPanel.SetActive(showBoss);
+                if (showBoss) bossPanel.transform.SetAsLastSibling();
+            }
             if (showBoss && bossStatusText != null)
             {
                 var bossSw = engine.GetBossSword();
@@ -407,7 +691,11 @@ namespace ForgeTax.UI
 
             // 5. Victory / Game Over Panel
             bool showEnd = st.Phase == GamePhase.Victory || st.GameOver;
-            if (endRunPanel != null) endRunPanel.SetActive(showEnd);
+            if (endRunPanel != null)
+            {
+                endRunPanel.SetActive(showEnd);
+                if (showEnd) endRunPanel.transform.SetAsLastSibling();
+            }
             if (showEnd)
             {
                 if (st.Phase == GamePhase.Victory)
