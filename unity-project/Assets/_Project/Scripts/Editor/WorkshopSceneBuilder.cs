@@ -33,62 +33,66 @@ namespace ForgeTax.Editor
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Warm mobile-readable forge atmosphere (crisp PBR brick walls, ZERO murky fog)
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.44f, 0.37f, 0.31f);
-            DynamicGI.UpdateEnvironment();
-            RenderSettings.fog = false;
-            RenderSettings.fogColor = new Color(0.08f, 0.06f, 0.06f);
-            RenderSettings.fogDensity = 0.001f;
+            // Moody Steam ForgeTax atmosphere (dark charcoal ambient + focused station spot pools).
+            // Kept in WorkshopArtStylePreset to avoid merge conflicts with gameplay/VFX branches.
+            WorkshopArtStylePreset.ApplyMoodyAmbient();
 
             Font uiFont = ForgeFontProvider.GetFont();
 
-            // Shared URP Lit PBR materials with 1024^2 Albedo + Normal maps bound via BindPbrMaps()
+            // Shared URP Lit PBR materials — base create, then stylized palette/maps applied via preset
             Material matDarkForgeStone = CreateUrpMaterial("Mat_DarkForgeStone", new Color(0.68f, 0.58f, 0.50f), 0.04f, 0.20f);
-            BindPbrMaps(matDarkForgeStone, "brick", 0.04f, 0.22f, new Vector2(3.6f, 1.9f), 0.34f);
+            BindPbrMaps(matDarkForgeStone, WorkshopArtStylePreset.ResolveTexturePrefix("brick"), 0.04f, 0.22f, new Vector2(3.6f, 1.9f), 0.34f);
 
             Material matFloorStone = CreateUrpMaterial("Mat_FloorForgeStone", new Color(0.62f, 0.66f, 0.74f), 0.04f, 0.22f);
-            BindPbrMaps(matFloorStone, "slate", 0.04f, 0.22f, new Vector2(5.0f, 5.0f), 0.10f);
+            BindPbrMaps(matFloorStone, WorkshopArtStylePreset.ResolveTexturePrefix("slate"), 0.04f, 0.22f, new Vector2(5.0f, 5.0f), 0.10f);
 
             Material matCeilingStone = CreateUrpMaterial("Mat_CeilingForgeStone", new Color(0.30f, 0.27f, 0.25f), 0.04f, 0.16f);
-            BindPbrMaps(matCeilingStone, "brick", 0.04f, 0.16f, new Vector2(3.5f, 3.5f));
+            BindPbrMaps(matCeilingStone, WorkshopArtStylePreset.ResolveTexturePrefix("brick"), 0.04f, 0.16f, new Vector2(3.5f, 3.5f));
 
             Material matAnvilIron = CreateUrpMaterial("Mat_AnvilCastIron", new Color(0.24f, 0.26f, 0.30f), 0.72f, 0.48f);
-            BindPbrMaps(matAnvilIron, "metal", 0.74f, 0.44f, new Vector2(2.0f, 2.0f));
+            BindPbrMaps(matAnvilIron, WorkshopArtStylePreset.ResolveTexturePrefix("metal"), 0.74f, 0.44f, new Vector2(2.0f, 2.0f));
 
             Material matHammerIron = CreateUrpMaterial("Mat_HammerCastIron", new Color(0.28f, 0.30f, 0.34f), 0.78f, 0.50f);
-            BindPbrMaps(matHammerIron, "metal", 0.80f, 0.48f, new Vector2(2.0f, 2.0f));
+            BindPbrMaps(matHammerIron, WorkshopArtStylePreset.ResolveTexturePrefix("metal"), 0.80f, 0.48f, new Vector2(2.0f, 2.0f));
 
             Material matHammerLeather = CreateUrpMaterial("Mat_HammerLeather", new Color(0.72f, 0.52f, 0.34f), 0.04f, 0.30f);
-            BindPbrMaps(matHammerLeather, "wood", 0.04f, 0.30f, new Vector2(1.5f, 1.5f));
+            BindPbrMaps(matHammerLeather, WorkshopArtStylePreset.ResolveTexturePrefix("wood"), 0.04f, 0.30f, new Vector2(1.5f, 1.5f));
 
             Material matCarvedStone = CreateUrpMaterial("Mat_CarvedGrayStone", new Color(0.68f, 0.65f, 0.61f), 0.04f, 0.22f);
-            BindPbrMaps(matCarvedStone, "brick", 0.04f, 0.22f, new Vector2(1.6f, 1.6f));
+            BindPbrMaps(matCarvedStone, WorkshopArtStylePreset.ResolveTexturePrefix("pale_arch_stone"), 0.04f, 0.22f, new Vector2(1.6f, 1.6f));
 
             Material matMatteIronBar = CreateUrpMaterial("Mat_MatteForgedIron", new Color(0.36f, 0.38f, 0.42f), 0.68f, 0.34f);
-            BindPbrMaps(matMatteIronBar, "metal", 0.68f, 0.34f, new Vector2(2.0f, 2.0f));
+            BindPbrMaps(matMatteIronBar, WorkshopArtStylePreset.ResolveTexturePrefix("metal"), 0.68f, 0.34f, new Vector2(2.0f, 2.0f));
 
             Material matAltarWood = CreateUrpMaterial("Mat_AltarDarkWood", new Color(0.82f, 0.62f, 0.44f), 0.04f, 0.28f);
-            BindPbrMaps(matAltarWood, "wood", 0.04f, 0.28f, new Vector2(1.8f, 1.8f), 0.26f);
+            BindPbrMaps(matAltarWood, WorkshopArtStylePreset.ResolveTexturePrefix("wood"), 0.04f, 0.28f, new Vector2(1.8f, 1.8f), 0.26f);
 
             Material matBellBase = CreateUrpMaterial("Mat_BellDarkBase", new Color(0.30f, 0.32f, 0.36f), 0.52f, 0.36f);
-            BindPbrMaps(matBellBase, "metal", 0.52f, 0.36f, new Vector2(1.5f, 1.5f));
+            BindPbrMaps(matBellBase, WorkshopArtStylePreset.ResolveTexturePrefix("metal"), 0.52f, 0.36f, new Vector2(1.5f, 1.5f));
 
             Material matBrass = CreateUrpMaterial("Mat_Brass", new Color(0.94f, 0.76f, 0.32f), 0.86f, 0.72f);
-            BindPbrMaps(matBrass, "metal", 0.86f, 0.72f, new Vector2(2.0f, 2.0f));
+            BindPbrMaps(matBrass, WorkshopArtStylePreset.ResolveTexturePrefix("metal"), 0.86f, 0.72f, new Vector2(2.0f, 2.0f));
 
             Material matBlade = CreateUrpMaterial("Mat_SwordBlade", new Color(0.80f, 0.83f, 0.88f), 0.90f, 0.78f);
-            BindPbrMaps(matBlade, "metal", 0.90f, 0.78f, new Vector2(2.0f, 2.0f));
+            BindPbrMaps(matBlade, WorkshopArtStylePreset.ResolveTexturePrefix("metal"), 0.90f, 0.78f, new Vector2(2.0f, 2.0f));
 
             Material matPitchBlack = CreateUrpMaterial("Mat_PitchBlack", new Color(0.01f, 0.01f, 0.01f), 0.0f, 0.0f);
             Material matFurnaceGlow = CreateUrpMaterial("Mat_FurnaceEmbers", new Color(0.98f, 0.36f, 0.06f), 0.0f, 0.12f, new Color(1f, 0.38f, 0.08f) * 2.6f);
             Material matDragonRed = CreateUrpMaterial("Mat_DragonRed", new Color(0.88f, 0.06f, 0.05f), 0.0f, 0.40f, new Color(1f, 0.08f, 0.05f) * 2.5f);
 
             Material matVendingBody = CreateUrpMaterial("Mat_VendingIndustrial", new Color(0.22f, 0.24f, 0.27f), 0.55f, 0.30f);
-            BindPbrMaps(matVendingBody, "slate", 0.55f, 0.30f, new Vector2(2.0f, 2.0f));
+            BindPbrMaps(matVendingBody, WorkshopArtStylePreset.ResolveTexturePrefix("metal"), 0.55f, 0.30f, new Vector2(2.0f, 2.0f));
 
             Material matVendingGlass = CreateUrpMaterial("Mat_VendingGlassBay", new Color(0.88f, 0.78f, 0.56f), 0.10f, 0.65f, new Color(0.95f, 0.82f, 0.52f) * 0.65f);
             Material matGhost = CreateUrpMaterial("Mat_GhostMerchant", new Color(0.52f, 0.78f, 0.90f), 0.0f, 0.28f, new Color(0.24f, 0.48f, 0.62f) * 0.52f);
+            Material matHammerRedCord = WorkshopArtStylePreset.EnsureRedCordMaterial(MaterialsDir);
+            Material matSageBay = CreateUrpMaterial("Mat_VendingSageInterior", new Color(0.30f, 0.38f, 0.33f), 0.02f, 0.22f, new Color(0.16f, 0.23f, 0.19f) * 0.55f);
+            // Steam-matched dark palette + stylized PBR maps (before any primitives so all stations inherit them)
+            WorkshopArtStylePreset.ApplyDefaultPaletteToBuilderMaterials(
+                matDarkForgeStone, matFloorStone, matCeilingStone,
+                matAnvilIron, matHammerIron, matHammerLeather, matCarvedStone, matMatteIronBar,
+                matAltarWood, matBellBase, matBrass, matBlade, matVendingBody, matVendingGlass,
+                matGhost, matFurnaceGlow, matDragonRed, matSageBay);
 
             // 1. Workshop Room Shell (1:1 Steam ForgeTax 8.4x8.4 masonry room, overlapped floor/walls so 0 corner light leaks)
             CreateAnchorRoot("WorkshopRoom", Vector3.zero, out GameObject roomPlaceholder);
@@ -199,6 +203,20 @@ namespace ForgeTax.Editor
                 float ay = 1.90f + Mathf.Sin(rad) * 0.68f;
                 CreatePrimitive("DoorArch_" + av, PrimitiveType.Cube, doorRoot.transform, new Vector3(ax, ay, -0.03f), new Vector3(0.26f, 0.24f, 0.20f), matCarvedStone, new Vector3(0f, 0f, angDeg - 90f));
             }
+            // Prefer sculpted stylized ArchedDoor.obj when present (hides primitive stand-in)
+            {
+                var doorInst = TryAttachObjModel(doorRoot.transform, "ArchedDoor.obj", matAltarWood, Vector3.zero, Vector3.zero, Vector3.one);
+                if (doorInst != null)
+                {
+                    WorkshopArtStylePreset.ApplyExtraPartMaterials(
+                        doorInst, "ArchedDoor", matHammerRedCord, null, matPitchBlack, null, matCarvedStone, matAltarWood);
+                    foreach (Transform child in doorRoot.transform)
+                    {
+                        if (child.name.StartsWith("Door_") || child.name.StartsWith("DoorJamb") || child.name.StartsWith("DoorArch"))
+                            child.gameObject.SetActive(false);
+                    }
+                }
+            }
 
             // Spark particle system over anvil
             GameObject sparkObj = new GameObject("AnvilSparks");
@@ -246,6 +264,8 @@ namespace ForgeTax.Editor
             AddInteractable(furnaceBodyObj, InteractableKind.Furnace, 0, "熔炉", "点击预热当前剑胚");
             CreateInteractHitVolume(furnaceRoot.transform, "Furnace_InteractHit", new Vector3(0f, 1.68f, 0.10f), new Vector3(1.96f, 3.35f, 1.52f), InteractableKind.Furnace, 0, "熔炉", "点击预热当前剑胚");
             CreatePrimitive("Furnace_MouthEmbers", PrimitiveType.Cube, furnacePh.transform, new Vector3(0.62f, 0.95f, 0), new Vector3(0.25f, 0.7f, 0.9f), matFurnaceGlow);
+            // Replace flat bright ember blob with multi-chunk coal bed (keeps Furnace_MouthEmbers name for probes)
+            WorkshopArtStylePreset.UpgradeFurnaceCoalPlaceholder(furnacePh.transform, matFurnaceGlow);
             CreateLight("Furnace_WarmLight", LightType.Point, new Vector3(2.25f, 1.25f, 1.85f), Vector3.zero, new Color(1f, 0.46f, 0.14f), 6.5f, 8.8f, stationFurnace.transform);
 
             // 5. Station 2 (South -Z, East/Left half when facing South): Dragon Cage / Tribute Window + Red Slit Eye + 3 Red Dragon Marks + Tribute Counter + Left Gold Bell
@@ -327,7 +347,6 @@ namespace ForgeTax.Editor
 
             // Sage-green BACK interior wall of the 3 open bays (VendingMachine.obj bays are open front AND back).
             // Parented to vendingRoot; sits behind the sculpted bay relics (relics z ~0.02..0.25) and in front of the South wall.
-            Material matSageBay = CreateUrpMaterial("Mat_VendingSageInterior", new Color(0.30f, 0.38f, 0.33f), 0.02f, 0.22f, new Color(0.16f, 0.23f, 0.19f) * 0.55f);
             CreatePrimitive("Vending_SageBayBackWall", PrimitiveType.Cube, vendingRoot.transform, new Vector3(0f, 1.55f, -0.07f), new Vector3(2.40f, 0.92f, 0.02f), matSageBay);
             // VendingMachine.obj side cheeks only reach z=0.07 while the brass bay frames stand at z=0.34..0.39,
             // leaving the bay sides open. Close them with dark chassis-coloured cheeks so the sage back wall never
@@ -425,6 +444,8 @@ namespace ForgeTax.Editor
                     if (inst != null)
                     {
                         AssignPerPartMaterials(inst, b.objName, matDarkForgeStone, matCarvedStone, matAnvilIron, matHammerIron, matHammerLeather, matAltarWood, matBrass, matMatteIronBar, matVendingBody, matFurnaceGlow, matGhost);
+                        WorkshopArtStylePreset.ApplyExtraPartMaterials(
+                            inst, b.objName, matHammerRedCord, matSageBay, matPitchBlack, matVendingGlass, matCarvedStone, matAltarWood);
                         if (b.objName == "Anvil")
                         {
                             // Remove wooden stump & bands from Anvil.obj so clean cast-iron base + anvil_body matches ForgeTax / v9
@@ -435,6 +456,17 @@ namespace ForgeTax.Editor
                                 {
                                     child.gameObject.SetActive(false);
                                 }
+                            }
+                        }
+                        if (b.objName == "Hammer")
+                        {
+                            // Remap grip_rings → red cord (Steam ref_01 distinctive wrapped handle)
+                            foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
+                            {
+                                string n = mr.gameObject.name.ToLowerInvariant();
+                                if (n.Contains("grip") || n.Contains("cord") || n.Contains("handle"))
+                                    mr.sharedMaterial = n.Contains("handle") && !n.Contains("grip") ? matAltarWood : matHammerRedCord;
+                                if (n.Contains("handle")) mr.sharedMaterial = matHammerRedCord;
                             }
                         }
                     }
@@ -448,12 +480,15 @@ namespace ForgeTax.Editor
                 }
             }
 
+            // Final moody spotlight pass (dim directional fill, warm station pools) — modular preset
+            WorkshopArtStylePreset.RetuneNamedLights();
+
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            Debug.Log("[ForgeTax] 工坊主场景已生成并加入 Build Settings：" + ScenePath + " — 直接点击 Play 即可开玩！");
+            Debug.Log("[ForgeTax] 工坊主场景已生成并加入 Build Settings：" + ScenePath + " — stylized art preset applied. 直接点击 Play 即可开玩！");
         }
 
         [MenuItem("ForgeTax/2. 配置 URP 暗黑工坊光照与微信构建预设", false, 2)]
@@ -1514,7 +1549,16 @@ namespace ForgeTax.Editor
 
         private static Texture2D LoadPbrTexture(string fileName, bool isNormalMap)
         {
-            string path = TexturesDir + "/" + fileName;
+            // Prefer Textures/Stylized/ (stone_block_*, dark_timber_*, …) then legacy Textures/
+            string stylizedPath = WorkshopArtStylePreset.StylizedTexturesDir + "/" + fileName;
+            string legacyPath = TexturesDir + "/" + fileName;
+            string path = stylizedPath;
+            if (AssetDatabase.LoadAssetAtPath<Texture2D>(stylizedPath) == null
+                && !File.Exists(Path.GetFullPath(Path.Combine(Application.dataPath, "..", stylizedPath))))
+            {
+                path = legacyPath;
+            }
+
             var importer = AssetImporter.GetAtPath(path) as TextureImporter;
             if (importer != null)
             {
@@ -1529,14 +1573,10 @@ namespace ForgeTax.Editor
                     importer.mipmapEnabled = false;
                     dirty = true;
                 }
-                if (importer.maxTextureSize > 512)
+                // WeChat Mini Game package budget: keep workshop PBR maps ≤1024
+                if (importer.maxTextureSize > 1024)
                 {
-                    importer.maxTextureSize = 512;
-                    dirty = true;
-                }
-                if (importer.textureCompression != TextureImporterCompression.Uncompressed)
-                {
-                    importer.textureCompression = TextureImporterCompression.Uncompressed;
+                    importer.maxTextureSize = 1024;
                     dirty = true;
                 }
                 if (dirty) importer.SaveAndReimport();
@@ -1547,8 +1587,10 @@ namespace ForgeTax.Editor
         private static void BindPbrMaps(Material mat, string prefix, float metallic, float smoothness, Vector2 tiling, float warmBounce = 0.24f)
         {
             if (mat == null) return;
-            Texture2D albedo = LoadPbrTexture(prefix + "_albedo.jpg", false);
-            Texture2D normal = LoadPbrTexture(prefix + "_normal.jpg", true);
+            string resolved = WorkshopArtStylePreset.ResolveTexturePrefix(prefix);
+            Texture2D albedo = LoadPbrTexture(resolved + "_albedo.jpg", false);
+            Texture2D normal = LoadPbrTexture(resolved + "_normal.jpg", true);
+            Texture2D rough = LoadPbrTexture(resolved + "_roughness.jpg", false);
             if (albedo != null)
             {
                 if (mat.HasProperty("_BaseMap")) { mat.SetTexture("_BaseMap", albedo); mat.SetTextureScale("_BaseMap", tiling); }
@@ -1568,14 +1610,20 @@ namespace ForgeTax.Editor
                 mat.SetTexture("_BumpMap", normal);
                 if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 1.15f);
             }
+            if (rough != null && mat.HasProperty("_RoughnessMap"))
+            {
+                mat.SetTexture("_RoughnessMap", rough);
+                if (mat.HasProperty("_RoughnessMapStrength")) mat.SetFloat("_RoughnessMapStrength", 0.55f);
+            }
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (mat.HasProperty("_AmbientFloor")) mat.SetFloat("_AmbientFloor", 0.012f);
             EditorUtility.SetDirty(mat);
         }
 
         private static GameObject TryAttachObjModel(Transform parent, string objFileName, Material fallbackMat, Vector3 localPos, Vector3 localEuler, Vector3 localScale)
         {
-            string path = ModelsDir + "/" + objFileName;
+            string path = WorkshopArtStylePreset.ResolveModelAssetPath(objFileName);
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (prefab == null) return null;
             GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
