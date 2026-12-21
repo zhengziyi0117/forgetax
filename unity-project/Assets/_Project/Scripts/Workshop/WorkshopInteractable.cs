@@ -12,7 +12,8 @@ namespace ForgeTax.Workshop
         SwordRack = 5,
         VendingInsert = 6,
         VendingSlot = 7,
-        GhostMerchant = 8
+        GhostMerchant = 8,
+        FloorSword = 9
     }
 
     /// <summary>
@@ -23,6 +24,7 @@ namespace ForgeTax.Workshop
     {
         public InteractableKind kind;
         public int slotIndex;
+        public int swordId = -1;
         public string displayName;
         public string actionHint;
     }
