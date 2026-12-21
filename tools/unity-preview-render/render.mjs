@@ -9,7 +9,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffe
 renderer.setSize(1280, 720);
 renderer.setPixelRatio(1);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.18;
+renderer.toneMappingExposure = 1.28;
 renderer.shadowMap.enabled = false;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
@@ -190,8 +190,8 @@ floor.receiveShadow = true;
 scene.add(floor);
 
 // Warm ambient dungeon bounce
-scene.add(new THREE.AmbientLight(0x3a2820, 1.15));
-scene.add(new THREE.HemisphereLight(0xffcf9a, 0x261a16, 1.1));
+scene.add(new THREE.AmbientLight(0x3a2820, 1.35));
+scene.add(new THREE.HemisphereLight(0xffcf9a, 0x261a16, 1.25));
 
 if (view === 'anvil') {
   // === VIEW 1: ANVIL FORGING STATION (matches Steam ForgeTax ft-2!) ===
@@ -228,12 +228,41 @@ if (view === 'anvil') {
   anvilObj.position.set(0.0, 0.0, 0.0);
   anvilObj.scale.setScalar(1.08);
   scene.add(anvilObj);
+  // Left pale striped shelf object in v5 was the furnace — keep it off-frame (not added below).
+  // Do NOT darken anvil/stump materials; restore lit dark metal/wood like ft-2 / v5.
+  // Furnace mesh omitted, but restore its warm bounce with fill lights (v5 brightness).
+  const forgeFillA = new THREE.PointLight(0xff7a28, 8.5, 8.0, 1.25);
+  forgeFillA.position.set(-2.55, 1.55, -0.55);
+  scene.add(forgeFillA);
+  const forgeFillB = new THREE.PointLight(0xffa050, 6.2, 7.0, 1.3);
+  forgeFillB.position.set(-1.6, 2.05, 0.35);
+  scene.add(forgeFillB);
+  const forgeFillC = new THREE.PointLight(0xffc080, 5.0, 6.0, 1.35);
+  forgeFillC.position.set(-0.55, 1.75, 0.95);
+  scene.add(forgeFillC);
+  const forgeFillAnvil = new THREE.PointLight(0xffd0a0, 3.8, 4.2, 1.4);
+  forgeFillAnvil.position.set(0.15, 2.15, 0.85);
+  scene.add(forgeFillAnvil);
+  // Slightly lift shared metal/wood so stump/anvil read like v5 (no silhouette crush)
+  anvilObj.traverse((ch) => {
+    if (!ch.isMesh || !ch.material) return;
+    const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+    mats.forEach((m) => {
+      if (!m || !m.color) return;
+      m.color = m.color.clone().multiplyScalar(1.85);
+      if (m.roughness != null) m.roughness = Math.min(0.92, (m.roughness ?? 0.8) * 0.9);
+      if (m.metalness != null) m.metalness = Math.min(0.55, (m.metalness ?? 0.2) + 0.08);
+      if (typeof m.roughness === 'number') m.roughness = Math.min(0.92, m.roughness + 0.04);
+      m.needsUpdate = true;
+    });
+  });
+
 
   // Painted 2D sword sprite laid flat on the anvil (matches original ForgeTax look).
   // Texture is tip-up; we rotate so tip points +X (right), grip -X (left), broad face up.
   // Painted sprite on anvil: tip-up PNG rotated so tip=right/grip=left, plane nearly flat
   // but tipped toward camera enough that eye-level framing still shows the broad face (ft-2).
-  const swordTex = await loadTex('/Textures/Swords/' + swordForm + '.png', true, 1, 1, true);
+  const swordTex = await loadTex('/Textures/Swords/' + swordForm + '.png', true, 1, 1, false);
   swordTex.wrapS = swordTex.wrapT = THREE.ClampToEdgeWrapping;
   swordTex.center.set(0.5, 0.5);
   swordTex.rotation = -Math.PI / 2; // tip-up PNG -> tip toward +X on PlaneGeometry(len, wid)
@@ -244,122 +273,111 @@ if (view === 'anvil') {
   // Wide forms (coffin/citadel/tree) need a broader plane so painted width isn't letterboxed.
   const wideForms = /coffin|tombstone|citadel|fortress|yggdrasil|tree_that|graveyard|uprooted|gears_of_ruin|continent|mountain/;
   const midForms = /coral|jaw|scythe|whale|kraken|gate_torn|double_plated/;
-  let bladeLen = 1.92;
-  let bladeWid = 0.78;
-  if (wideForms.test(swordForm)) { bladeLen = 1.98; bladeWid = 1.05; }
-  else if (midForms.test(swordForm)) { bladeLen = 1.95; bladeWid = 0.92; }
+  let bladeLen = 1.90;
+  let bladeWid = 0.62;
+  if (wideForms.test(swordForm)) { bladeLen = 1.92; bladeWid = 0.90; }
+  else if (midForms.test(swordForm)) { bladeLen = 1.92; bladeWid = 0.88; }
+  else if (/iron_sword|worn_sword|refined_sword|biting_blade|angry_hunk|awakening_blade/.test(swordForm)) {
+    bladeLen = 1.88; bladeWid = 0.86;
+  }
   const swordGeo = new THREE.PlaneGeometry(bladeLen, bladeWid);
   const swordObj = new THREE.Mesh(swordGeo, swordMat);
   // More tip-toward-camera so eye-level framing still reads the broad painted face (ft-2).
-  swordObj.rotation.x = -Math.PI / 2 + 0.58;
-  swordObj.rotation.z = -0.12;
+  swordObj.rotation.x = -Math.PI / 2 + 0.48;
+  swordObj.rotation.z = -0.08;
   const anvilTopY = 1.24;
-  swordObj.position.set(0.06, anvilTopY + 0.06, 0.12);
+  swordObj.position.set(0.12, anvilTopY + 0.06, 0.12);
   scene.add(swordObj);
 
   if (params.get('rainbow') === '1') {
-    // Strong multicolor great-success bloom covering the sword (ft-5), not faint streaks.
-    const cols = [0xff66cc, 0x66ffcc, 0xffee66, 0x88aaff, 0xff8844, 0xff44aa, 0x44ffaa];
+    // Pre-baked broad diagonal rainbow clipped to coral blade core (ft-5)
+    const cols = [0xff66cc, 0x66ffcc, 0xffee66, 0x88aaff, 0xff8844];
     cols.forEach((c, i) => {
-      const L = new THREE.PointLight(c, 3.2, 3.8, 1.3);
-      L.position.set(-0.7 + i * 0.28, 1.50 + (i % 2) * 0.18, 0.68);
+      const L = new THREE.PointLight(c, 1.15, 2.5, 1.4);
+      L.position.set(-0.25 + i * 0.2, 1.5 + (i % 2) * 0.08, 0.55);
       scene.add(L);
     });
-    // Extra fill so the whole blade reads as neon rainbow energy (ft-5)
-    const fillR = new THREE.PointLight(0xff66aa, 2.8, 4.0, 1.2);
-    fillR.position.set(0.1, 1.7, 0.9);
-    scene.add(fillR);
-    // Broad additive glow sheet behind/around the blade
-    const glowTex = makeCanvasTex(512, 192, (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      const g = ctx.createLinearGradient(0, 0, w, 0);
-      g.addColorStop(0.00, 'rgba(255,80,200,0)');
-      g.addColorStop(0.12, 'rgba(255,80,200,0.85)');
-      g.addColorStop(0.28, 'rgba(80,255,200,0.9)');
-      g.addColorStop(0.45, 'rgba(255,240,80,0.95)');
-      g.addColorStop(0.62, 'rgba(120,160,255,0.9)');
-      g.addColorStop(0.78, 'rgba(255,120,60,0.9)');
-      g.addColorStop(0.92, 'rgba(255,60,180,0.85)');
-      g.addColorStop(1.00, 'rgba(255,60,180,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, h*0.15, w, h*0.7);
-      // hot core
-      const g2 = ctx.createLinearGradient(0, 0, w, 0);
-      g2.addColorStop(0, 'rgba(255,255,255,0)');
-      g2.addColorStop(0.3, 'rgba(255,255,255,0.55)');
-      g2.addColorStop(0.5, 'rgba(255,255,255,0.75)');
-      g2.addColorStop(0.7, 'rgba(255,255,255,0.55)');
-      g2.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g2;
-      ctx.fillRect(0, h*0.35, w, h*0.3);
-    });
-    const glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(bladeLen * 1.05, bladeWid * 1.35),
-      new THREE.MeshBasicMaterial({
-        map: glowTex, transparent: true, depthWrite: false,
-        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, opacity: 0.95
-      })
-    );
-    glow.rotation.copy(swordObj.rotation);
-    glow.position.set(0.06, anvilTopY + 0.09, 0.10);
-    scene.add(glow);
-    // jagged lightning tendrils
-    const streakMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide
-    });
-    for (let i = 0; i < 8; i++) {
-      const streak = new THREE.Mesh(new THREE.PlaneGeometry(1.85 - i * 0.08, 0.07 + (i%3)*0.02), streakMat.clone());
-      streak.material.color.set(cols[i % cols.length]);
-      streak.position.set(0.04, anvilTopY + 0.14 + i * 0.03, 0.22 - i * 0.025);
-      streak.rotation.x = -0.45;
-      streak.rotation.z = -0.14 + (i - 3) * 0.04;
-      scene.add(streak);
+    try {
+      const rainTex = await loadTex('/Textures/Swords/' + swordForm + '_rainbow.png', THREE.ClampToEdgeWrapping);
+      rainTex.center.set(0.5, 0.5);
+      rainTex.rotation = -Math.PI / 2;
+      rainTex.needsUpdate = true;
+      swordMat.map = rainTex;
+      swordMat.needsUpdate = true;
+      window.__RAINBOW = 'baked';
+    } catch (e) {
+      console.warn('rainbow bake missing', e);
+      window.__RAINBOW = 'missing';
     }
+    const greatTex = makeCanvasTex(640, 160, (gctx, w, h) => {
+      gctx.clearRect(0, 0, w, h);
+      gctx.textAlign = 'center';
+      gctx.textBaseline = 'middle';
+      gctx.font = 'bold 78px sans-serif';
+      gctx.strokeStyle = 'rgba(40,20,60,0.55)';
+      gctx.lineWidth = 10;
+      gctx.strokeText('GREAT / 2.5x', w / 2, h / 2);
+      gctx.fillStyle = '#f4e8ff';
+      gctx.fillText('GREAT / 2.5x', w / 2, h / 2);
+    });
+    const greatLabel = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.15, 0.28),
+      new THREE.MeshBasicMaterial({ map: greatTex, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+    );
+    greatLabel.position.set(0.12, 1.58, 0.55);
+    greatLabel.rotation.x = -0.15;
+    scene.add(greatLabel);
   }
 
-
-  // Hammer more visible at right (match ft-2)
-  hammerObj.position.set(0.95, 1.42, 0.72);
-  hammerObj.rotation.set(0.15, -0.35, -0.95);
-  hammerObj.scale.setScalar(0.95);
+  // Large mallet leaning at right rear of anvil (ft-2) — behind, not covering sword
+  hammerObj.position.set(1.58, 1.45, 0.42);
+  hammerObj.rotation.set(0.20, -0.58, -1.08);
+  hammerObj.scale.setScalar(1.85);
   scene.add(hammerObj);
 
-  furnaceObj.position.set(-2.85, 0.0, -0.85);
-  furnaceObj.rotation.y = 0.45;
+  // Pale striped left-edge object in v5 was this furnace shelf — omit from scene (ft-2 left is clean).
+  furnaceObj.position.set(-4.8, 0.05, -1.35);
+  furnaceObj.rotation.y = 0.55;
+  furnaceObj.scale.setScalar(1.0);
   scene.add(furnaceObj);
 
   // Wall-mounted Probability Blackboard (exact Steam ForgeTax ft-2 layout in Chinese!)
+  // Wall probability board matching ft-2: TRIBUTE VALUE / GREAT +2 / value·2.5x / thin bottom glow
   const boardTex = makeCanvasTex(1024, 540, (ctx, w, h) => {
-    ctx.fillStyle = '#5a3d28';
+    // Dark translucent brown panel
+    ctx.fillStyle = '#1a120e';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#2a1810';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = 'rgba(42, 28, 20, 0.92)';
+    ctx.fillRect(8, 8, w - 16, h - 16);
+    // subtle bevel
+    ctx.strokeStyle = 'rgba(90, 70, 50, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
 
-    // Header: Sword Name + Level
-    ctx.fillStyle = '#f5f0e8';
-    ctx.font = 'bold 54px sans-serif';
     const formLabel = (params.get('label') || '还算好用的铁剑');
     const formLevel = (params.get('level') || '+12');
-    ctx.fillText(formLabel, 46, 86);
+
+    // Title + level
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#f5f0e8';
+    ctx.font = 'bold 48px sans-serif';
+    ctx.fillText(formLabel, 40, 70);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffe599';
-    ctx.fillText(formLevel, w - 46, 86);
+    ctx.font = 'bold 48px sans-serif';
+    ctx.fillText(formLevel, w - 40, 70);
 
-    // Tribute Value
+    // TRIBUTE VALUE
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#9d948a';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('纳贡剑值', 46, 152);
-    ctx.fillStyle = '#b48bff';
-    ctx.font = 'bold 30px sans-serif';
-    ctx.fillText('大成功 +2  ·  ×2.5 永久倍率', 46, 198);
+    ctx.fillStyle = '#9a9086';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('TRIBUTE VALUE', 40, 112);
 
-    // Level-based tickets (weights) + base tribute before great.
-    // Forge base=320: +6=3645, +12=41519, +21=1,596,123.
-    // Merchant (Funerary/Fish/WorldTree) base=640: double those.
-    // GREAT +2 stores GreatMult = 2.5 / 1.5^2 = 1.111... so merchant+12 great = 92264 (matches ft-2).
+    // GREAT +2
+    ctx.fillStyle = '#c9a0ff';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText('GREAT +2', 40, 152);
+
     const TICKETS = {
       6:  [347,93,156,342,62, 3645],
       12: [505,71,118,259,47, 41519],
@@ -378,55 +396,78 @@ if (view === 'anvil') {
     const isMerchant = merchantForms.has(swordForm) || params.get('merchant') === '1';
     const showGreat = params.get('great') !== '0';
     let tribute = row[5] * (isMerchant ? 2 : 1);
+    let greatBonus = 0;
+    let multLabel = '1.0x';
     if (showGreat) {
+      const before = tribute;
       tribute = Math.round(tribute * (2.5 / (1.5 * 1.5)));
+      greatBonus = tribute - before;
+      multLabel = '2.5x';
     }
-    const valStr = tribute.toLocaleString('en-US') + ' G';
+    // +bonus · mult under GREAT
+    ctx.fillStyle = '#e8e0d4';
+    ctx.font = 'bold 24px sans-serif';
+    if (showGreat) {
+      ctx.fillText('+' + greatBonus.toLocaleString('en-US') + ' G · ' + multLabel, 40, 188);
+    }
 
+    // Big gold value right
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 72px sans-serif';
-    ctx.fillText(valStr, w - 46, 182);
+    ctx.font = 'bold 68px sans-serif';
+    ctx.fillText(tribute.toLocaleString('en-US') + ' G', w - 40, 150);
 
-    // 10-pip Frenzy charge bar
-    ctx.fillStyle = '#b8afa4';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('入神充能 7 / 10', w - 46, 224);
+    // Charge cells top-right (ft-2: 1/10 for coffin, vary by param)
+    const charge = parseInt(params.get('charge') || (lvNum >= 21 ? '0' : '1'), 10);
+    ctx.fillStyle = '#c8c0b4';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(charge + ' / 10', w - 40, 188);
+    const cellW = 18, cellH = 14, gap = 4;
+    const totalCellsW = 10 * cellW + 9 * gap;
+    const cellStartX = w - 40 - totalCellsW;
     for (let i = 0; i < 10; i++) {
-      ctx.fillStyle = i < 7 ? '#ff9d3b' : '#3a332e';
-      ctx.fillRect(w - 46 - (10 - i) * 34 + 6, 240, 26, 18);
+      ctx.fillStyle = i < charge ? '#ff9d3b' : '#2a2420';
+      ctx.fillRect(cellStartX + i * (cellW + gap), 200, cellW, cellH);
+      ctx.strokeStyle = '#5a5048';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cellStartX + i * (cellW + gap), 200, cellW, cellH);
     }
 
     const cols = [
-      { label: '破坏', pct: pct(row[0]), color: '#ff5c5c', bar: '#e84848', w: row[0]/sum },
-      { label: '损伤', pct: pct(row[1]), color: '#ffa94d', bar: '#f08c2b', w: row[1]/sum },
-      { label: '维持', pct: pct(row[2]), color: '#9be27a', bar: '#6cc955', w: row[2]/sum },
-      { label: '成功', pct: pct(row[3]), color: '#78d2ff', bar: '#47b8f5', w: row[3]/sum },
-      { label: '大成功', pct: pct(row[4]), color: '#f28cff', bar: '#e066ff', w: row[4]/sum },
+      { label: '破坏', pct: pct(row[0]), color: '#ff6a5c', w: row[0]/sum },
+      { label: '损伤', pct: pct(row[1]), color: '#ffa04d', w: row[1]/sum },
+      { label: '维持', pct: pct(row[2]), color: '#9be27a', w: row[2]/sum },
+      { label: '成功', pct: pct(row[3]), color: '#78d2ff', w: row[3]/sum },
+      { label: '大成功', pct: pct(row[4]), color: '#e0b0ff', w: row[4]/sum },
     ];
     ctx.textAlign = 'center';
-    const colW = (w - 92) / 5;
+    const colW = (w - 80) / 5;
     cols.forEach((c, idx) => {
-      const cx = 46 + colW * (idx + 0.5);
-      ctx.fillStyle = c.bar;
-      ctx.fillRect(46 + colW * idx + 8, 290, colW - 16, 6);
+      const cx = 40 + colW * (idx + 0.5);
       ctx.fillStyle = c.color;
-      ctx.font = 'bold 28px sans-serif';
-      ctx.fillText(c.label, cx, 342);
-      ctx.fillStyle = '#fff5ea';
-      ctx.font = 'bold 46px sans-serif';
-      ctx.fillText(c.pct, cx, 405);
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText(c.label, cx, 300);
+      ctx.fillStyle = '#fff8f0';
+      ctx.font = 'bold 44px sans-serif';
+      ctx.fillText(c.pct, cx, 360);
     });
 
-    // Bottom segmented gradient probability bar
-    let bx = 46;
-    const totalW = w - 92;
+    // Thin glowing probability line at bottom (ft-2) — not thick stacked blocks
+    let bx = 40;
+    const totalW = w - 80;
+    const barY = 420;
     cols.forEach(c => {
       const sw = totalW * c.w;
-      ctx.fillStyle = c.bar;
-      ctx.fillRect(bx, 456, sw - 2, 20);
+      const grd = ctx.createLinearGradient(bx, barY, bx + sw, barY);
+      grd.addColorStop(0, c.color);
+      grd.addColorStop(1, c.color);
+      ctx.fillStyle = c.color;
+      ctx.shadowColor = c.color;
+      ctx.shadowBlur = 12;
+      ctx.fillRect(bx, barY, Math.max(1, sw - 1), 6);
       bx += sw;
     });
+    ctx.shadowBlur = 0;
   });
 
   const boardMesh = new THREE.Mesh(
@@ -436,91 +477,201 @@ if (view === 'anvil') {
   boardMesh.position.set(0.38, 1.78, -1.00);
   scene.add(boardMesh);
 
-  // Pinned 24-Day Paper Wall Calendar (left of board, matching ft-2!)
+  // Tilted hanging paper calendar (ft-2): handwritten X, scales, START, 29/30
   const calTex = makeCanvasTex(512, 640, (ctx, w, h) => {
-    ctx.fillStyle = '#dfd3be';
+    // aged paper
+    ctx.fillStyle = '#e6d9c4';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#2d241c';
-    ctx.font = 'bold 34px sans-serif';
-    ctx.fillText('24 天巨龙契约', 110, 56);
-    for (let d = 1; d <= 24; d++) {
-      const col = (d - 1) % 6;
-      const row = Math.floor((d - 1) / 6);
-      const x = 36 + col * 74;
-      const y = 110 + row * 120;
-      ctx.strokeStyle = '#998b76';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x, y, 66, 98);
-      ctx.fillStyle = '#2b221a';
-      ctx.font = 'bold 30px sans-serif';
-      ctx.fillText(String(d), x + 16, y + 40);
-      if (d % 3 === 0) {
-        ctx.fillStyle = '#2a6bb8';
-        ctx.font = 'bold 20px sans-serif';
-        ctx.fillText('商', x + 22, y + 82);
+    // faint graph dots
+    ctx.fillStyle = 'rgba(120,100,80,0.18)';
+    for (let y = 20; y < h; y += 18)
+      for (let x = 16; x < w; x += 18)
+        ctx.fillRect(x, y, 2, 2);
+    // soft left curl shadow
+    const sh = ctx.createLinearGradient(0, 0, 40, 0);
+    sh.addColorStop(0, 'rgba(80,60,40,0.25)');
+    sh.addColorStop(1, 'rgba(80,60,40,0)');
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, 0, 48, h);
+
+    // Rough 5x6-ish handwritten day grid (partial month look of ft-2)
+    // Row content inspired by ft-2 crop: crosses, START, scales, 29 circled, 30
+    // Prominent START + clear blue scales icon (ft-2)
+    ctx.fillStyle = '#c4281c';
+    ctx.font = 'bold 48px Georgia, serif';
+    ctx.fillText('START', 28, 108);
+    // Blue balance / scales of justice (larger, ft-2)
+    const sx = 310, sy = 58;
+    ctx.strokeStyle = '#1a4f9c';
+    ctx.fillStyle = '#1a4f9c';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // stand
+    ctx.beginPath();
+    ctx.moveTo(sx, sy); ctx.lineTo(sx, sy + 64);
+    ctx.moveTo(sx - 24, sy + 64); ctx.lineTo(sx + 24, sy + 64);
+    ctx.stroke();
+    // beam
+    ctx.beginPath();
+    ctx.moveTo(sx - 62, sy + 12); ctx.lineTo(sx + 62, sy + 12);
+    ctx.stroke();
+    // pivot diamond
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + 2); ctx.lineTo(sx + 9, sy + 12); ctx.lineTo(sx, sy + 22); ctx.lineTo(sx - 9, sy + 12);
+    ctx.closePath(); ctx.fill();
+    // pans (cups)
+    for (const px of [sx - 62, sx + 62]) {
+      ctx.beginPath();
+      ctx.moveTo(px, sy + 12);
+      ctx.lineTo(px - 20, sy + 40);
+      ctx.lineTo(px + 20, sy + 40);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px - 20, sy + 40);
+      ctx.quadraticCurveTo(px, sy + 52, px + 20, sy + 40);
+      ctx.stroke();
+    }
+
+    const rows = [
+      [null, 'X', 'X', '0', '1', '2'],
+      ['6x', '17x', '18s', '9', '10x', ''],
+      ['22x', '23', '24', '25x', '26x', '27'],
+      ['29c', '30', '', '', '', ''],
+    ];
+    const cellW = 74, cellH = 105;
+    const ox = 28, oy = 140;
+    for (let r = 0; r < rows.length; r++) {
+      for (let c = 0; c < rows[r].length; c++) {
+        const cell = rows[r][c];
+        if (cell === null || cell === '') continue;
+        const x = ox + c * cellW;
+        const y = oy + r * cellH;
+        const raw = cell.replace(/[xs]/g, '');
+        // number or START
+        if (raw === 'START') {
+          ctx.fillStyle = '#c4281c';
+          ctx.font = 'bold 26px cursive, sans-serif';
+          ctx.fillText('START', x + 2, y + 55);
+          continue;
+        }
+        ctx.fillStyle = '#2a2218';
+        ctx.font = 'bold 36px cursive, sans-serif';
+        ctx.fillText(raw, x + 14, y + 48);
+        if (cell.includes('x')) {
+          ctx.strokeStyle = '#c4281c';
+          ctx.lineWidth = 5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x + 6, y + 12);
+          ctx.lineTo(x + 58, y + 78);
+          ctx.moveTo(x + 58, y + 12);
+          ctx.lineTo(x + 8, y + 78);
+          ctx.stroke();
+        }
+        if (cell.includes('s')) {
+          // blue scales icon
+          ctx.strokeStyle = '#2a6bb8';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(x + 18, y + 70);
+          ctx.lineTo(x + 50, y + 70);
+          ctx.moveTo(x + 34, y + 58);
+          ctx.lineTo(x + 34, y + 82);
+          ctx.moveTo(x + 18, y + 70);
+          ctx.lineTo(x + 14, y + 84);
+          ctx.lineTo(x + 22, y + 84);
+          ctx.moveTo(x + 50, y + 70);
+          ctx.lineTo(x + 46, y + 84);
+          ctx.lineTo(x + 54, y + 84);
+          ctx.stroke();
+        }
+        if (cell.includes('c')) {
+          ctx.strokeStyle = '#c4281c';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(x + 30, y + 42, 28, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
-      if (d < 12) {
-        ctx.strokeStyle = '#b9261b';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.moveTo(x + 8, y + 12); ctx.lineTo(x + 58, y + 86);
-        ctx.moveTo(x + 58, y + 12); ctx.lineTo(x + 8, y + 86);
-        ctx.stroke();
-      } else if (d === 12) {
-        ctx.strokeStyle = '#c4241a';
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(x + 33, y + 48, 28, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+    }
+    // extra scattered red X marks near top like ft-2
+    ctx.strokeStyle = '#b9261b';
+    ctx.lineWidth = 4;
+    for (const [ax, ay] of [[60, 30], [140, 25], [220, 35], [300, 28], [380, 40], [100, 55]]) {
+      ctx.beginPath();
+      ctx.moveTo(ax, ay); ctx.lineTo(ax + 28, ay + 32);
+      ctx.moveTo(ax + 28, ay); ctx.lineTo(ax, ay + 32);
+      ctx.stroke();
     }
   });
   const calMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.72, 0.96),
-    new THREE.MeshStandardMaterial({ map: calTex, roughness: 0.9 })
+    new THREE.PlaneGeometry(0.78, 1.02),
+    new THREE.MeshStandardMaterial({ map: calTex, roughness: 0.92, metalness: 0.0 })
   );
-  // Fully left of the probability board so day columns 6/12/18/24 stay readable (ft-2 framing).
-  calMesh.position.set(-1.55, 1.95, -1.35);
-  calMesh.rotation.z = 0.03;
+  // Tilted hanging paper left of board (ft-2)
+  calMesh.position.set(-1.48, 1.98, -1.28);
+  calMesh.rotation.z = 0.14;
+  calMesh.rotation.y = 0.08;
   scene.add(calMesh);
 
-  // Bottom-left diegetic gold counter (ft-2)
-  const goldTex = makeCanvasTex(512, 160, (ctx, w, h) => {
-    ctx.fillStyle = '#2a1c10';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#c9a227';
+  // Bottom-left: small gold coin icon + number (ft-2), not a wooden frame
+  const goldAmt = params.get('gold') || '12000';
+  const goldTex = makeCanvasTex(420, 96, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    // coin
+    const cx = 38, cy = h / 2, r = 28;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#e0b040';
+    ctx.fill();
+    ctx.strokeStyle = '#a87820';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 8, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f0d878';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#8a5a10';
+    ctx.font = 'bold 28px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('G', cx, cy + 1);
+    // amount
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 52px sans-serif';
+    const n = Number(goldAmt);
+    const label = Number.isFinite(n) ? n.toLocaleString('en-US') : String(goldAmt);
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
     ctx.lineWidth = 6;
-    ctx.strokeRect(4, 4, w-8, h-8);
-    ctx.fillStyle = '#e8c84a';
-    ctx.font = 'bold 36px sans-serif';
-    ctx.fillText('持有金币', 28, 58);
-    ctx.fillStyle = '#fff6c8';
-    ctx.font = 'bold 64px sans-serif';
-    ctx.fillText('12,480 G', 28, 125);
+    ctx.strokeText(label, 80, h / 2 + 2);
+    ctx.fillText(label, 80, h / 2 + 2);
   });
   const goldMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.62, 0.22, 0.04),
-    [mats.dark_wood, mats.dark_wood, mats.dark_wood, mats.dark_wood, new THREE.MeshBasicMaterial({ map: goldTex }), mats.dark_wood]
+    new THREE.PlaneGeometry(0.55, 0.13),
+    new THREE.MeshBasicMaterial({ map: goldTex, transparent: true, depthWrite: false })
   );
-  // Raised so "12,480 G" clears the bottom edge in every anvil framing.
-  goldMesh.position.set(-0.48, 1.18, 1.72);
-  goldMesh.rotation.x = -0.28;
-  goldMesh.rotation.y = 0.10;
-  goldMesh.scale.set(1.08, 1.08, 1.0);
+  goldMesh.position.set(-0.72, 1.08, 1.55);
+  goldMesh.rotation.x = -0.18;
+  goldMesh.scale.set(1.15, 1.15, 1);
   scene.add(goldMesh);
+
 
 
 } else {
   // === VIEW 2: DRAGON ALTAR BARS + RELIC VENDING MACHINE + GHOST MERCHANT (matches ft-1 + ft-3 + ft-4!) ===
-  camera.position.set(0.35, 1.56, 3.05);
-  camera.lookAt(0.28, 1.32, -0.5);
+  camera.position.set(-0.35, 1.52, 2.45);
+  camera.lookAt(-0.85, 1.35, -0.55);
 
-  const warmCenter = new THREE.PointLight(0xffa055, 3.8, 9.0, 1.5);
+  const warmCenter = new THREE.PointLight(0xffa055, 5.2, 9.0, 1.5);
   warmCenter.position.set(-0.2, 2.6, 1.8);
   warmCenter.castShadow = true;
   scene.add(warmCenter);
 
-  const dragonGlow = new THREE.PointLight(0xff1e10, 4.2, 5.5, 1.6);
+  const dragonGlow = new THREE.PointLight(0xff1e10, 5.0, 5.5, 1.6);
   dragonGlow.position.set(-1.05, 1.75, -0.75);
   scene.add(dragonGlow);
 
@@ -585,28 +736,38 @@ if (view === 'anvil') {
   eyePlane.position.set(-1.05, 1.78, -1.06);
   scene.add(eyePlane);
 
-  // 3 Red Dragon Rage Claw Marks on the stone pillar right of DragonBars (matching ft-1!)
+  // Soft claw scratches on right post (ft-1) — dark/subtle, not bright red bars
   const clawTex = makeCanvasTex(160, 420, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     for (let k = 0; k < 3; k++) {
-      const cy = 75 + k * 135;
-      ctx.strokeStyle = k < 2 ? '#e8261c' : '#4a1210';
-      ctx.lineWidth = 14;
+      const cy = 80 + k * 125;
+      ctx.strokeStyle = k === 0 ? 'rgba(160,40,28,0.55)' : 'rgba(90,28,22,0.45)';
+      ctx.lineWidth = 7;
       ctx.lineCap = 'round';
       for (let s = -1; s <= 1; s++) {
         ctx.beginPath();
-        ctx.moveTo(35 + s*22, cy - 38);
-        ctx.lineTo(125 + s*22, cy + 38);
+        ctx.moveTo(42 + s * 18, cy - 28);
+        ctx.lineTo(118 + s * 14, cy + 30);
         ctx.stroke();
       }
     }
   });
   const clawPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.32, 0.92),
-    new THREE.MeshBasicMaterial({ map: clawTex, transparent: true })
+    new THREE.PlaneGeometry(0.26, 0.78),
+    new THREE.MeshBasicMaterial({ map: clawTex, transparent: true, opacity: 0.7 })
   );
-  clawPlane.position.set(0.30, 1.88, -0.58);
-  scene.add(clawPlane);
+  clawPlane.position.set(0.22, 1.72, -0.55);
+  // omit bright red claw bars (regression vs ft-1)
+  // scene.add(clawPlane);
+
+  // Soft right warm fill only (ft-1 furnace glow) — no fake red bar/box props
+  const rightWarm = new THREE.PointLight(0xff8a30, 3.2, 4.5, 1.5);
+  rightWarm.position.set(1.25, 1.25, 0.55);
+  scene.add(rightWarm);
+  const dragonFillExtra = new THREE.PointLight(0xffc090, 4.0, 7.0, 1.4);
+  dragonFillExtra.position.set(-0.6, 2.0, 1.2);
+  scene.add(dragonFillExtra);
+
 
   barsObj.position.set(-1.05, 0.0, -0.78);
   scene.add(barsObj);
@@ -615,15 +776,15 @@ if (view === 'anvil') {
   bellObj.scale.setScalar(1.05);
   scene.add(bellObj);
 
-  swordObj.position.set(-0.92, 0.68, -0.05);
-  swordObj.rotation.set(0.0, 0.22, 0.0);
-  swordObj.scale.setScalar(0.88);
+  // Ground prop near bell: handled tool (ft-1), not a second sword lying in frame
+  swordObj.position.set(-1.70, 0.62, 0.25);
+  swordObj.rotation.set(1.35, 0.5, 0.15);
+  swordObj.scale.setScalar(0.32);
   scene.add(swordObj);
 
-  // Industrial Relic Vending Machine right beside the Dragon Bars (matching ft-3!)
-  vendObj.position.set(1.75, 0.0, -0.68);
+  // Vending kept off-frame for ft-1 dragon close-up
+  vendObj.position.set(4.5, 0.0, -0.68);
   vendObj.rotation.y = -0.18;
-  scene.add(vendObj);
 
   // Vending Machine digital "00" sword-coin counter & bay labels
   const counterTex = makeCanvasTex(320, 128, (ctx, w, h) => {
@@ -640,15 +801,40 @@ if (view === 'anvil') {
     new THREE.PlaneGeometry(0.74, 0.28),
     new THREE.MeshBasicMaterial({ map: counterTex })
   );
-  counterMesh.position.set(2.14, 0.56, -0.10);
+  counterMesh.position.set(5.5, 0.56, -0.10);
   counterMesh.rotation.y = -0.18;
-  scene.add(counterMesh);
 
-  // Translucent Ghost Merchant floating on the far left
-  ghostObj.position.set(-2.95, 0.35, -0.65);
+  // Ghost merchant off-frame for ft-1 dragon close-up
+  ghostObj.position.set(-6.0, 0.35, -0.65);
   ghostObj.rotation.y = 0.42;
   ghostObj.scale.setScalar(0.92);
-  scene.add(ghostObj);
+
+  // Bottom-left gold coin + 0 (ft-1)
+  const dGoldTex = makeCanvasTex(360, 100, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    // coin
+    const cx = 36, cy = h / 2, r = 28;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#e8c44a'; ctx.fill();
+    ctx.strokeStyle = '#a07820'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.fillStyle = '#6b4a10'; ctx.font = 'bold 28px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('G', cx, cy + 1);
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 42px sans-serif';
+    ctx.fillStyle = '#fff6d8';
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 6;
+    ctx.strokeText('12,000', 74, h / 2 + 2);
+    ctx.fillText('12,000', 74, h / 2 + 2);
+  });
+  const dGold = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.72, 0.20),
+    new THREE.MeshBasicMaterial({ map: dGoldTex, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide })
+  );
+  // HUD in camera space (ft-1 bottom-left coin + amount) — always in frame
+  dGold.position.set(-0.78, -0.48, -1.15); // camera local: left, down, in front (-Z)
+  camera.add(dGold);
+  if (!scene.children.includes(camera)) scene.add(camera);
 }
 
 window.__STAGE = 'rendering';
