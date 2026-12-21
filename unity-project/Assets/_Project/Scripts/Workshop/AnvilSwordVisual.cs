@@ -5,22 +5,28 @@ using ForgeTax.Core;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Swaps the anvil sword mesh to the PeakLevel form, applies grade glow,
-    /// and a great-success rainbow emissive pulse matching the Steam reference.
+    /// Shows the PeakLevel sword form as a painted sprite plane on the anvil
+    /// (matching Steam ForgeTax diegetic 2D art), with grade glow and great-success rainbow.
+    /// Falls back to mesh Resources/Swords/&lt;id&gt; if no sprite is found.
     /// </summary>
     public sealed class AnvilSwordVisual : MonoBehaviour
     {
         [Header("Scene References")]
         public Renderer bladeRenderer;
+        public SpriteRenderer swordSprite;
         public Transform swordRoot;
         public Transform hammerPivot;
         public ParticleSystem sparkParticles;
         public Light swordGlowLight;
 
-        [Header("Form Meshes (optional; Resources/Swords/<id> or assigned)")]
+        [Header("Form Meshes (optional fallback)")]
         public MeshFilter formMeshFilter;
         public List<Mesh> formMeshes = new List<Mesh>();
         public List<string> formMeshIds = new List<string>();
+
+        [Header("Sprite layout (anvil broad-face)")]
+        [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(82f, 90f, -8f);
+        [SerializeField] private float _spriteScale = 0.95f;
 
         [Header("Hammer Animation")]
         [SerializeField] private float _hammerRestAngle = -38f;
@@ -29,10 +35,12 @@ namespace ForgeTax.Workshop
 
         private float _swingProgress;
         private Material _runtimeBladeMat;
+        private Material _runtimeSpriteMat;
         private string _loadedFormId;
         private float _rainbowTimer;
         private bool _rainbowActive;
         private readonly Dictionary<string, Mesh> _meshById = new Dictionary<string, Mesh>();
+        private readonly Dictionary<string, Sprite> _spriteById = new Dictionary<string, Sprite>();
 
         private void Awake()
         {
@@ -41,7 +49,13 @@ namespace ForgeTax.Workshop
                 _runtimeBladeMat = bladeRenderer.material;
                 if (formMeshFilter == null) formMeshFilter = bladeRenderer.GetComponent<MeshFilter>();
             }
-            if (swordRoot == null && bladeRenderer != null) swordRoot = bladeRenderer.transform.parent;
+            if (swordSprite != null)
+                _runtimeSpriteMat = swordSprite.material;
+            if (swordRoot == null)
+            {
+                if (swordSprite != null) swordRoot = swordSprite.transform;
+                else if (bladeRenderer != null) swordRoot = bladeRenderer.transform.parent;
+            }
             for (int i = 0; i < formMeshIds.Count && i < formMeshes.Count; i++)
             {
                 if (formMeshes[i] != null && !string.IsNullOrEmpty(formMeshIds[i]))
@@ -51,9 +65,9 @@ namespace ForgeTax.Workshop
 
         public void UpdateSwordAppearance(Sword sword, bool frenzyActive)
         {
-            if (bladeRenderer == null) return;
             bool hasSword = sword != null;
-            bladeRenderer.gameObject.SetActive(hasSword);
+            if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(hasSword && swordSprite == null);
+            if (swordSprite != null) swordSprite.gameObject.SetActive(hasSword);
             if (!hasSword)
             {
                 if (swordGlowLight != null) swordGlowLight.intensity = 0f;
@@ -61,11 +75,10 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            ApplyFormMesh(sword);
+            ApplyForm(sword);
 
             Color emissionColor;
             float intensity;
-
             if (_rainbowActive)
             {
                 float t = _rainbowTimer * 2.2f;
@@ -108,13 +121,18 @@ namespace ForgeTax.Workshop
                 intensity = 0.25f + sword.PeakLevel * 0.15f;
             }
 
-            if (_runtimeBladeMat == null) _runtimeBladeMat = bladeRenderer.material;
+            if (_runtimeSpriteMat != null)
+            {
+                _runtimeSpriteMat.EnableKeyword("_EMISSION");
+                _runtimeSpriteMat.SetColor("_EmissionColor", emissionColor * intensity * 0.35f);
+                if (swordSprite != null)
+                    swordSprite.color = Color.Lerp(Color.white, emissionColor, Mathf.Clamp01(intensity * 0.08f));
+            }
             if (_runtimeBladeMat != null)
             {
                 _runtimeBladeMat.EnableKeyword("_EMISSION");
                 _runtimeBladeMat.SetColor("_EmissionColor", emissionColor * intensity);
             }
-
             if (swordGlowLight != null)
             {
                 swordGlowLight.color = emissionColor;
@@ -122,16 +140,54 @@ namespace ForgeTax.Workshop
             }
         }
 
-        private void ApplyFormMesh(Sword sword)
+        private void ApplyForm(Sword sword)
         {
             var form = sword.GetCurrentForm();
-            if (form == null || formMeshFilter == null) return;
+            if (form == null) return;
             if (_loadedFormId == form.Id) return;
 
+            // Prefer painted sprite from Resources/Swords/<id>
+            Sprite spr = null;
+            if (!_spriteById.TryGetValue(form.Id, out spr) || spr == null)
+            {
+                spr = Resources.Load<Sprite>("Swords/" + form.Id);
+                if (spr == null)
+                {
+                    var tex = Resources.Load<Texture2D>("Swords/" + form.Id);
+                    if (tex != null)
+                    {
+                        tex.filterMode = FilterMode.Point;
+                        spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 256f);
+                    }
+                }
+                if (spr != null) _spriteById[form.Id] = spr;
+            }
+
+            if (spr != null && swordSprite != null)
+            {
+                swordSprite.sprite = spr;
+                if (spr.texture != null) spr.texture.filterMode = FilterMode.Point;
+                if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(false);
+                swordSprite.gameObject.SetActive(true);
+                if (swordRoot != null)
+                {
+                    swordRoot.localEulerAngles = _spriteLocalEuler;
+                    float s = _spriteScale;
+                    if (form.Id.Contains("coffin") || form.Id.Contains("tombstone") || form.Id.Contains("yggdrasil") || form.Id.Contains("citadel") || form.Id.Contains("fortress"))
+                        s *= 1.05f;
+                    else if (form.Id.Contains("nail") || form.Id.Contains("branch") || form.Id.Contains("worn"))
+                        s *= 0.92f;
+                    swordRoot.localScale = Vector3.one * s;
+                }
+                _loadedFormId = form.Id;
+                return;
+            }
+
+            // Mesh fallback
+            if (formMeshFilter == null) return;
             Mesh mesh = null;
             if (!_meshById.TryGetValue(form.Id, out mesh) || mesh == null)
             {
-                // Editor/runtime: try Resources folder Swords/<id>
                 var res = Resources.Load<Mesh>("Swords/" + form.Id);
                 if (res != null) mesh = res;
             }
@@ -139,16 +195,10 @@ namespace ForgeTax.Workshop
             {
                 formMeshFilter.sharedMesh = mesh;
                 _loadedFormId = form.Id;
-                // Broad-face tilt toward workshop camera (matches preview render.mjs)
                 if (swordRoot != null)
                     swordRoot.localEulerAngles = new Vector3(22f, 0f, 0f);
-                // Scale wide forms (coffin/coral) vs slim blades relative to anvil face
-                float s = 1f;
-                if (form.Id.Contains("coffin") || form.Id.Contains("tombstone") || form.Id.Contains("altar"))
-                    s = 0.92f;
-                else if (form.Id.Contains("nail") || form.Id.Contains("branch"))
-                    s = 1.15f;
-                formMeshFilter.transform.localScale = Vector3.one * s;
+                if (swordSprite != null) swordSprite.gameObject.SetActive(false);
+                if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(true);
             }
         }
 
@@ -171,7 +221,6 @@ namespace ForgeTax.Workshop
                     main.startColor = new Color(0.35f, 0.82f, 1f);
                 else
                     main.startColor = new Color(1f, 0.58f, 0.18f);
-
                 int count = outcome == StrikeOutcome.GreatSuccess ? 32 : (outcome == StrikeOutcome.Destroy ? 40 : 18);
                 sparkParticles.Emit(count);
             }

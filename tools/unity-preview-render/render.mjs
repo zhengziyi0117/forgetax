@@ -21,12 +21,17 @@ scene.fog = new THREE.FogExp2(0x080505, 0.065);
 const camera = new THREE.PerspectiveCamera(46, 1280 / 720, 0.05, 50);
 
 const texLoader = new THREE.TextureLoader();
-async function loadTex(url, srgb = false, repX = 1, repY = 1) {
+async function loadTex(url, srgb = false, repX = 1, repY = 1, nearest = false) {
   return new Promise((resolve, reject) => {
     texLoader.load(url, t => {
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(repX, repY);
       if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      if (nearest) {
+        t.magFilter = THREE.NearestFilter;
+        t.minFilter = THREE.NearestFilter;
+        t.generateMipmaps = false;
+      }
       resolve(t);
     }, undefined, reject);
   });
@@ -192,8 +197,10 @@ if (view === 'anvil') {
   // === VIEW 1: ANVIL FORGING STATION (matches Steam ForgeTax ft-2!) ===
   // High angled view so sword broad face (XZ) reads like Steam ft-2 / ft-5
   // ForgeTax ft-2 framing: eye-level/slightly high, wall + calendar + board + anvil lower half
-  camera.position.set(0.05, 1.78, 2.20);
-  camera.lookAt(0.05, 1.32, -0.15);
+  // Higher 3/4 view so a flat-on-anvil sword shows its broad painted face (ft-2).
+  // Eye-level first-person framing matching ft-2 / earlier v4 (NOT steep top-down).
+  camera.position.set(0.18, 1.85, 3.15);
+  camera.lookAt(0.12, 1.30, -0.25);
 
   const keyLight = new THREE.PointLight(0xffa458, 5.2, 8.5, 1.5);
   keyLight.position.set(-0.9, 2.35, 1.3);
@@ -212,12 +219,8 @@ if (view === 'anvil') {
   scene.add(coolFill);
 
   const swordForm = params.get('sword') || 'decent_iron_sword';
-  const swordPath = swordForm === 'default'
-    ? '/Models/Sword.obj'
-    : ('/Models/Swords/' + swordForm + '.obj');
-  const [anvilObj, swordObj, hammerObj, furnaceObj] = await Promise.all([
+  const [anvilObj, hammerObj, furnaceObj] = await Promise.all([
     loadOBJ('/Models/Anvil.obj'),
-    loadOBJ(swordPath),
     loadOBJ('/Models/Hammer.obj'),
     loadOBJ('/Models/Furnace.obj')
   ]);
@@ -226,47 +229,57 @@ if (view === 'anvil') {
   anvilObj.scale.setScalar(1.08);
   scene.add(anvilObj);
 
-  // Center sword on anvil face (anvil top ~ y=1.15 after scale; face center x~0.12)
-  // Measure sword bounds and place so it sits ON the anvil, readable, no hammer intersection.
-  swordObj.updateMatrixWorld(true);
-  const sb = new THREE.Box3().setFromObject(swordObj);
-  const ssize = new THREE.Vector3(); sb.getSize(ssize);
-  const scenter = new THREE.Vector3(); sb.getCenter(scenter);
-  const anvilTopY = 1.22;
-  const anvilCenterX = 0.12;
-  // Scale large forms relative to anvil (~1.6 wide face); keep small forms readable
-  let sScale = 1.0;
-  if (ssize.x > 1.7) sScale = 1.55 / ssize.x;
-  else if (ssize.x < 1.0) sScale = 1.05;
-  // Tall forms (citadel/tree) shrink a bit so they don't explode the frame
-  if (ssize.y > 0.55) sScale = Math.min(sScale, 0.55 / ssize.y * 0.9);
-  swordObj.scale.setScalar(sScale);
-  swordObj.position.set(0, 0, 0);
-  swordObj.updateMatrixWorld(true);
-  const sb2 = new THREE.Box3().setFromObject(swordObj);
-  const sc2 = new THREE.Vector3(); sb2.getCenter(sc2);
-  const smin = sb2.min;
-  swordObj.position.set(anvilCenterX - sc2.x, anvilTopY - smin.y, 0.02 - sc2.z);
-  // Slight tip only — meshes authored flat (Y=thick); camera height shows the broad face
-  swordObj.rotation.set(0.38, 0.0, 0.0); // tip so broad face (XZ) reads vs edge
-  if (params.get('rainbow') === '1') {
-    // Soft rainbow rim lights only — do NOT tint base materials (ivory/coral must stay readable)
-    const rainbow = new THREE.PointLight(0xff88ee, 1.1, 3.5, 1.5);
-    rainbow.position.set(0.35, 1.75, 0.65);
-    scene.add(rainbow);
-    const rainbow2 = new THREE.PointLight(0x66ffcc, 0.9, 3.5, 1.5);
-    rainbow2.position.set(-0.35, 1.65, 0.55);
-    scene.add(rainbow2);
-    const rainbow3 = new THREE.PointLight(0xffee66, 0.7, 3.0, 1.6);
-    rainbow3.position.set(0.55, 1.8, 0.15);
-    scene.add(rainbow3);
-  }
+  // Painted 2D sword sprite laid flat on the anvil (matches original ForgeTax look).
+  // Texture is tip-up; we rotate so tip points +X (right), grip -X (left), broad face up.
+  // Painted sprite on anvil: tip-up PNG rotated so tip=right/grip=left, plane nearly flat
+  // but tipped toward camera enough that eye-level framing still shows the broad face (ft-2).
+  const swordTex = await loadTex('/Textures/Swords/' + swordForm + '.png', true, 1, 1, true);
+  swordTex.wrapS = swordTex.wrapT = THREE.ClampToEdgeWrapping;
+  swordTex.center.set(0.5, 0.5);
+  swordTex.rotation = -Math.PI / 2; // tip-up PNG -> tip toward +X on PlaneGeometry(len, wid)
+  swordTex.needsUpdate = true;
+  const swordMat = new THREE.MeshBasicMaterial({
+    map: swordTex, transparent: true, alphaTest: 0.08, side: THREE.DoubleSide, depthWrite: false
+  });
+  const bladeLen = 1.85; // span most of anvil left-right without overflowing UI
+  const bladeWid = 0.72;
+  const swordGeo = new THREE.PlaneGeometry(bladeLen, bladeWid);
+  const swordObj = new THREE.Mesh(swordGeo, swordMat);
+  // Nearly flat on anvil (X ~ -90deg) with ~25deg tip toward camera so eye-level sees broad face
+  swordObj.rotation.x = -Math.PI / 2 + 0.42;
+  swordObj.rotation.z = -0.14; // slight diagonal like ft-2
+  const anvilTopY = 1.24;
+  swordObj.position.set(0.08, anvilTopY + 0.04, 0.08);
   scene.add(swordObj);
 
-  // Hammer rests to the RIGHT of the anvil, raised so it does not clip the blade tip
-  hammerObj.position.set(1.05, 1.38, 0.55);
-  hammerObj.rotation.set(0.25, -0.55, -1.05);
-  hammerObj.scale.setScalar(0.82);
+  if (params.get('rainbow') === '1') {
+    // Rainbow great-success: colored lights + soft streaks over the sword (ft-5), NOT a slab.
+    const cols = [0xff66cc, 0x66ffcc, 0xffee66, 0x88aaff, 0xff8844];
+    cols.forEach((c, i) => {
+      const L = new THREE.PointLight(c, 1.35, 2.8, 1.6);
+      L.position.set(-0.55 + i * 0.32, 1.55 + (i % 2) * 0.12, 0.55);
+      scene.add(L);
+    });
+    // thin additive streak ribbons above the blade (not a full under-slab)
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+    });
+    for (let i = 0; i < 5; i++) {
+      const streak = new THREE.Mesh(new THREE.PlaneGeometry(1.7 - i * 0.12, 0.045), streakMat.clone());
+      streak.material.color.set(cols[i]);
+      streak.position.set(0.05, anvilTopY + 0.12 + i * 0.025, 0.18 - i * 0.02);
+      streak.rotation.x = -0.35;
+      streak.rotation.z = -0.12 + i * 0.03;
+      scene.add(streak);
+    }
+  }
+
+
+  // Hammer more visible at right (match ft-2)
+  hammerObj.position.set(0.95, 1.42, 0.72);
+  hammerObj.rotation.set(0.15, -0.35, -0.95);
+  hammerObj.scale.setScalar(0.95);
   scene.add(hammerObj);
 
   furnaceObj.position.set(-2.85, 0.0, -0.85);
@@ -300,7 +313,10 @@ if (view === 'anvil') {
     ctx.font = 'bold 30px sans-serif';
     ctx.fillText('大成功 +2  ·  ×2.5 永久倍率', 46, 198);
 
-    // Level-based tickets/value (ForgeTax base table)
+    // Level-based tickets (weights) + base tribute before great.
+    // Forge base=320: +6=3645, +12=41519, +21=1,596,123.
+    // Merchant (Funerary/Fish/WorldTree) base=640: double those.
+    // GREAT +2 stores GreatMult = 2.5 / 1.5^2 = 1.111... so merchant+12 great = 92264 (matches ft-2).
     const TICKETS = {
       6:  [347,93,156,342,62, 3645],
       12: [505,71,118,259,47, 41519],
@@ -310,7 +326,19 @@ if (view === 'anvil') {
     const row = TICKETS[lvNum] || TICKETS[12];
     const sum = row[0]+row[1]+row[2]+row[3]+row[4];
     const pct = (n) => ((1000*n/sum)/10).toFixed(1) + '%';
-    const valStr = row[5].toLocaleString('en-US') + ' G';
+    const merchantForms = new Set([
+      'coffin_lid_greatsword','coral_altar_blade','rusty_coffin_nail','shroud_wrapped_grave_knife',
+      'gravediggers_shovel','broken_tombstone_greatsword','bell_that_wakes_the_dead',
+      'torch_of_wandering_souls','gravekeepers_scythe','uprooted_grave','graveyard_of_the_dead',
+      'key_to_the_underworld','yggdrasil','fallen_branch','fish_skewer','kraken_tentacle'
+    ]);
+    const isMerchant = merchantForms.has(swordForm) || params.get('merchant') === '1';
+    const showGreat = params.get('great') !== '0';
+    let tribute = row[5] * (isMerchant ? 2 : 1);
+    if (showGreat) {
+      tribute = Math.round(tribute * (2.5 / (1.5 * 1.5)));
+    }
+    const valStr = tribute.toLocaleString('en-US') + ' G';
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffffff';
@@ -362,7 +390,7 @@ if (view === 'anvil') {
     new THREE.BoxGeometry(1.48, 0.88, 0.05),
     [mats.oak, mats.oak, mats.oak, mats.oak, new THREE.MeshBasicMaterial({ map: boardTex }), mats.dark_wood]
   );
-  boardMesh.position.set(0.42, 1.92, -1.05);
+  boardMesh.position.set(0.38, 1.78, -1.00);
   scene.add(boardMesh);
 
   // Pinned 24-Day Paper Wall Calendar (left of board, matching ft-2!)
@@ -409,7 +437,7 @@ if (view === 'anvil') {
     new THREE.MeshStandardMaterial({ map: calTex, roughness: 0.9 })
   );
   // Fully left of the probability board so day columns 6/12/18/24 stay readable (ft-2 framing).
-  calMesh.position.set(-1.78, 2.12, -1.42);
+  calMesh.position.set(-1.55, 1.95, -1.35);
   calMesh.rotation.z = 0.03;
   scene.add(calMesh);
 
@@ -428,11 +456,12 @@ if (view === 'anvil') {
     ctx.fillText('12,480 G', 28, 125);
   });
   const goldMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.55, 0.18, 0.04),
+    new THREE.BoxGeometry(0.62, 0.22, 0.04),
     [mats.dark_wood, mats.dark_wood, mats.dark_wood, mats.dark_wood, new THREE.MeshBasicMaterial({ map: goldTex }), mats.dark_wood]
   );
-  goldMesh.position.set(-1.15, 0.72, 0.85);
-  goldMesh.rotation.x = -0.55;
+  goldMesh.position.set(-0.42, 0.95, 1.62);
+  goldMesh.rotation.x = -0.35;
+  goldMesh.rotation.y = 0.12;
   scene.add(goldMesh);
 
 
