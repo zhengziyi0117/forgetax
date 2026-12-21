@@ -42,12 +42,12 @@ namespace ForgeTax.Workshop
             if (dayNum < currentDay)
             {
                 mark = isTributeDay
-                    ? "\n<color=#dc2626>✕</color> <color=#1d4ed8>⚖</color>"
-                    : "\n<color=#dc2626>✕</color>";
+                    ? "\n<color=#dc2626>×</color> <color=#1d4ed8>税</color>"
+                    : "\n<color=#dc2626>×</color>";
             }
             else if (isTributeDay)
             {
-                mark = "\n<color=#1d4ed8>⚖</color>";
+                mark = "\n<color=#1d4ed8>税</color>";
             }
 
             return topTag + numStr + mark;
