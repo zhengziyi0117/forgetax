@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using ForgeTax.UI;
 
 namespace ForgeTax.Workshop
 {
@@ -41,6 +42,7 @@ namespace ForgeTax.Workshop
         public void PlayAnvilStrike(int swordLevel, bool greatSuccess)
         {
             if (_sfxSource == null) return;
+            if (MinimalHudController.AudioMuted) return; // Honor ☰ menu 音效 / BGM mute for legacy procedural SFX
             _sfxSource.pitch = Mathf.Clamp(0.88f + swordLevel * 0.025f, 0.85f, 1.65f);
             _sfxSource.PlayOneShot(greatSuccess ? _greatClang : _anvilClang, greatSuccess ? 0.85f : 0.65f);
         }
@@ -48,6 +50,7 @@ namespace ForgeTax.Workshop
         public void PlayShatter()
         {
             if (_sfxSource == null) return;
+            if (MinimalHudController.AudioMuted) return; // Honor ☰ menu 音效 / BGM mute for legacy procedural SFX
             _sfxSource.pitch = 1.0f;
             _sfxSource.PlayOneShot(_shatterClip, 0.8f);
         }
@@ -55,6 +58,7 @@ namespace ForgeTax.Workshop
         public void PlayFurnacePreheat()
         {
             if (_sfxSource == null) return;
+            if (MinimalHudController.AudioMuted) return; // Honor ☰ menu 音效 / BGM mute for legacy procedural SFX
             _sfxSource.pitch = 1.0f;
             _sfxSource.PlayOneShot(_furnaceClip, 0.6f);
         }
@@ -62,6 +66,7 @@ namespace ForgeTax.Workshop
         public void PlayFrenzyStart()
         {
             if (_sfxSource == null) return;
+            if (MinimalHudController.AudioMuted) return; // Honor ☰ menu 音效 / BGM mute for legacy procedural SFX
             _sfxSource.pitch = 1.0f;
             _sfxSource.PlayOneShot(_frenzyClip, 0.75f);
         }
@@ -69,6 +74,7 @@ namespace ForgeTax.Workshop
         public void PlayBellChime()
         {
             if (_sfxSource == null) return;
+            if (MinimalHudController.AudioMuted) return; // Honor ☰ menu 音效 / BGM mute for legacy procedural SFX
             _sfxSource.pitch = 1.0f;
             _sfxSource.PlayOneShot(_bellClip, 0.8f);
         }
@@ -76,6 +82,7 @@ namespace ForgeTax.Workshop
         public void PlayDragonGrowl()
         {
             if (_sfxSource == null) return;
+            if (MinimalHudController.AudioMuted) return; // Honor ☰ menu 音效 / BGM mute for legacy procedural SFX
             _sfxSource.pitch = 1.0f;
             _sfxSource.PlayOneShot(_dragonClip, 0.85f);
         }

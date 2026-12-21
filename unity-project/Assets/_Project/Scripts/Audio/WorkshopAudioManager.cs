@@ -1,0 +1,470 @@
+using System;
+using System.Collections;
+using UnityEngine;
+using ForgeTax.Core;
+using ForgeTax.UI;
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+using WeChatWASM;
+#endif
+
+namespace ForgeTax.Audio
+{
+    /// <summary>
+    /// WeChat Mini Game / WebGL2-safe workshop audio: BGM + furnace ambient + forging SFX.
+    /// Auto-bootstraps at runtime (no scene script wiring required).
+    /// WebAudio stays suspended until the first real user touch — this manager unlocks on
+    /// first touch/pointer, retries Play after resume, and fades BGM/ambient in over 0.6s.
+    /// </summary>
+    public sealed class WorkshopAudioManager : MonoBehaviour
+    {
+        public static WorkshopAudioManager Instance { get; private set; }
+
+        /// <summary>Unified with MinimalHudController's ☰ menu mute toggle key.</summary>
+        public const string MutePrefsKey = "ForgeTax_AudioMuted";
+        private const string LegacyMutePrefsKey = "ForgeTax.AudioMuted";
+        private const float FadeInSeconds = 0.6f;
+        private const float BgmVolume = 0.42f;
+        private const float AmbientVolume = 0.28f;
+        private const float SfxVolume = 0.85f;
+
+        private AudioSource _bgmSource;
+        private AudioSource _ambientSource;
+        private AudioSource _sfxSource;
+
+        private AudioClip _bgm;
+        private AudioClip _ambient;
+        private AudioClip _swordPickup;
+        private AudioClip _swordPlace;
+        private AudioClip _hitSuccess;
+        private AudioClip _hitGreat;
+        private AudioClip _hitMaintain;
+        private AudioClip _hitDamage;
+        private AudioClip _hitDestroy;
+        private AudioClip _preheat;
+        private AudioClip _bell;
+        private AudioClip _relic;
+        private AudioClip _uiClick;
+
+        private bool _unlocked;
+        private bool _loopsStarted;
+        private bool _muted;
+        private Coroutine _fadeRoutine;
+
+        public bool IsMuted => _muted;
+        public bool IsUnlocked => _unlocked;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void AutoBootstrap()
+        {
+            if (FindObjectOfType<WorkshopAudioManager>() != null) return;
+            var go = new GameObject("[WorkshopAudioManager]");
+            DontDestroyOnLoad(go);
+            go.AddComponent<WorkshopAudioManager>();
+        }
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+            DontDestroyOnLoad(gameObject);
+
+            _muted = ReadPersistedMute();
+            BuildSources();
+            LoadClips();
+            ApplyMuteState();
+        }
+
+        private void OnEnable()
+        {
+            if (Instance != this) return;
+            BindMenuMuteToggle();
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+            RegisterWxShow();
+#endif
+            // Re-sync with the ☰ menu mute state (covers enable after a toggle while disabled).
+            SyncMuteFromHud();
+        }
+
+        private void Start()
+        {
+            if (Instance != this) return;
+            // MinimalHudController.Awake has loaded ForgeTax_AudioMuted by now.
+            SyncMuteFromHud();
+        }
+
+        private void OnDisable()
+        {
+            if (Instance != this) return;
+            MinimalHudController.OnAudioMutedChanged -= HandleHudMuteChanged;
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+            UnregisterWxShow();
+#endif
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance != this) return;
+            MinimalHudController.OnAudioMutedChanged -= HandleHudMuteChanged;
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+            UnregisterWxShow();
+#endif
+            if (Instance == this) Instance = null;
+        }
+
+        private static bool ReadPersistedMute()
+        {
+            try
+            {
+                if (PlayerPrefs.HasKey(MutePrefsKey)) return PlayerPrefs.GetInt(MutePrefsKey, 0) != 0;
+                // One-time migration from the PR #3 key.
+                if (PlayerPrefs.HasKey(LegacyMutePrefsKey))
+                {
+                    bool legacy = PlayerPrefs.GetInt(LegacyMutePrefsKey, 0) != 0;
+                    PlayerPrefs.SetInt(MutePrefsKey, legacy ? 1 : 0);
+                    PlayerPrefs.DeleteKey(LegacyMutePrefsKey);
+                    PlayerPrefs.Save();
+                    return legacy;
+                }
+            }
+            catch { /* Ignore PlayerPrefs error */ }
+            return false;
+        }
+
+        private void SyncMuteFromHud()
+        {
+            // The HUD is the source of truth for the ☰ menu toggle once it exists in the scene;
+            // otherwise fall back to the unified persisted key.
+            bool muted = FindObjectOfType<MinimalHudController>() != null
+                ? MinimalHudController.AudioMuted
+                : ReadPersistedMute();
+            if (_muted != muted)
+            {
+                _muted = muted;
+                ApplyMuteState();
+                if (!_muted && _unlocked) UnlockAndStartLoops();
+            }
+        }
+
+        /// <summary>Subscribe to the ☰ menu mute event and align mute state (also used by editor probes where Awake/OnEnable may not run).</summary>
+        public void BindMenuMuteToggle()
+        {
+            MinimalHudController.OnAudioMutedChanged -= HandleHudMuteChanged;
+            MinimalHudController.OnAudioMutedChanged += HandleHudMuteChanged;
+            SyncMuteFromHud();
+        }
+
+        private void HandleHudMuteChanged(bool muted)
+        {
+            SetMuted(muted);
+        }
+
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+        private bool _wxShowRegistered;
+
+        private void RegisterWxShow()
+        {
+            if (_wxShowRegistered) return;
+            try
+            {
+                WX.OnShow(OnWxShow);
+                _wxShowRegistered = true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WorkshopAudioManager] WX.OnShow hook failed: " + ex.Message);
+            }
+        }
+
+        private void UnregisterWxShow()
+        {
+            if (!_wxShowRegistered) return;
+            try { WX.OffShow(OnWxShow); } catch { /* ignore */ }
+            _wxShowRegistered = false;
+        }
+
+        /// <summary>WeChat returned to foreground: resume BGM + furnace ambience (unless muted).</summary>
+        private void OnWxShow(OnShowListenerResult res)
+        {
+            ResumeAfterFocus();
+        }
+#endif
+
+        private void Update()
+        {
+            if (!_unlocked)
+            {
+                if (Input.touchCount > 0 || Input.GetMouseButtonDown(0) || Input.GetMouseButton(0))
+                {
+                    NotifyUserGesture();
+                }
+            }
+
+#if UNITY_EDITOR || UNITY_STANDALONE
+            if (Input.GetKeyDown(KeyCode.M))
+            {
+                ToggleMute();
+            }
+#endif
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus) ResumeAfterFocus();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (!paused) ResumeAfterFocus();
+        }
+
+        /// <summary>
+        /// Called from WeChatTouchBridge / first Unity touch so WebAudio can leave the suspended state.
+        /// </summary>
+        public static void NotifyUserGesture()
+        {
+            if (Instance == null) AutoBootstrap();
+            if (Instance != null) Instance.UnlockAndStartLoops();
+        }
+
+        public void ToggleMute()
+        {
+            _muted = !_muted;
+            PlayerPrefs.SetInt(MutePrefsKey, _muted ? 1 : 0);
+            PlayerPrefs.Save();
+            ApplyMuteState();
+            if (!_muted && _unlocked) UnlockAndStartLoops();
+        }
+
+        public void SetMuted(bool muted)
+        {
+            if (_muted == muted) return;
+            _muted = muted;
+            PlayerPrefs.SetInt(MutePrefsKey, _muted ? 1 : 0);
+            PlayerPrefs.Save();
+            ApplyMuteState();
+            if (!_muted && _unlocked) UnlockAndStartLoops();
+        }
+
+        public void PlayStrike(StrikeOutcome outcome)
+        {
+            if (!CanPlaySfx()) return;
+            AudioClip clip;
+            float vol = SfxVolume;
+            switch (outcome)
+            {
+                case StrikeOutcome.GreatSuccess:
+                    clip = _hitGreat;
+                    vol = 0.95f;
+                    break;
+                case StrikeOutcome.Success:
+                    clip = _hitSuccess;
+                    break;
+                case StrikeOutcome.Maintain:
+                    clip = _hitMaintain;
+                    vol = 0.75f;
+                    break;
+                case StrikeOutcome.Damage:
+                    clip = _hitDamage;
+                    vol = 0.8f;
+                    break;
+                case StrikeOutcome.Destroy:
+                case StrikeOutcome.PendingShatter:
+                    clip = _hitDestroy;
+                    vol = 0.9f;
+                    break;
+                default:
+                    clip = _hitMaintain;
+                    break;
+            }
+            PlayOneShot(clip, vol);
+        }
+
+        public void PlaySwordPickup() => PlayOneShot(_swordPickup, 0.75f);
+        public void PlaySwordPlace() => PlayOneShot(_swordPlace, 0.8f);
+        public void PlayPreheat() => PlayOneShot(_preheat, 0.7f);
+        public void PlayBell() => PlayOneShot(_bell, 0.9f);
+        public void PlayRelicPickup() => PlayOneShot(_relic, 0.8f);
+        public void PlayUiClick() => PlayOneShot(_uiClick, 0.55f);
+
+        private void BuildSources()
+        {
+            _bgmSource = CreateChildSource("BGM", loop: true);
+            _ambientSource = CreateChildSource("Ambient", loop: true);
+            _sfxSource = CreateChildSource("SFX", loop: false);
+            _sfxSource.priority = 128;
+            _bgmSource.priority = 64;
+            _ambientSource.priority = 96;
+        }
+
+        private AudioSource CreateChildSource(string name, bool loop)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            var src = go.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.loop = loop;
+            src.spatialBlend = 0f;
+            src.dopplerLevel = 0f;
+            src.volume = 0f;
+            return src;
+        }
+
+        private void LoadClips()
+        {
+            _bgm = LoadClip("Audio/bgm_workshop_loop");
+            _ambient = LoadClip("Audio/amb_furnace_fire_loop");
+            _swordPickup = LoadClip("Audio/sfx_sword_pickup");
+            _swordPlace = LoadClip("Audio/sfx_sword_place");
+            _hitSuccess = LoadClip("Audio/sfx_hammer_hit_success");
+            _hitGreat = LoadClip("Audio/sfx_hammer_hit_great");
+            _hitMaintain = LoadClip("Audio/sfx_hammer_hit_maintain");
+            _hitDamage = LoadClip("Audio/sfx_hammer_hit_damage");
+            _hitDestroy = LoadClip("Audio/sfx_hammer_hit_destroy");
+            _preheat = LoadClip("Audio/sfx_furnace_preheat");
+            _bell = LoadClip("Audio/sfx_bell_tribute");
+            _relic = LoadClip("Audio/sfx_relic_pickup");
+            _uiClick = LoadClip("Audio/sfx_ui_click");
+
+            _bgmSource.clip = _bgm;
+            _ambientSource.clip = _ambient;
+        }
+
+        private static AudioClip LoadClip(string resourcesPath)
+        {
+            var clip = Resources.Load<AudioClip>(resourcesPath);
+            if (clip == null)
+            {
+                Debug.LogWarning("[WorkshopAudioManager] Missing AudioClip Resources/" + resourcesPath);
+            }
+            return clip;
+        }
+
+        private void UnlockAndStartLoops()
+        {
+            bool firstUnlock = !_unlocked;
+            _unlocked = true;
+            AudioListener.pause = false;
+
+            if (_muted) return;
+
+            // Nudge WebAudio out of suspended state with a tiny silent one-shot when possible.
+            if (firstUnlock && _sfxSource != null && _uiClick != null)
+            {
+                _sfxSource.PlayOneShot(_uiClick, 0.001f);
+            }
+
+            bool wasPlaying = _loopsStarted && _bgmSource != null && _bgmSource.isPlaying;
+            EnsureLoopsPlaying();
+            if (firstUnlock || !wasPlaying)
+            {
+                StartFadeIn();
+            }
+        }
+
+        private void ResumeAfterFocus()
+        {
+            if (!_unlocked || _muted) return;
+            AudioListener.pause = false;
+            EnsureLoopsPlaying();
+            if (_bgmSource != null && _bgmSource.volume < BgmVolume * 0.5f)
+            {
+                StartFadeIn();
+            }
+        }
+
+        private void EnsureLoopsPlaying()
+        {
+            if (_muted) return;
+            if (_bgmSource != null && _bgm != null && !_bgmSource.isPlaying)
+            {
+                _bgmSource.clip = _bgm;
+                _bgmSource.Play();
+            }
+            if (_ambientSource != null && _ambient != null && !_ambientSource.isPlaying)
+            {
+                _ambientSource.clip = _ambient;
+                _ambientSource.Play();
+            }
+            _loopsStarted = _bgmSource != null && (_bgmSource.isPlaying || _bgm == null);
+        }
+
+        private void StartFadeIn()
+        {
+            if (_fadeRoutine != null) StopCoroutine(_fadeRoutine);
+            _fadeRoutine = StartCoroutine(FadeInLoops());
+        }
+
+        private IEnumerator FadeInLoops()
+        {
+            float t = 0f;
+            float bgm0 = _bgmSource != null ? _bgmSource.volume : 0f;
+            float amb0 = _ambientSource != null ? _ambientSource.volume : 0f;
+            while (t < FadeInSeconds)
+            {
+                if (_muted) yield break;
+                t += Time.unscaledDeltaTime;
+                float u = Mathf.Clamp01(t / FadeInSeconds);
+                // Smoothstep
+                u = u * u * (3f - 2f * u);
+                if (_bgmSource != null) _bgmSource.volume = Mathf.Lerp(bgm0, BgmVolume, u);
+                if (_ambientSource != null) _ambientSource.volume = Mathf.Lerp(amb0, AmbientVolume, u);
+                yield return null;
+            }
+            if (_bgmSource != null) _bgmSource.volume = BgmVolume;
+            if (_ambientSource != null) _ambientSource.volume = AmbientVolume;
+            _fadeRoutine = null;
+        }
+
+        private void ApplyMuteState()
+        {
+            if (_muted)
+            {
+                if (_bgmSource != null)
+                {
+                    _bgmSource.volume = 0f;
+                    _bgmSource.Pause();
+                }
+                if (_ambientSource != null)
+                {
+                    _ambientSource.volume = 0f;
+                    _ambientSource.Pause();
+                }
+                if (_sfxSource != null) _sfxSource.mute = true;
+            }
+            else
+            {
+                if (_sfxSource != null) _sfxSource.mute = false;
+                if (_unlocked)
+                {
+                    if (_bgmSource != null) _bgmSource.UnPause();
+                    if (_ambientSource != null) _ambientSource.UnPause();
+                }
+            }
+        }
+
+        private bool CanPlaySfx()
+        {
+            if (_muted || _sfxSource == null) return false;
+            // Still allow SFX after unlock; before unlock try unlock then play (gesture frame).
+            if (!_unlocked)
+            {
+                if (Input.touchCount > 0 || Input.GetMouseButton(0) || Input.GetMouseButtonDown(0))
+                {
+                    UnlockAndStartLoops();
+                }
+            }
+            return true;
+        }
+
+        private void PlayOneShot(AudioClip clip, float volume)
+        {
+            if (!CanPlaySfx() || clip == null || _sfxSource == null) return;
+            _sfxSource.pitch = 1f;
+            _sfxSource.PlayOneShot(clip, Mathf.Clamp01(volume));
+        }
+    }
+}
