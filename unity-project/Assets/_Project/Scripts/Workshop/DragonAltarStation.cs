@@ -275,7 +275,7 @@ namespace ForgeTax.Workshop
                 float rimT = timeSec < 0.36f ? 0f
                     : (timeSec < 0.70f ? Mathf.SmoothStep(0f, 1f, (timeSec - 0.36f) / 0.34f)
                     : (timeSec < 1.60f ? 1f : (timeSec < 2.15f ? Mathf.SmoothStep(1f, 0.35f, (timeSec - 1.60f) / 0.55f) : 0f)));
-                dragonCageRimLight.intensity = 11f * rimT;
+                dragonCageRimLight.intensity = 2.4f * rimT;
                 dragonCageRimLight.enabled = rimT > 0.001f;
             }
 

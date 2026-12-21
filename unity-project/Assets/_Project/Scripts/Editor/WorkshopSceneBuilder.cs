@@ -1104,11 +1104,11 @@ namespace ForgeTax.Editor
                 station.altarSwordObjects[i] = sw;
             }
 
-            // 2. v22 P1-4: sculpted reptilian dragon hand (smooth procedural meshes, no primitive cubes).
-            //    Rest pose: open cupping/grasping hand, palm down, 4 three-jointed fingers curling down & inward
-            //    with long sickle ivory talons. Pivot animation only curls the finger chains further.
-            Material matDragonScale = EnsureDragonMaterial("Mat_DragonScale", new Color(0.50f, 0.31f, 0.27f), 0.10f, 0.34f, new Color(0.06f, 0.012f, 0.01f));
-            Material matDragonTalon = EnsureDragonMaterial("Mat_DragonTalon", new Color(0.80f, 0.72f, 0.55f), 0.05f, 0.42f, Color.black);
+            // 2. v22: DragonClaw.obj - continuous lofted, faceted dark slate-grey reptilian forepaw
+            //    (tools/generate_dragon_claw.py): tapered forearm + arched palm + 4 continuous fingers + 4 curved talons.
+            Material matDragonScale = EnsureDragonMaterial("Mat_DragonScale", DragonScaleColor, 0.08f, 0.18f, Color.black);
+            if (matDragonScale.HasProperty("_AlbedoGain")) matDragonScale.SetFloat("_AlbedoGain", 1.0f);
+            Material matDragonTalon = EnsureDragonMaterial("Mat_DragonTalon", DragonTalonColor, 0.12f, 0.25f, Color.black);
 
             GameObject clawRoot = new GameObject("DragonClawRig");
             clawRoot.transform.SetParent(barsRoot, false);
@@ -1116,113 +1116,38 @@ namespace ForgeTax.Editor
             clawRoot.transform.localEulerAngles = Vector3.zero;
             clawRoot.transform.localScale = Vector3.one;
 
-            // Forearm: thick near the cage, tapering toward the wrist, with a ridge of dorsal scales.
-            CreateSculptedMesh(clawRoot.transform, "Claw_Forearm",
-                BuildTubeMesh("Claw_Forearm_Mesh", new Vector3[]
+            GameObject clawPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Models/DragonClaw.obj");
+            if (clawPrefab != null)
+            {
+                GameObject clawMesh = (GameObject)PrefabUtility.InstantiatePrefab(clawPrefab, clawRoot.transform);
+                if (clawMesh == null) clawMesh = UnityEngine.Object.Instantiate(clawPrefab, clawRoot.transform);
+                clawMesh.name = "DragonClaw_Model";
+                clawMesh.transform.localPosition = Vector3.zero;
+                clawMesh.transform.localRotation = Quaternion.identity;
+                clawMesh.transform.localScale = Vector3.one;
+                foreach (MeshRenderer mr in clawMesh.GetComponentsInChildren<MeshRenderer>(true))
                 {
-                    new Vector3(0f, 0.16f, 1.45f), new Vector3(0f, 0.12f, 0.95f), new Vector3(0f, 0.07f, 0.48f), new Vector3(0f, 0.035f, 0.16f)
-                }, new float[] { 0.21f, 0.19f, 0.16f, 0.135f }, new float[] { 0.19f, 0.17f, 0.14f, 0.115f }, 18, false),
-                matDragonScale);
-            for (int r = 0; r < 6; r++)
-            {
-                float z = 0.30f + r * 0.19f;
-                float top = Mathf.Lerp(0.15f, 0.30f, (z - 0.16f) / 1.29f);
-                GameObject scute = CreateSculptedMesh(clawRoot.transform, "Claw_DorsalScale_" + r,
-                    BuildTubeMesh("Claw_DorsalScale_Mesh", new Vector3[]
-                    {
-                        new Vector3(0f, 0f, -0.07f), new Vector3(0f, 0.035f, 0.0f), new Vector3(0f, 0.0f, 0.10f)
-                    }, new float[] { 0.012f, 0.05f, 0.03f }, new float[] { 0.01f, 0.06f, 0.03f }, 8, true),
-                    matDragonScale);
-                scute.transform.localPosition = new Vector3(0f, top, z);
-                scute.transform.localEulerAngles = new Vector3(-8f, 0f, 0f);
-            }
-            CreateSculptedMesh(clawRoot.transform, "Claw_Wrist",
-                BuildEllipsoidMesh("Claw_Wrist_Mesh", new Vector3(0.15f, 0.115f, 0.15f), 18, 10), matDragonScale)
-                .transform.localPosition = new Vector3(0f, 0.03f, 0.12f);
-            GameObject palm = CreateSculptedMesh(clawRoot.transform, "Claw_Palm",
-                BuildEllipsoidMesh("Claw_Palm_Mesh", new Vector3(0.25f, 0.10f, 0.21f), 22, 12), matDragonScale);
-            palm.transform.localPosition = new Vector3(0f, 0.01f, -0.08f);
-            palm.transform.localEulerAngles = new Vector3(6f, 0f, 0f);
-            for (int k = 0; k < 4; k++)
-            {
-                GameObject knuckle = CreateSculptedMesh(clawRoot.transform, "Claw_KnuckleScale_" + k,
-                    BuildEllipsoidMesh("Claw_KnuckleScale_Mesh", new Vector3(0.05f, 0.028f, 0.06f), 12, 8), matDragonScale);
-                knuckle.transform.localPosition = new Vector3(-0.165f + k * 0.11f, 0.095f, -0.17f);
-            }
-
-            // 4 three-jointed fingers + sickle talons (root pivot animated by DragonAltarStation)
-            station.clawFingerPivots = new Transform[4];
-            float[] fingerXs = new float[] { -0.175f, -0.06f, 0.06f, 0.175f };
-            float[] fingerLen = new float[] { 0.36f, 0.46f, 0.45f, 0.35f };
-            float[] fingerYaw = new float[] { 22f, 7f, -7f, -22f };
-            // Rest angles per joint (deg, +X = curl downward): open grasping cup.
-            // Open grasping cup: fingers reach forward toward the player, curling gently down at the tips.
-            float[][] jointAngles = new float[][]
-            {
-                new float[] { -6f, 5f, 7f },
-                new float[] { -10f, 4f, 7f },
-                new float[] { -10f, 4f, 7f },
-                new float[] { -6f, 5f, 7f }
-            };
-            for (int f = 0; f < 4; f++)
-            {
-                float L = fingerLen[f];
-                float[] segLen = new float[] { L * 0.40f, L * 0.33f, L * 0.27f };
-                float[] segR0 = new float[] { 0.058f, 0.048f, 0.038f };
-                float[] segR1 = new float[] { 0.048f, 0.038f, 0.028f };
-                if (f == 0 || f == 3) { for (int q = 0; q < 3; q++) { segR0[q] *= 0.88f; segR1[q] *= 0.88f; } }
-
-                GameObject root = new GameObject("Claw_FingerPivot_" + f);
-                root.transform.SetParent(clawRoot.transform, false);
-                root.transform.localPosition = new Vector3(fingerXs[f], 0.0f, -0.24f);
-                root.transform.localEulerAngles = new Vector3(jointAngles[f][0], fingerYaw[f], 0f);
-                Transform parentJoint = root.transform;
-                for (int j = 0; j < 3; j++)
-                {
-                    Transform joint = parentJoint;
-                    if (j > 0)
-                    {
-                        GameObject jn = new GameObject("Claw_Finger_" + f + "_Joint" + j);
-                        jn.transform.SetParent(parentJoint, false);
-                        jn.transform.localPosition = new Vector3(0f, 0f, -segLen[j - 1]);
-                        jn.transform.localEulerAngles = new Vector3(jointAngles[f][j], 0f, 0f);
-                        joint = jn.transform;
-                        // knuckle bulge
-                        CreateSculptedMesh(joint, "Knuckle_" + j, BuildEllipsoidMesh("Knuckle_Mesh", new Vector3(segR0[j] * 1.0f, segR0[j] * 0.92f, segR0[j] * 1.0f), 12, 8), matDragonScale);
-                    }
-                    else
-                    {
-                        CreateSculptedMesh(joint, "Knuckle_0", BuildEllipsoidMesh("Knuckle_Mesh", new Vector3(segR0[j] * 1.0f, segR0[j] * 0.92f, segR0[j] * 1.0f), 12, 8), matDragonScale);
-                    }
-                    CreateSculptedMesh(joint, "Phalanx_" + j,
-                        BuildTubeMesh("Phalanx_Mesh", new Vector3[]
-                        {
-                            new Vector3(0f, 0f, 0.004f), new Vector3(0f, 0f, -segLen[j] * 0.5f), new Vector3(0f, 0f, -segLen[j] - 0.004f)
-                        }, new float[] { segR0[j], (segR0[j] + segR1[j]) * 0.52f, segR1[j] }, new float[] { segR0[j] * 0.9f, (segR0[j] + segR1[j]) * 0.46f, segR1[j] * 0.9f }, 14, true),
-                        matDragonScale);
-                    parentJoint = joint;
+                    mr.sharedMaterial = mr.gameObject.name.ToLowerInvariant().Contains("talon") ? matDragonTalon : matDragonScale;
                 }
-                // Sickle talon: curved cone continuing from the last phalanx, hooking down and inward.
-                GameObject talonPivot = new GameObject("TalonPivot_" + f);
-                talonPivot.transform.SetParent(parentJoint, false);
-                talonPivot.transform.localPosition = new Vector3(0f, 0f, -segLen[2]);
-                talonPivot.transform.localEulerAngles = new Vector3(4f, 0f, 0f);
-                float talonLen = (f == 1 || f == 2) ? 0.24f : 0.20f;
-                CreateSculptedMesh(talonPivot.transform, "Talon_" + f, BuildSickleTalonMesh("Talon_Mesh", talonLen, segR1[2] * 1.15f, 62f, 12), matDragonTalon);
-                station.clawFingerPivots[f] = root.transform;
             }
+            else
+            {
+                Debug.LogError("[WorkshopSceneBuilder] Assets/_Project/Models/DragonClaw.obj missing");
+            }
+            station.clawFingerPivots = new Transform[0];
 
             // Warm crimson-amber rim/backlight from inside the cage, aimed out through the bars at the claw & altar.
             GameObject rimObj = new GameObject("DragonCage_RimLight");
             rimObj.transform.SetParent(barsRoot, false);
-            rimObj.transform.localPosition = new Vector3(0.10f, 2.05f, 0.62f);
-            rimObj.transform.localRotation = Quaternion.LookRotation(new Vector3(0.12f, 1.02f, -1.00f) - new Vector3(0.10f, 2.05f, 0.62f), Vector3.up);
+            // Subtle warm-amber grazing rim from behind/above the bars (lights the back/top ridges, not the front of the hand).
+            rimObj.transform.localPosition = new Vector3(0.05f, 2.45f, 1.15f);
+            rimObj.transform.localRotation = Quaternion.LookRotation(new Vector3(0.12f, 1.25f, -0.55f) - new Vector3(0.05f, 2.45f, 1.15f), Vector3.up);
             Light rim = rimObj.AddComponent<Light>();
             rim.type = LightType.Spot;
-            rim.color = new Color(1.0f, 0.46f, 0.24f);
+            rim.color = new Color(1.0f, 0.62f, 0.32f);
             rim.intensity = 0f;
             rim.range = 4.6f;
-            rim.spotAngle = 78f;
+            rim.spotAngle = 60f;
             rim.innerSpotAngle = 40f;
             rim.shadows = LightShadows.None;
             station.dragonCageRimLight = rim;
@@ -1745,6 +1670,9 @@ namespace ForgeTax.Editor
             mf.sharedMesh = mesh;
             return go;
         }
+
+        private static readonly Color DragonScaleColor = new Color(0x22 / 255f, 0x25 / 255f, 0x29 / 255f);
+        private static readonly Color DragonTalonColor = new Color(0x9A / 255f, 0x91 / 255f, 0x82 / 255f);
 
         private static Material EnsureDragonMaterial(string name, Color baseColor, float metallic, float smoothness, Color emission)
         {

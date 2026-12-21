@@ -428,8 +428,8 @@ namespace ForgeTax.Editor
                 "v22 Legacy squashed 2D SpriteRenderer removed from Dragon Altar");
 
             // 3D Dragon Claw Cutscene pose: t=0.92s extends claw over 3D sword; t=1.55s drags sword into cage; EndCutsceneOverride hides claw
-            Check(altarSt != null && altarSt.dragonClawRig != null && altarSt.clawFingerPivots != null && altarSt.clawFingerPivots.Length == 4,
-                "v22 3D DragonClawRig with 4 articulated talons present");
+            Check(altarSt != null && altarSt.dragonClawRig != null && altarSt.dragonClawRig.Find("DragonClaw_Model") != null,
+                "v22 3D DragonClawRig with DragonClaw.obj model present");
             altarSt.BeginCutsceneOverride(1, true);
             altarSt.ApplyCutscenePose(0.92f, true, 1);
             Check(altarSt.IsClawExtended && altarSt.VisibleAltarSwordCount == 1,
@@ -474,16 +474,27 @@ namespace ForgeTax.Editor
             ctrl.OnPickUpSwordFromAnvil();
 
             // ---------------- 17. v22 review P1-4 sculpted dragon claw + cage rim light ----------------
-            int cubeParts = 0, meshParts = 0, fingerChains = 0;
+            int cubeParts = 0, sphereParts = 0, clawMeshes = 0, clawTris = 0;
+            bool hasTalonMat = false, hasScaleMat = false;
             foreach (var mf in altarSt.dragonClawRig.GetComponentsInChildren<MeshFilter>(true))
             {
-                meshParts++;
-                if (mf.sharedMesh != null && mf.sharedMesh.name == "Cube") cubeParts++;
+                clawMeshes++;
+                if (mf.sharedMesh != null)
+                {
+                    clawTris += mf.sharedMesh.triangles.Length / 3;
+                    if (mf.sharedMesh.name == "Cube") cubeParts++;
+                    if (mf.sharedMesh.name == "Sphere") sphereParts++;
+                }
+                var mr = mf.GetComponent<MeshRenderer>();
+                if (mr != null && mr.sharedMaterial != null)
+                {
+                    if (mr.sharedMaterial.name.Contains("DragonTalon")) hasTalonMat = true;
+                    if (mr.sharedMaterial.name.Contains("DragonScale")) hasScaleMat = true;
+                }
             }
-            foreach (var t in altarSt.dragonClawRig.GetComponentsInChildren<Transform>(true))
-                if (t.name.StartsWith("TalonPivot_")) fingerChains++;
-            Check(cubeParts == 0 && meshParts >= 20 && fingerChains == 4,
-                $"P1-4 DragonClawRig is sculpted (no cube primitives) with 4 jointed finger/talon chains (cubes={cubeParts}, meshes={meshParts}, talons={fingerChains})");
+            bool clawObjLoaded = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Project/Models/DragonClaw.obj") != null;
+            Check(clawObjLoaded && cubeParts == 0 && sphereParts == 0 && clawMeshes >= 2 && clawTris > 600 && hasTalonMat && hasScaleMat,
+                $"P1-4 DragonClawRig uses continuous lofted DragonClaw.obj (hide + talons), no cube/sphere beads (obj={clawObjLoaded}, meshes={clawMeshes}, tris={clawTris}, cubes={cubeParts}, spheres={sphereParts})");
             Check(altarSt.dragonCageRimLight != null && altarSt.dragonCageRimLight.name == "DragonCage_RimLight", "P1-4 DragonCage_RimLight present");
             altarSt.BeginCutsceneOverride(1, true);
             altarSt.ApplyCutscenePose(0.92f, true, 1);
