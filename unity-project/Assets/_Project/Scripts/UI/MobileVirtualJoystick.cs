@@ -24,8 +24,17 @@ namespace ForgeTax.UI
         [Range(0.15f, 1f)] public float idleAlpha = 0.34f;
         [Range(0.35f, 1f)] public float activeAlpha = 0.80f;
 
+        [Header("Left-Half Dynamic Floating Touch")]
+        [Tooltip("Transparent capture zone (left ~40% of screen). When assigned, ContainsScreenPoint also reports points inside it.")]
+        public RectTransform floatZone;
+        [Tooltip("Canvas-space margin kept between the floating joystick ring and the screen edges.")]
+        public float floatEdgeMargin = 14f;
+
         private int _activePointerId = int.MinValue;
         private Vector2 _value;
+        private bool _floating;
+        private Vector2 _restAnchoredPos;
+        private bool _restCaptured;
 
         public Vector2 Value => _value;
         public bool IsActive => _activePointerId != int.MinValue;
@@ -69,8 +78,60 @@ namespace ForgeTax.UI
 
         public bool ContainsScreenPoint(Vector2 screenPos)
         {
-            if (background == null || !gameObject.activeInHierarchy) return false;
-            return RectTransformUtility.RectangleContainsScreenPoint(background, screenPos, null);
+            if (!gameObject.activeInHierarchy) return false;
+            if (background != null && RectTransformUtility.RectangleContainsScreenPoint(background, screenPos, null)) return true;
+            if (floatZone != null && floatZone.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(floatZone, screenPos, null)) return true;
+            return false;
+        }
+
+        /// <summary>Current resting anchored position of the joystick ring (thumb zone).</summary>
+        public Vector2 RestAnchoredPosition => _restCaptured && _floating ? _restAnchoredPos : (background != null ? background.anchoredPosition : Vector2.zero);
+        public bool IsFloating => _floating;
+
+        /// <summary>Snap the joystick ring center to the touch-down point (clamped inside safe screen bounds), then begin tracking.</summary>
+        public void BeginFloating(int pointerId, Vector2 screenPos, Camera cam)
+        {
+            if (background == null) background = transform as RectTransform;
+            if (background == null) return;
+            if (_activePointerId != int.MinValue && _activePointerId != pointerId) return;
+            RectTransform parent = background.parent as RectTransform;
+            if (parent != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, screenPos, cam, out Vector2 local))
+            {
+                if (!_floating)
+                {
+                    _restAnchoredPos = background.anchoredPosition;
+                    _restCaptured = true;
+                }
+                _floating = true;
+
+                // Convert parent-local point to anchored position relative to the anchor reference (bottom-left anchor).
+                Rect pr = parent.rect;
+                Vector2 anchorRef = new Vector2(
+                    Mathf.Lerp(pr.xMin, pr.xMax, (background.anchorMin.x + background.anchorMax.x) * 0.5f),
+                    Mathf.Lerp(pr.yMin, pr.yMax, (background.anchorMin.y + background.anchorMax.y) * 0.5f));
+                Vector2 target = local - anchorRef;
+
+                // Clamp so the whole ring stays inside the parent canvas rect with a margin.
+                Vector2 size = background.rect.size;
+                Vector2 pivot = background.pivot;
+                float minX = pr.xMin + floatEdgeMargin + size.x * pivot.x - anchorRef.x;
+                float maxX = pr.xMax - floatEdgeMargin - size.x * (1f - pivot.x) - anchorRef.x;
+                float minY = pr.yMin + floatEdgeMargin + size.y * pivot.y - anchorRef.y;
+                float maxY = pr.yMax - floatEdgeMargin - size.y * (1f - pivot.y) - anchorRef.y;
+                target.x = Mathf.Clamp(target.x, minX, Mathf.Max(minX, maxX));
+                target.y = Mathf.Clamp(target.y, minY, Mathf.Max(minY, maxY));
+                background.anchoredPosition = target;
+            }
+            BeginStick(pointerId, screenPos, cam);
+        }
+
+        private void ReturnFromFloating()
+        {
+            if (_floating && background != null && _restCaptured)
+            {
+                background.anchoredPosition = _restAnchoredPos;
+            }
+            _floating = false;
         }
 
         private void BeginStick(int pointerId, Vector2 screenPos, Camera cam)
@@ -144,6 +205,7 @@ namespace ForgeTax.UI
             {
                 handle.anchoredPosition = Vector2.zero;
             }
+            ReturnFromFloating();
             ApplyVisualAlpha(false);
         }
     }

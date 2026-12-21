@@ -4,7 +4,7 @@ Shader "ForgeTax/WorkshopLit"
     {
         [MainTexture] _BaseMap("Albedo", 2D) = "white" {}
         [MainColor] _BaseColor("Color", Color) = (1,1,1,1)
-        _BumpMap("Normal Map", 2D) = "bump" {}
+        [Normal] _BumpMap("Normal Map", 2D) = "bump" {}
         _BumpScale("Normal Scale", Float) = 1.0
         _Metallic("Metallic", Range(0,1)) = 0.0
         _Smoothness("Smoothness", Range(0,1)) = 0.3
@@ -21,6 +21,7 @@ Shader "ForgeTax/WorkshopLit"
             Tags { "LightMode"="UniversalForward" }
 
             HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
@@ -32,22 +33,27 @@ Shader "ForgeTax/WorkshopLit"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS   : NORMAL;
+                float4 tangentOS  : TANGENT;
                 float2 uv         : TEXCOORD0;
             };
 
             struct Varyings
             {
-                float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float3 normalWS   : TEXCOORD1;
-                float2 uv         : TEXCOORD2;
+                float4 positionCS  : SV_POSITION;
+                float3 positionWS  : TEXCOORD0;
+                float3 normalWS    : TEXCOORD1;
+                float4 tangentWS   : TEXCOORD2; // xyz = tangent, w = bitangent sign
+                float2 uv          : TEXCOORD3;
             };
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
+            TEXTURE2D(_BumpMap);
+            SAMPLER(sampler_BumpMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
+                float4 _BumpMap_ST;
                 half4 _BaseColor;
                 half4 _EmissionColor;
                 half _BumpScale;
@@ -59,10 +65,12 @@ Shader "ForgeTax/WorkshopLit"
             {
                 Varyings OUT;
                 VertexPositionInputs posInputs = GetVertexPositionInputs(IN.positionOS.xyz);
-                VertexNormalInputs normInputs = GetVertexNormalInputs(IN.normalOS);
+                VertexNormalInputs normInputs = GetVertexNormalInputs(IN.normalOS, IN.tangentOS);
                 OUT.positionCS = posInputs.positionCS;
                 OUT.positionWS = posInputs.positionWS;
                 OUT.normalWS = NormalizeNormalPerVertex(normInputs.normalWS);
+                real sign = IN.tangentOS.w * GetOddNegativeScale();
+                OUT.tangentWS = float4(normInputs.tangentWS, sign);
                 OUT.uv = TRANSFORM_TEX(IN.uv, _BaseMap);
                 return OUT;
             }
@@ -74,34 +82,44 @@ Shader "ForgeTax/WorkshopLit"
                 half3 H = normalize(L + V);
                 half ndh = saturate(dot(N, H));
                 half specPow = exp2(2.0h + smoothness * 7.0h);
-                half spec = pow(ndh, specPow) * (0.12h + smoothness * 0.45h);
+                half spec = pow(ndh, specPow) * (0.08h + smoothness * 0.35h);
                 half3 diffuseCol = albedo * (1.0h - metallic * 0.65h);
-                half3 specCol = lerp(half3(0.08h, 0.08h, 0.08h), albedo, metallic);
-                return (diffuseCol + specCol * spec) * l.color * (l.distanceAttenuation * ndl);
+                half3 specCol = lerp(half3(0.06h, 0.06h, 0.06h), albedo, metallic);
+                return (diffuseCol * ndl + specCol * spec * ndl) * l.color * l.distanceAttenuation;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
                 half3 N = normalize(IN.normalWS);
+                half3 T = normalize(IN.tangentWS.xyz);
+                half3 B = normalize(IN.tangentWS.w * cross(N, T));
+                half3x3 tbn = half3x3(T, B, N);
+
+                half4 nSample = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, IN.uv);
+                half3 normalTS = UnpackNormalScale(nSample, _BumpScale);
+                // Guard against meshes without tangents (T == 0) -> keep geometric normal
+                if (dot(T, T) > 0.01h)
+                {
+                    N = normalize(mul(normalTS, tbn));
+                }
+
                 half3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
                 half4 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
                 half3 albedo = texCol.rgb * _BaseColor.rgb;
 
                 // Warm forge ambient fill (never crushes to black even without baked lightprobes)
-                half3 ambient = albedo * max(UNITY_LIGHTMODEL_AMBIENT.rgb, half3(0.26h, 0.22h, 0.19h));
+                half3 ambientSky = max(unity_AmbientSky.rgb, half3(0.26h, 0.22h, 0.19h));
+                half3 color = albedo * ambientSky;
 
-                // Main directional light
                 Light mainLight = GetMainLight();
-                half3 color = ambient + EvalLight(mainLight, N, V, albedo, _Metallic, _Smoothness);
+                color += EvalLight(mainLight, N, V, albedo, _Metallic, _Smoothness);
 
-                // Additional point/spot lights (forge glow, anvil spot, relic pedestal lights)
                 #if defined(_ADDITIONAL_LIGHTS)
-                uint count = GetAdditionalLightsCount();
-                for (uint i = 0u; i < count; ++i)
-                {
-                    Light addLight = GetAdditionalLight(i, IN.positionWS);
+                uint pixelLightCount = GetAdditionalLightsCount();
+                LIGHT_LOOP_BEGIN(pixelLightCount)
+                    Light addLight = GetAdditionalLight(lightIndex, IN.positionWS);
                     color += EvalLight(addLight, N, V, albedo, _Metallic, _Smoothness);
-                }
+                LIGHT_LOOP_END
                 #endif
 
                 color += _EmissionColor.rgb;

@@ -78,6 +78,14 @@ namespace ForgeTax.UI
         public RectTransform crosshairRect;
         public Text toastText;
 
+        [Header("Starter Relic 2D Contextual Inspect Card")]
+        public GameObject relicInspectCard;
+        public RectTransform relicInspectCardRect;
+        public Text relicInspectNameText;
+        public Text relicInspectDescText;
+        public Button relicInspectTakeButton;
+        public Text relicInspectTakeLabel;
+
         [Header("Contextual Bottom-Right Action Buttons (Hidden While Roaming)")]
         public Button primaryActionButton;
         public Text primaryActionLabel;
@@ -161,7 +169,14 @@ namespace ForgeTax.UI
             {
                 primaryActionButton.onClick.RemoveAllListeners();
                 primaryActionButton.onClick.AddListener(OnPrimaryAction);
-
+            }
+            if (relicInspectTakeButton != null)
+            {
+                relicInspectTakeButton.onClick.RemoveAllListeners();
+                relicInspectTakeButton.onClick.AddListener(OnRelicInspectTake);
+            }
+            if (primaryActionButton != null)
+            {
                 HoldStrikeTrigger hold = primaryActionButton.GetComponent<HoldStrikeTrigger>();
                 if (hold == null) hold = primaryActionButton.gameObject.AddComponent<HoldStrikeTrigger>();
                 hold.CanHold = () => _controller != null
@@ -263,6 +278,10 @@ namespace ForgeTax.UI
             float canvasH = (canvasRt != null && canvasRt.rect.height > 10f) ? canvasRt.rect.height : 720f;
 
             Rect sa = Screen.safeArea;
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+            Rect wxSa;
+            if (TryGetWeChatSafeArea(out wxSa)) sa = wxSa;
+#endif
             float leftInset = Mathf.Max(0f, sa.xMin / sw * canvasW);
             float rightInset = Mathf.Max(0f, (sw - sa.xMax) / sw * canvasW);
             float topInset = Mathf.Max(0f, (sh - sa.yMax) / sh * canvasH);
@@ -272,18 +291,84 @@ namespace ForgeTax.UI
             float topRightOffset = Mathf.Max(rightInset + 18f, capsuleRightClearance);
 
             if (topCornerStripRect != null)
-                topCornerStripRect.anchoredPosition = new Vector2(18f + leftInset, -(14f + topInset));
+                topCornerStripRect.anchoredPosition = new Vector2(24f + leftInset, -(18f + topInset));
             if (stationLabelRect != null)
                 stationLabelRect.gameObject.SetActive(false); // Keep top-right 100% clear for WeChat capsule
             if (topBannerRect != null)
                 topBannerRect.anchoredPosition = new Vector2(0f, -(14f + topInset));
             if (virtualJoystickRect != null)
-                virtualJoystickRect.anchoredPosition = new Vector2(140f + leftInset, 130f + bottomInset);
+                if (virtualJoystick == null || !virtualJoystick.IsFloating)
+                    virtualJoystickRect.anchoredPosition = new Vector2(210f + leftInset, 175f + bottomInset);
             if (bottomActionBarRect != null)
                 bottomActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 22f + bottomInset);
             if (relicActionBarRect != null)
                 relicActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 104f + bottomInset);
         }
+
+        /// <summary>
+        /// Reads WeChat window safeArea (logical px, origin top-left) and converts to a Unity Screen.safeArea-style
+        /// rect (pixels, origin bottom-left). Returns false if unavailable.
+        /// </summary>
+        private static bool TryGetWeChatSafeArea(out Rect result)
+        {
+            result = Screen.safeArea;
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+            try
+            {
+                Type wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
+                if (wxType == null) return false;
+                object info = null;
+                MethodInfo getWindow = wxType.GetMethod("GetWindowInfo", BindingFlags.Public | BindingFlags.Static);
+                if (getWindow != null)
+                {
+                    try { info = getWindow.Invoke(null, null); } catch { info = null; }
+                }
+                if (info == null)
+                {
+                    MethodInfo getSys = wxType.GetMethod("GetSystemInfoSync", BindingFlags.Public | BindingFlags.Static);
+                    if (getSys != null) info = getSys.Invoke(null, null);
+                }
+                if (info == null) return false;
+
+                object safe = ReadMember(info, "safeArea");
+                if (safe == null) return false;
+                double left = ReadNumericMember(safe, "left");
+                double top = ReadNumericMember(safe, "top");
+                double right = ReadNumericMember(safe, "right");
+                double bottom = ReadNumericMember(safe, "bottom");
+                double winW = ReadNumericMember(info, "windowWidth");
+                double winH = ReadNumericMember(info, "windowHeight");
+                if (winW < 10 || winH < 10 || right <= left || bottom <= top) return false;
+
+                float sx = (float)(Screen.width / winW);
+                float sy = (float)(Screen.height / winH);
+                float x = (float)left * sx;
+                float w = (float)(right - left) * sx;
+                float hgt = (float)(bottom - top) * sy;
+                float y = Screen.height - (float)bottom * sy;
+                result = new Rect(x, y, w, hgt);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+#else
+            return false;
+#endif
+        }
+
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+        private static object ReadMember(object obj, string name)
+        {
+            Type t = obj.GetType();
+            FieldInfo f = t.GetField(name, BindingFlags.Public | BindingFlags.Instance);
+            if (f != null) return f.GetValue(obj);
+            PropertyInfo p = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            if (p != null) return p.GetValue(obj, null);
+            return null;
+        }
+#endif
 
         private static float QueryWeChatCapsuleRightClearance(float canvasW)
         {
@@ -362,7 +447,44 @@ namespace ForgeTax.UI
             if (engine != null)
             {
                 RefreshContextualButtons(engine);
+                RefreshRelicInspectCard(engine);
             }
+        }
+
+        private void RefreshRelicInspectCard(ForgeEngine engine)
+        {
+            if (relicInspectCard == null) return;
+            bool blocking = _controller != null && _controller.HasBlockingModalOpen();
+            WorkshopInteractable target = _activeContextTarget;
+            bool needStarter = engine != null && engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
+            bool show = !blocking && needStarter && target != null && target.kind == InteractableKind.StarterRelic;
+            RelicDef def = null;
+            if (show)
+            {
+                StarterRelicTableStation table = _controller != null && _controller.starterRelicTable != null ? _controller.starterRelicTable : UnityEngine.Object.FindObjectOfType<StarterRelicTableStation>(true);
+                string id = table != null ? table.GetRelicIdForSlot(target.slotIndex) : null;
+                def = !string.IsNullOrEmpty(id) ? ForgeData.GetRelic(id) : null;
+                if (def == null) show = false;
+            }
+            if (relicInspectCard.activeSelf != show) relicInspectCard.SetActive(show);
+            if (!show) return;
+
+            if (aimPromptRoot != null && aimPromptRoot.activeSelf) aimPromptRoot.SetActive(false);
+            if (relicInspectNameText != null) relicInspectNameText.text = def.Name;
+            if (relicInspectDescText != null) relicInspectDescText.text = def.ShortDesc;
+            if (relicInspectTakeLabel != null) relicInspectTakeLabel.text = "拿取遗物";
+            // The inspect card owns the starter-relic action; keep the generic bottom-right bar hidden.
+            if (bottomActionBarRect != null && bottomActionBarRect.gameObject.activeSelf)
+            {
+                bottomActionBarRect.gameObject.SetActive(false);
+            }
+        }
+
+        private void OnRelicInspectTake()
+        {
+            if (_controller == null || _activeContextTarget == null) return;
+            if (_activeContextTarget.kind != InteractableKind.StarterRelic) return;
+            _controller.InteractWith(_activeContextTarget);
         }
 
         public void ToggleGhostPanel()
@@ -437,6 +559,7 @@ namespace ForgeTax.UI
             }
 
             RefreshContextualButtons(engine);
+            RefreshRelicInspectCard(engine);
             RefreshModals(engine);
         }
 

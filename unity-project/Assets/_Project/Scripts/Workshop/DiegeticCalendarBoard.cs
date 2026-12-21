@@ -34,7 +34,7 @@ namespace ForgeTax.Workshop
             bool isTributeDay = (dayNum % 3 == 0);
             bool isStartDay = (dayNum == 1);
 
-            string topTag = isStartDay ? "<size=10><color=#b91c1c>START</color></size>\n" : string.Empty;
+            string topTag = isStartDay ? "<size=10><color=#b91c1c>起点</color></size>\n" : string.Empty;
             string numStr = dayNum == currentDay
                 ? $"<color=#b91c1c><b>({dayNum})</b></color>"
                 : $"<color=#2a2218><b>{dayNum}</b></color>";
@@ -66,12 +66,12 @@ namespace ForgeTax.Workshop
             if (titleText != null)
             {
                 long target = ForgeData.GetTributeTarget(currentDay);
-                titleText.text = $"巨龙契约日历  ·  第 {currentDay} 天  (今日贡额 {ForgeData.FormatGold(target)} G)";
+                titleText.text = $"第 {currentDay} 天 · 目标 {ForgeData.FormatGold(target)}G";
             }
 
             if (startLabelText != null)
             {
-                startLabelText.text = "START";
+                startLabelText.text = "起点";
             }
 
             bool hasDedicatedOverlays = pastDayCrossTexts != null && pastDayCrossTexts.Length >= TotalCalendarDays;

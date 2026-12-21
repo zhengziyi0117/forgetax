@@ -87,7 +87,7 @@ namespace ForgeTax.Workshop
             }
             if (tributeHeaderText != null)
             {
-                tributeHeaderText.text = "TRIBUTE VALUE";
+                tributeHeaderText.text = "纳贡价值";
             }
             if (tributeValueText != null)
             {
@@ -100,7 +100,7 @@ namespace ForgeTax.Workshop
                 : 0L;
             if (greatBadgeText != null)
             {
-                greatBadgeText.text = sw != null ? "GREAT +2" : string.Empty;
+                greatBadgeText.text = sw != null ? "大成功 +2" : string.Empty;
             }
             if (greatBonusText != null)
             {
@@ -124,7 +124,7 @@ namespace ForgeTax.Workshop
             if (frenzyBannerText != null)
             {
                 frenzyBannerText.gameObject.SetActive(inFrenzy);
-                frenzyBannerText.text = "FRENZY";
+                frenzyBannerText.text = "入神";
                 frenzyBannerText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
             }
 
@@ -138,7 +138,7 @@ namespace ForgeTax.Workshop
                 else
                 {
                     frenzyLabelText.text = $"{curPips} / {reqPips}";
-                    frenzyLabelText.color = new Color(0.78f, 0.75f, 0.71f, 1f);
+                    frenzyLabelText.color = new Color(1.0f, 0.88f, 0.56f, 1f);
                 }
             }
 
@@ -174,7 +174,13 @@ namespace ForgeTax.Workshop
                     bool filled = inFrenzy || i < curPips;
                     frenzyPipImages[i].color = filled
                         ? (inFrenzy ? new Color(1.00f, 0.76f, 0.32f, 1f) : new Color(1.00f, 0.62f, 0.23f, 1f))
-                        : new Color(0.23f, 0.20f, 0.17f, 0.92f);
+                        : new Color(0.50f, 0.37f, 0.17f, 0.96f); // clearly visible dim-amber empty slot
+                    Transform border = frenzyPipImages[i].transform.parent;
+                    if (border != null && border.name.StartsWith("FrenzyPipBorder_"))
+                    {
+                        var bImg = border.GetComponent<Image>();
+                        if (bImg != null) bImg.color = filled ? new Color(1.0f, 0.84f, 0.40f, 1f) : new Color(0.82f, 0.62f, 0.28f, 0.95f);
+                    }
                 }
             }
         }
