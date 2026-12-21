@@ -33,14 +33,14 @@ namespace ForgeTax.Editor
 
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Dark forge atmosphere
+            // Warm mobile-readable forge atmosphere (brightened for Linear WebGL mobile screens)
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.08f, 0.07f, 0.09f);
+            RenderSettings.ambientLight = new Color(0.24f, 0.21f, 0.20f);
             RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color(0.04f, 0.03f, 0.05f);
-            RenderSettings.fogDensity = 0.045f;
+            RenderSettings.fogColor = new Color(0.07f, 0.06f, 0.08f);
+            RenderSettings.fogDensity = 0.028f;
 
-            Font uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font uiFont = ForgeFontProvider.GetFont();
 
             // Shared URP Lit materials (fallback to Standard if URP not yet bound)
             Material matDarkForgeStone = CreateUrpMaterial("Mat_DarkForgeStone", new Color(0.11f, 0.11f, 0.13f), 0.06f, 0.22f);
@@ -126,10 +126,11 @@ namespace ForgeTax.Editor
             shapePs.shapeType = ParticleSystemShapeType.Hemisphere;
             shapePs.radius = 0.15f;
 
-            // Rim spotlight over anvil + cool metallic steel rim + sword glow light
-            CreateLight("Anvil_RimSpotLight", LightType.Spot, new Vector3(-0.35f, 3.1f, 1.35f), new Vector3(68f, 8f, 0f), new Color(1f, 0.84f, 0.64f), 5.8f, 10f, stationAnvil.transform);
-            CreateLight("Anvil_SteelRimLight", LightType.Point, new Vector3(1.15f, 2.18f, 1.45f), Vector3.zero, new Color(0.76f, 0.83f, 0.93f), 2.8f, 6.0f, stationAnvil.transform);
-            Light swordLight = CreateLight("Sword_GlowLight", LightType.Point, new Vector3(0f, 1.38f, 2.0f), Vector3.zero, new Color(1f, 0.5f, 0.15f), 0.6f, 3.5f, stationAnvil.transform);
+            // Main directional fill + bright rim spotlight over anvil + cool steel rim + sword glow light
+            CreateLight("Workshop_MainFillLight", LightType.Directional, new Vector3(0f, 4.5f, 0f), new Vector3(42f, -24f, 0f), new Color(0.98f, 0.93f, 0.86f), 0.95f, 30f, stationAnvil.transform);
+            CreateLight("Anvil_RimSpotLight", LightType.Spot, new Vector3(-0.35f, 3.1f, 1.35f), new Vector3(68f, 8f, 0f), new Color(1f, 0.86f, 0.68f), 8.5f, 11f, stationAnvil.transform);
+            CreateLight("Anvil_SteelRimLight", LightType.Point, new Vector3(1.15f, 2.18f, 1.45f), Vector3.zero, new Color(0.80f, 0.87f, 0.96f), 4.4f, 7.0f, stationAnvil.transform);
+            Light swordLight = CreateLight("Sword_GlowLight", LightType.Point, new Vector3(0f, 1.38f, 2.0f), Vector3.zero, new Color(1f, 0.58f, 0.24f), 1.35f, 4.2f, stationAnvil.transform);
 
             AnvilSwordVisual anvilVisual = stationAnvil.AddComponent<AnvilSwordVisual>();
             anvilVisual.bladeRenderer = bladeObj.GetComponent<Renderer>();
@@ -148,7 +149,7 @@ namespace ForgeTax.Editor
             CreateAnchorRoot("Furnace", new Vector3(-3.3f, 0f, -0.7f), out GameObject furnacePh, stationFurnace.transform);
             CreatePrimitive("Furnace_Body", PrimitiveType.Cube, furnacePh.transform, new Vector3(0, 1.25f, 0), new Vector3(1.4f, 2.5f, 1.6f), matDarkForgeStone);
             CreatePrimitive("Furnace_MouthEmbers", PrimitiveType.Cube, furnacePh.transform, new Vector3(0.62f, 0.95f, 0), new Vector3(0.25f, 0.7f, 0.9f), matFurnaceGlow);
-            CreateLight("Furnace_WarmLight", LightType.Point, new Vector3(-2.1f, 1.15f, -0.7f), Vector3.zero, new Color(1f, 0.42f, 0.10f), 4.5f, 7.5f, stationFurnace.transform);
+            CreateLight("Furnace_WarmLight", LightType.Point, new Vector3(-2.1f, 1.15f, -0.7f), Vector3.zero, new Color(1f, 0.48f, 0.16f), 6.0f, 8.5f, stationFurnace.transform);
 
             // 5. Station 2 (South -Z): Carved Gray-White Stone Window Frame + Matte Iron Bars + Angled (-7°) Slit Eye
             //    + Right Stone Pillar 3 Jagged Red Claw Marks + Clean Dark-Wood Altar (no extra sword) + Smooth Lathe Brass Bell + Right-Edge Shop Corner
@@ -236,7 +237,7 @@ namespace ForgeTax.Editor
             CreateAnchorRoot("VendingMachine", new Vector3(3.2f, 0f, 0.55f), out GameObject vendingPh, stationVending.transform);
             CreatePrimitive("Vending_Body", PrimitiveType.Cube, vendingPh.transform, new Vector3(0, 1.35f, 0), new Vector3(1.1f, 2.7f, 1.7f), matVendingBody);
             CreatePrimitive("VendingSlot_Insert", PrimitiveType.Cube, vendingPh.transform, new Vector3(-0.56f, 1.15f, -0.5f), new Vector3(0.14f, 0.45f, 0.18f), matBrass);
-            CreateLight("Vending_ColdLight", LightType.Point, new Vector3(2.1f, 2.1f, 0.55f), Vector3.zero, new Color(0.55f, 0.82f, 1f), 2.4f, 6f, stationVending.transform);
+            CreateLight("Vending_ColdLight", LightType.Point, new Vector3(2.1f, 2.1f, 0.55f), Vector3.zero, new Color(0.62f, 0.86f, 1f), 3.6f, 7.2f, stationVending.transform);
 
             CreateAnchorRoot("GhostMerchant", new Vector3(3.1f, 0f, -1.75f), out GameObject ghostPh, stationVending.transform);
             CreatePrimitive("GhostCorner_Cloak", PrimitiveType.Capsule, ghostPh.transform, new Vector3(0, 1.0f, 0), new Vector3(0.75f, 1.0f, 0.75f), matPitchBlack);
@@ -247,7 +248,8 @@ namespace ForgeTax.Editor
             // 7. Minimal Screen-Space Overlay HUD + Right-Side Relic Trigger Popups + EventSystem
             GameObject eventSystemObj = new GameObject("EventSystem");
             eventSystemObj.AddComponent<EventSystem>();
-            eventSystemObj.AddComponent<StandaloneInputModule>();
+            StandaloneInputModule inputMod = eventSystemObj.AddComponent<StandaloneInputModule>();
+            inputMod.forceModuleActive = true;
 
             MinimalHudController hud = BuildMinimalHud(uiFont, out RelicTriggerPopupController relicPopups);
 
@@ -418,7 +420,7 @@ namespace ForgeTax.Editor
             }
 
             // Bottom subtle status line
-            board.statusBadgeText = AddText(canvasObj.transform, "StatusBadge", "按 [F] 预热 | 按 [空格/左键] 锻造", font, 20, TextAnchor.MiddleCenter, new Color(0.78f, 0.80f, 0.84f), new Vector2(0, -182), new Vector2(840, 38));
+            board.statusBadgeText = AddText(canvasObj.transform, "StatusBadge", "点「熔炉预热」前3锤免碎  ·  点铁砧或「锻造」落锤", font, 20, TextAnchor.MiddleCenter, new Color(0.78f, 0.80f, 0.84f), new Vector2(0, -182), new Vector2(840, 38));
             return board;
         }
 
@@ -535,92 +537,122 @@ namespace ForgeTax.Editor
             GameObject canvasObj = new GameObject("MinimalHUD_Canvas");
             Canvas canvas = canvasObj.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 100;
             CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280, 720);
             scaler.matchWidthOrHeight = 0.5f;
-            canvasObj.AddComponent<GraphicRaycaster>();
+            GraphicRaycaster raycaster = canvasObj.AddComponent<GraphicRaycaster>();
+            raycaster.ignoreReversedGraphics = true;
+            raycaster.blockingObjects = GraphicRaycaster.BlockingObjects.None;
 
             MinimalHudController hud = canvasObj.AddComponent<MinimalHudController>();
 
-            // Top-left minimal corner strip
-            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, -18), new Vector2(680, 44), new Vector2(0, 1));
-            topBar.AddComponent<Image>().color = new Color(0.05f, 0.05f, 0.07f, 0.72f);
-            hud.cornerInfoText = AddText(topBar.transform, "CornerInfo", "第 1 天 | 金币 0 G", font, 19, TextAnchor.MiddleLeft, new Color(0.95f, 0.90f, 0.78f), new Vector2(12, 0), new Vector2(656, 40));
+            // Top-left corner status strip (safe-area aware, non-raycast-blocking)
+            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, -14), new Vector2(650, 46), new Vector2(0, 1));
+            Image topBarImg = topBar.AddComponent<Image>();
+            topBarImg.color = new Color(0.05f, 0.05f, 0.07f, 0.76f);
+            topBarImg.raycastTarget = false;
+            hud.topCornerStripRect = topBar.GetComponent<RectTransform>();
+            hud.cornerInfoText = AddText(topBar.transform, "CornerInfo", "第 1 天  ·  金币 0 G", font, 19, TextAnchor.MiddleLeft, new Color(0.95f, 0.90f, 0.78f), new Vector2(14, 0), new Vector2(624, 42));
 
-            // Top-right current station label
-            GameObject stBar = CreateUiRect("StationLabel", canvasObj.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-18, -18), new Vector2(320, 40), new Vector2(1, 1));
-            stBar.AddComponent<Image>().color = new Color(0.05f, 0.05f, 0.07f, 0.72f);
-            hud.stationNameText = AddText(stBar.transform, "StationText", "工位 1/4 · 铁砧", font, 18, TextAnchor.MiddleCenter, new Color(0.85f, 0.88f, 0.95f), Vector2.zero, new Vector2(300, 36));
+            // Top-right current station label (shifted left by >=188px to clear WeChat top-right capsule)
+            GameObject stBar = CreateUiRect("StationLabel", canvasObj.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-188, -14), new Vector2(276, 44), new Vector2(1, 1));
+            Image stBarImg = stBar.AddComponent<Image>();
+            stBarImg.color = new Color(0.05f, 0.05f, 0.07f, 0.76f);
+            stBarImg.raycastTarget = false;
+            hud.stationLabelRect = stBar.GetComponent<RectTransform>();
+            hud.stationNameText = AddText(stBar.transform, "StationText", "工位 1/4 · 铁砧", font, 18, TextAnchor.MiddleCenter, new Color(0.88f, 0.91f, 0.97f), Vector2.zero, new Vector2(260, 40));
 
-            // Left / Right screen-edge turn arrows
-            hud.turnLeftButton = CreateButton(canvasObj.transform, "TurnLeftBtn", "◀\n[A]", font, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(46, 0), new Vector2(68, 120), new Color(0.08f, 0.08f, 0.11f, 0.68f), out _);
-            hud.turnRightButton = CreateButton(canvasObj.transform, "TurnRightBtn", "▶\n[D]", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-46, 0), new Vector2(68, 120), new Color(0.08f, 0.08f, 0.11f, 0.68f), out _);
+            // Left / Right screen-edge mobile turn arrows (clean touch targets, zero PC key hints)
+            hud.turnLeftButton = CreateButton(canvasObj.transform, "TurnLeftBtn", "‹", font, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(44, 0), new Vector2(74, 136), new Color(0.08f, 0.09f, 0.13f, 0.76f), out Text leftLbl);
+            leftLbl.fontSize = 42;
+            hud.turnLeftButtonRect = hud.turnLeftButton.GetComponent<RectTransform>();
+            hud.turnRightButton = CreateButton(canvasObj.transform, "TurnRightBtn", "›", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-44, 0), new Vector2(74, 136), new Color(0.08f, 0.09f, 0.13f, 0.76f), out Text rightLbl);
+            rightLbl.fontSize = 42;
+            hud.turnRightButtonRect = hud.turnRightButton.GetComponent<RectTransform>();
 
-            // Toast banner
-            hud.toastText = AddText(canvasObj.transform, "ToastText", "", font, 22, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.32f), new Vector2(0, 245), new Vector2(820, 44));
+            // Toast banner (non-blocking)
+            hud.toastText = AddText(canvasObj.transform, "ToastText", "", font, 22, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.32f), new Vector2(0, 232), new Vector2(860, 48));
             hud.toastText.gameObject.SetActive(false);
 
-            // Compact bottom action bar
-            GameObject bottomBar = CreateUiRect("BottomActionBar", canvasObj.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 18), new Vector2(980, 62), new Vector2(0.5f, 0));
-            hud.cycleSwordButton = CreateButton(bottomBar.transform, "CycleSwordBtn", "换剑", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-370, 0), new Vector2(210, 52), new Color(0.16f, 0.18f, 0.24f, 0.88f), out hud.cycleSwordLabel);
-            hud.primaryActionButton = CreateButton(bottomBar.transform, "PrimaryBtn", "落锤锻造", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-120, 0), new Vector2(250, 54), new Color(0.76f, 0.32f, 0.08f, 0.94f), out hud.primaryActionLabel);
-            hud.secondaryActionButton = CreateButton(bottomBar.transform, "SecondaryBtn", "熔炉预热", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(140, 0), new Vector2(230, 52), new Color(0.14f, 0.36f, 0.52f, 0.90f), out hud.secondaryActionLabel);
-            hud.tertiaryActionButton = CreateButton(bottomBar.transform, "TertiaryBtn", "发条回溯", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(380, 0), new Vector2(210, 52), new Color(0.24f, 0.18f, 0.34f, 0.88f), out hud.tertiaryActionLabel);
+            // Mobile-sized bottom action bar (68-74px tall touch targets on 1280x720)
+            GameObject bottomBar = CreateUiRect("BottomActionBar", canvasObj.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(1060, 74), new Vector2(0.5f, 0));
+            hud.bottomActionBarRect = bottomBar.GetComponent<RectTransform>();
+            hud.cycleSwordButton = CreateButton(bottomBar.transform, "CycleSwordBtn", "选剑", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-396, 0), new Vector2(224, 66), new Color(0.16f, 0.18f, 0.24f, 0.92f), out hud.cycleSwordLabel);
+            hud.primaryActionButton = CreateButton(bottomBar.transform, "PrimaryBtn", "锻造 · 长按连打", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-128, 0), new Vector2(280, 72), new Color(0.80f, 0.34f, 0.08f, 0.96f), out hud.primaryActionLabel);
+            hud.primaryActionLabel.fontSize = 21;
+            hud.secondaryActionButton = CreateButton(bottomBar.transform, "SecondaryBtn", "熔炉预热", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(150, 0), new Vector2(244, 66), new Color(0.14f, 0.38f, 0.56f, 0.92f), out hud.secondaryActionLabel);
+            hud.tertiaryActionButton = CreateButton(bottomBar.transform, "TertiaryBtn", "发条回溯", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(408, 0), new Vector2(228, 66), new Color(0.24f, 0.18f, 0.36f, 0.92f), out hud.tertiaryActionLabel);
 
             // Dedicated non-conflicting relic action strip above bottom bar (Crystal Ball + Two-Faced Altar)
-            GameObject relicBar = CreateUiRect("RelicActionBar", canvasObj.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 86), new Vector2(660, 48), new Vector2(0.5f, 0));
-            hud.crystalBallActionButton = CreateButton(relicBar.transform, "CrystalBallBtn", "水晶球揭示", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-160, 0), new Vector2(300, 44), new Color(0.20f, 0.34f, 0.54f, 0.92f), out hud.crystalBallActionLabel);
-            hud.discardAltarActionButton = CreateButton(relicBar.transform, "DiscardAltarBtn", "丢弃双面祭坛", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(160, 0), new Vector2(300, 44), new Color(0.46f, 0.18f, 0.32f, 0.92f), out hud.discardAltarActionLabel);
+            GameObject relicBar = CreateUiRect("RelicActionBar", canvasObj.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 96), new Vector2(680, 56), new Vector2(0.5f, 0));
+            hud.relicActionBarRect = relicBar.GetComponent<RectTransform>();
+            hud.crystalBallActionButton = CreateButton(relicBar.transform, "CrystalBallBtn", "水晶球揭示", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-168, 0), new Vector2(316, 52), new Color(0.20f, 0.34f, 0.54f, 0.94f), out hud.crystalBallActionLabel);
+            hud.discardAltarActionButton = CreateButton(relicBar.transform, "DiscardAltarBtn", "丢弃双面祭坛", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(168, 0), new Vector2(316, 52), new Color(0.46f, 0.18f, 0.32f, 0.94f), out hud.discardAltarActionLabel);
             hud.crystalBallActionButton.gameObject.SetActive(false);
             hud.discardAltarActionButton.gameObject.SetActive(false);
 
-            // Modal 1: Day 1 Free 3-Choose-1 Starter Relic
-            hud.starterRelicPanel = CreateModalBox(canvasObj.transform, "StarterRelicModal", "第 1 天免费初始遗物（三选一）", font, new Vector2(780, 320));
+            // Floating relic popups placed BELOW modals in hierarchy so they never cover modal dialogs
+            relicPopups = BuildRelicTriggerPopups(canvasObj.transform, font);
+
+            // Modal 1: Day 1 Free 3-Choose-1 Starter Relic (spacious mobile landscape cards with wrapped text)
+            hud.starterRelicPanel = CreateModalBox(canvasObj.transform, "StarterRelicModal", "第 1 天免费初始遗物（三选一）", font, new Vector2(960, 400));
             hud.starterRelicButtons = new Button[3];
             hud.starterRelicButtonTexts = new Text[3];
             for (int i = 0; i < 3; i++)
             {
                 hud.starterRelicButtons[i] = CreateButton(hud.starterRelicPanel.transform, "StarterBtn_" + i, "遗物", font,
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-240 + i * 240, -20), new Vector2(220, 170), new Color(0.16f, 0.20f, 0.28f, 0.96f), out hud.starterRelicButtonTexts[i]);
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-304 + i * 304, -22), new Vector2(284, 248), new Color(0.16f, 0.21f, 0.31f, 0.98f), out hud.starterRelicButtonTexts[i]);
+                Text cardTxt = hud.starterRelicButtonTexts[i];
+                cardTxt.rectTransform.sizeDelta = new Vector2(252, 220);
+                cardTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
+                cardTxt.verticalOverflow = VerticalWrapMode.Truncate;
+                cardTxt.resizeTextForBestFit = true;
+                cardTxt.resizeTextMinSize = 13;
+                cardTxt.resizeTextMaxSize = 20;
+                cardTxt.lineSpacing = 1.15f;
             }
 
             // Modal 2: Shatter Rescue
-            hud.shatterRescuePanel = CreateModalBox(canvasObj.transform, "ShatterRescueModal", "碎剑危机！", font, new Vector2(620, 260));
-            hud.shatterRescueText = AddText(hud.shatterRescuePanel.transform, "RescueDesc", "", font, 20, TextAnchor.MiddleCenter, Color.white, new Vector2(0, 24), new Vector2(560, 70));
-            hud.rescueScaleButton = CreateButton(hud.shatterRescuePanel.transform, "ScaleBtn", "使用裂开的龙鳞", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-190, -68), new Vector2(180, 52), new Color(0.15f, 0.48f, 0.32f, 0.95f), out _);
-            hud.rescueClockButton = CreateButton(hud.shatterRescuePanel.transform, "ClockBtn", "使用悔恨发条", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -68), new Vector2(180, 52), new Color(0.32f, 0.26f, 0.58f, 0.95f), out _);
-            hud.acceptShatterButton = CreateButton(hud.shatterRescuePanel.transform, "AcceptBtn", "放弃（确认碎裂）", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(190, -68), new Vector2(180, 52), new Color(0.52f, 0.14f, 0.14f, 0.95f), out _);
+            hud.shatterRescuePanel = CreateModalBox(canvasObj.transform, "ShatterRescueModal", "碎剑危机！", font, new Vector2(720, 300));
+            hud.shatterRescueText = AddText(hud.shatterRescuePanel.transform, "RescueDesc", "", font, 21, TextAnchor.MiddleCenter, Color.white, new Vector2(0, 26), new Vector2(640, 80));
+            hud.rescueScaleButton = CreateButton(hud.shatterRescuePanel.transform, "ScaleBtn", "使用裂开的龙鳞", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-216, -78), new Vector2(204, 62), new Color(0.15f, 0.48f, 0.32f, 0.96f), out _);
+            hud.rescueClockButton = CreateButton(hud.shatterRescuePanel.transform, "ClockBtn", "使用悔恨发条", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -78), new Vector2(204, 62), new Color(0.32f, 0.26f, 0.58f, 0.96f), out _);
+            hud.acceptShatterButton = CreateButton(hud.shatterRescuePanel.transform, "AcceptBtn", "放弃（确认碎裂）", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(216, -78), new Vector2(204, 62), new Color(0.52f, 0.14f, 0.14f, 0.96f), out _);
             hud.shatterRescuePanel.SetActive(false);
 
             // Modal 3: Ghost Merchant
-            hud.ghostMerchantPanel = CreateModalBox(canvasObj.transform, "GhostMerchantModal", "幽灵商人货摊（金币交易）", font, new Vector2(720, 520));
+            hud.ghostMerchantPanel = CreateModalBox(canvasObj.transform, "GhostMerchantModal", "幽灵商人货摊（金币交易）", font, new Vector2(780, 560));
             // Up to 7 offers: 6 normal slots (流浪幽灵的账簿) + the credit stand's own slot from day 18 until bought.
             hud.ghostItemButtons = new Button[7];
             hud.ghostItemButtonTexts = new Text[7];
             for (int i = 0; i < 7; i++)
             {
                 hud.ghostItemButtons[i] = CreateButton(hud.ghostMerchantPanel.transform, "GhostItem_" + i, "商品", font,
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 160 - i * 48), new Vector2(650, 44), new Color(0.14f, 0.18f, 0.28f, 0.95f), out hud.ghostItemButtonTexts[i]);
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 174 - i * 54), new Vector2(704, 48), new Color(0.14f, 0.18f, 0.28f, 0.96f), out hud.ghostItemButtonTexts[i]);
+                Text gTxt = hud.ghostItemButtonTexts[i];
+                gTxt.resizeTextForBestFit = true;
+                gTxt.resizeTextMinSize = 12;
+                gTxt.resizeTextMaxSize = 17;
             }
-            hud.closeGhostButton = CreateButton(hud.ghostMerchantPanel.transform, "CloseGhostBtn", "离开幽灵货摊", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -210), new Vector2(220, 44), new Color(0.32f, 0.18f, 0.18f, 0.95f), out _);
+            hud.closeGhostButton = CreateButton(hud.ghostMerchantPanel.transform, "CloseGhostBtn", "离开幽灵货摊", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -228), new Vector2(240, 52), new Color(0.32f, 0.18f, 0.18f, 0.96f), out _);
             hud.ghostMerchantPanel.SetActive(false);
 
             // Modal 4: Day 24 Dragon Boss
-            hud.bossPanel = CreateModalBox(canvasObj.transform, "DragonBossModal", "第 24 天 · 巨龙终局战", font, new Vector2(680, 290));
-            hud.bossStatusText = AddText(hud.bossPanel.transform, "BossStatus", "", font, 21, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.72f), new Vector2(0, 25), new Vector2(620, 96));
-            hud.bossSlashButton = CreateButton(hud.bossPanel.transform, "BossSlashBtn", "挥剑斩龙 [Space]", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-145, -78), new Vector2(250, 56), new Color(0.75f, 0.22f, 0.22f, 0.96f), out _);
-            hud.bossUltButton = CreateButton(hud.bossPanel.transform, "BossUltBtn", "+30 终极弑龙斩 (×3)", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(145, -78), new Vector2(250, 56), new Color(0.86f, 0.65f, 0.10f, 0.96f), out _);
+            hud.bossPanel = CreateModalBox(canvasObj.transform, "DragonBossModal", "第 24 天 · 巨龙终局战", font, new Vector2(720, 320));
+            hud.bossStatusText = AddText(hud.bossPanel.transform, "BossStatus", "", font, 21, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.72f), new Vector2(0, 28), new Vector2(650, 102));
+            hud.bossSlashButton = CreateButton(hud.bossPanel.transform, "BossSlashBtn", "挥剑斩龙", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-156, -86), new Vector2(276, 64), new Color(0.75f, 0.22f, 0.22f, 0.96f), out _);
+            hud.bossUltButton = CreateButton(hud.bossPanel.transform, "BossUltBtn", "+30 终极弑龙斩 (×3)", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(156, -86), new Vector2(276, 64), new Color(0.86f, 0.65f, 0.10f, 0.96f), out _);
             hud.bossPanel.SetActive(false);
 
             // Modal 5: Victory / Game Over
-            hud.endRunPanel = CreateModalBox(canvasObj.transform, "EndRunModal", "轮回结算", font, new Vector2(640, 260));
-            hud.endRunTitleText = AddText(hud.endRunPanel.transform, "EndRunTitle", "", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.35f), new Vector2(0, 26), new Vector2(580, 66));
-            hud.endRunPrimaryButton = CreateButton(hud.endRunPanel.transform, "EndRunPrimaryBtn", "继续", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-135, -66), new Vector2(250, 54), new Color(0.20f, 0.52f, 0.26f, 0.96f), out hud.endRunPrimaryLabel);
-            hud.endRunRestartButton = CreateButton(hud.endRunPanel.transform, "EndRunRestartBtn", "开启新轮回", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(150, -66), new Vector2(220, 54), new Color(0.32f, 0.22f, 0.22f, 0.96f), out _);
+            hud.endRunPanel = CreateModalBox(canvasObj.transform, "EndRunModal", "轮回结算", font, new Vector2(700, 290));
+            hud.endRunTitleText = AddText(hud.endRunPanel.transform, "EndRunTitle", "", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.35f), new Vector2(0, 28), new Vector2(630, 72));
+            hud.endRunPrimaryButton = CreateButton(hud.endRunPanel.transform, "EndRunPrimaryBtn", "继续", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-148, -74), new Vector2(270, 62), new Color(0.20f, 0.52f, 0.26f, 0.96f), out hud.endRunPrimaryLabel);
+            hud.endRunRestartButton = CreateButton(hud.endRunPanel.transform, "EndRunRestartBtn", "开启新轮回", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(156, -74), new Vector2(240, 62), new Color(0.32f, 0.22f, 0.22f, 0.96f), out _);
             hud.endRunPanel.SetActive(false);
 
-            relicPopups = BuildRelicTriggerPopups(canvasObj.transform, font);
             return hud;
         }
 
@@ -646,6 +678,7 @@ namespace ForgeTax.Editor
                 GameObject badge = CreateUiRect("Badge", row.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(34f, 0f), new Vector2(58f, 58f), new Vector2(0.5f, 0.5f));
                 Image badgeBg = badge.AddComponent<Image>();
                 badgeBg.color = new Color(0.08f, 0.07f, 0.06f, 0.82f);
+                badgeBg.raycastTarget = false;
                 ctrl.badgeBackgrounds[i] = badgeBg;
                 ctrl.badgeGlyphTexts[i] = AddText(badge.transform, "Glyph", "◎", font, 28, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.47f), Vector2.zero, new Vector2(52f, 52f));
 
@@ -723,7 +756,9 @@ namespace ForgeTax.Editor
             rt.anchorMax = Vector2.one;
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
-            bg.AddComponent<Image>().color = color;
+            Image bgImg = bg.AddComponent<Image>();
+            bgImg.color = color;
+            bgImg.raycastTarget = false;
         }
 
         private static Text AddText(Transform parent, string name, string content, Font font, int fontSize, TextAnchor align, Color color, Vector2 pos, Vector2 size)
@@ -740,6 +775,7 @@ namespace ForgeTax.Editor
             txt.alignment = align;
             txt.color = color;
             txt.supportRichText = true;
+            txt.raycastTarget = false;
             return txt;
         }
 
@@ -769,10 +805,25 @@ namespace ForgeTax.Editor
 
         private static GameObject CreateModalBox(Transform parent, string name, string title, Font font, Vector2 size)
         {
-            GameObject panel = CreateUiRect(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, size, new Vector2(0.5f, 0.5f));
-            panel.AddComponent<Image>().color = new Color(0.06f, 0.06f, 0.09f, 0.96f);
-            AddText(panel.transform, "ModalTitle", title, font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.32f), new Vector2(0, size.y * 0.5f - 36f), new Vector2(size.x - 32f, 44f));
-            return panel;
+            // Full-screen dimmed backdrop blocks stray taps to the 3D scene while this modal is active.
+            GameObject backdrop = new GameObject(name);
+            backdrop.transform.SetParent(parent, false);
+            RectTransform bRt = backdrop.AddComponent<RectTransform>();
+            bRt.anchorMin = Vector2.zero;
+            bRt.anchorMax = Vector2.one;
+            bRt.offsetMin = Vector2.zero;
+            bRt.offsetMax = Vector2.zero;
+            Image bImg = backdrop.AddComponent<Image>();
+            bImg.color = new Color(0.02f, 0.02f, 0.04f, 0.62f);
+            bImg.raycastTarget = true;
+
+            GameObject cardBg = CreateUiRect("ModalCardBg", backdrop.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, size, new Vector2(0.5f, 0.5f));
+            Image cardImg = cardBg.AddComponent<Image>();
+            cardImg.color = new Color(0.07f, 0.08f, 0.12f, 0.97f);
+            cardImg.raycastTarget = false;
+
+            AddText(backdrop.transform, "ModalTitle", title, font, 26, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.32f), new Vector2(0, size.y * 0.5f - 38f), new Vector2(size.x - 36f, 48f));
+            return backdrop;
         }
 
         private static Material CreateUrpMaterial(string name, Color baseColor, float metallic, float smoothness, Color? emission = null)

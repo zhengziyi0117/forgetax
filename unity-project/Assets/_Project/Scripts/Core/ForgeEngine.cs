@@ -529,16 +529,54 @@ namespace ForgeTax.Core
             return chosen;
         }
 
+        /// <summary>
+        /// Day 1 free starter 3-pick. Drawn strictly without replacement: the pool is de-duplicated by relic ID
+        /// first, so the 3 choices are always 3 distinct relic IDs whenever at least 3 eligible relics exist.
+        /// </summary>
         private void RollStarterRelics()
         {
-            var pool = new List<string>(ForgeData.StarterPoolIds);
+            var pool = BuildDistinctStarterPool();
             State.StarterRelicChoices.Clear();
             while (State.StarterRelicChoices.Count < 3 && pool.Count > 0)
             {
                 int idx = _rng.NextInt(pool.Count);
-                State.StarterRelicChoices.Add(pool[idx]);
+                string id = pool[idx];
                 pool.RemoveAt(idx);
+                if (!State.StarterRelicChoices.Contains(id))
+                {
+                    State.StarterRelicChoices.Add(id);
+                }
             }
+        }
+
+        private static List<string> BuildDistinctStarterPool()
+        {
+            var pool = new List<string>();
+            var ids = ForgeData.StarterPoolIds;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                string id = ids[i];
+                if (string.IsNullOrEmpty(id) || pool.Contains(id)) continue;
+                if (ForgeData.GetRelic(id) == null) continue;
+                pool.Add(id);
+            }
+            return pool;
+        }
+
+        /// <summary>Loaded saves: drop duplicate / unknown starter choices so the modal never shows the same relic twice.</summary>
+        private static void SanitizeStarterRelicChoices(RunState s)
+        {
+            if (s == null || s.StarterRelicChoices == null) return;
+            var clean = new List<string>();
+            for (int i = 0; i < s.StarterRelicChoices.Count && clean.Count < 3; i++)
+            {
+                string id = s.StarterRelicChoices[i];
+                if (string.IsNullOrEmpty(id) || clean.Contains(id)) continue;
+                if (ForgeData.GetRelic(id) == null) continue;
+                clean.Add(id);
+            }
+            s.StarterRelicChoices.Clear();
+            s.StarterRelicChoices.AddRange(clean);
         }
 
         private void RollRelicShop()
@@ -2494,6 +2532,7 @@ namespace ForgeTax.Core
                 if (root.TryGetValue("starterRelics", out var stObj) && stObj is List<object> stList)
                 {
                     foreach (var o in stList) if (o is string id) s.StarterRelicChoices.Add(id);
+                    SanitizeStarterRelicChoices(s);
                 }
                 if (root.TryGetValue("shopRelics", out var shObj) && shObj is List<object> shList)
                 {

@@ -22,6 +22,16 @@ namespace ForgeTax.Core.Tests
             }
         }
 
+        private static bool HasCjk(string t)
+        {
+            if (string.IsNullOrEmpty(t)) return false;
+            for (int i = 0; i < t.Length; i++)
+            {
+                if (t[i] >= '\u4e00' && t[i] <= '\u9fff') return true;
+            }
+            return false;
+        }
+
         private static ForgeEngine MakeEngine(int seed = 42)
         {
             var eng = new ForgeEngine(new SystemRng(seed));
@@ -418,15 +428,15 @@ namespace ForgeTax.Core.Tests
 
             // Starter pool 1:1 (verified 8)
             Check(ForgeData.StarterPoolIds.Length == 8, "Starter pool size 8");
-            var starterSet = new HashSet<string>(ForgeData.StarterPoolIds);
+            var v11StarterSet = new HashSet<string>(ForgeData.StarterPoolIds);
             foreach (var id in new[] { "bent_nail", "worn_whetstone", "iron_comb", "black_knot", "golden_nail", "sealing_stone", "undertakers_chalice", "thorn_weight" })
-                Check(starterSet.Contains(id), "Starter contains " + id);
+                Check(v11StarterSet.Contains(id), "Starter contains " + id);
             {
                 var eng0 = new ForgeEngine(new SystemRng(42));
                 eng0.StartNewRun();
                 Check(eng0.State.StarterRelicChoices.Count == 3, "Starter deals 3 choices");
                 foreach (var c in eng0.State.StarterRelicChoices)
-                    Check(starterSet.Contains(c), "Starter choice in pool: " + c);
+                    Check(v11StarterSet.Contains(c), "Starter choice in pool: " + c);
             }
 
             // Unlock days
@@ -1349,6 +1359,84 @@ namespace ForgeTax.Core.Tests
                 Check(s4.DopamineStacks == 3, "V8 dopamine: 3 uninterrupted strikes -> 3 stacks, got " + s4.DopamineStacks);
                 e4.ReleaseHammer();
                 Check(s4.DopamineStacks == 0, "V8 dopamine: release resets");
+            }
+
+            // ==================== V11 mobile: starter 3-pick dedup + Chinese relic text ====================
+            {
+                int dupSeeds = 0, wrongCount = 0;
+                var v11PoolDistinct = new HashSet<string>(ForgeData.StarterPoolIds);
+                for (int seed = 1; seed <= 500; seed++)
+                {
+                    var e = new ForgeEngine(new SystemRng(seed));
+                    e.StartNewRun();
+                    var ch = e.State.StarterRelicChoices;
+                    if (ch.Count != 3) wrongCount++;
+                    var seen = new HashSet<string>();
+                    bool dup = false;
+                    for (int i = 0; i < ch.Count; i++)
+                    {
+                        if (!seen.Add(ch[i]) || !v11PoolDistinct.Contains(ch[i])) dup = true;
+                    }
+                    if (dup) dupSeeds++;
+                }
+                Check(dupSeeds == 0, "V11 starter: 500 seeds Day 1 3-pick has 0 duplicate relic IDs, dup seeds = " + dupSeeds);
+                Check(wrongCount == 0, "V11 starter: 500 seeds Day 1 3-pick always offers 3 relics, wrong = " + wrongCount);
+                Check(v11PoolDistinct.Count == ForgeData.StarterPoolIds.Length, "V11 starter: starter pool itself has distinct IDs");
+
+                // relic shop 3-slot offers also never repeat an ID
+                int shopDup = 0;
+                for (int seed = 1; seed <= 200; seed++)
+                {
+                    var e = MakeEngine(seed);
+                    var seen = new HashSet<string>();
+                    for (int i = 0; i < e.State.ShopRelics.Count; i++)
+                        if (!seen.Add(e.State.ShopRelics[i].RelicId)) shopDup++;
+                }
+                Check(shopDup == 0, "V11 shop: 200 seeds relic shop offers have 0 duplicate IDs, dups = " + shopDup);
+
+                // loaded save with duplicated starter choices is sanitized
+                var es = new ForgeEngine(new SystemRng(7));
+                es.StartNewRun();
+                string sj = es.SaveToJson();
+                var el = new ForgeEngine(new SystemRng(8));
+                bool loaded = el.LoadFromJson(sj);
+                bool clean = loaded;
+                var seenL = new HashSet<string>();
+                for (int i = 0; i < el.State.StarterRelicChoices.Count; i++)
+                    if (!seenL.Add(el.State.StarterRelicChoices[i])) clean = false;
+                Check(clean && el.State.StarterRelicChoices.Count == 3, "V11 starter: save/load keeps 3 distinct starter choices");
+
+                string[] englishMarkers = { "When a sword", "Convert ", "Every ", "Each ", "ticket", "sword", "Break", "Hold", "Success", "Frenzy", "Damage" };
+                int badRelics = 0;
+                for (int i = 0; i < ForgeData.Relics.Length; i++)
+                {
+                    var r = ForgeData.Relics[i];
+                    bool ok = !string.IsNullOrWhiteSpace(r.Name) && HasCjk(r.Name)
+                              && !string.IsNullOrWhiteSpace(r.ShortDesc) && HasCjk(r.ShortDesc)
+                              && !string.IsNullOrWhiteSpace(r.Description) && HasCjk(r.Description);
+                    for (int m = 0; m < englishMarkers.Length && ok; m++)
+                    {
+                        if (r.ShortDesc.Contains(englishMarkers[m]) || r.Description.Contains(englishMarkers[m])) ok = false;
+                    }
+                    if (!ok) { badRelics++; Console.Error.WriteLine("[V11] non-Chinese relic text: " + r.Id + " | " + r.ShortDesc + " | " + r.Description); }
+                }
+                Check(ForgeData.Relics.Length >= 81, "V11 relics: table has all relics, count = " + ForgeData.Relics.Length);
+                Check(badRelics == 0, "V11 relics: every relic Name/ShortDesc/Description is non-empty Chinese, bad = " + badRelics);
+
+                int badGhost = 0;
+                for (int i = 0; i < ForgeData.GhostItems.Length; i++)
+                {
+                    var g = ForgeData.GhostItems[i];
+                    if (string.IsNullOrWhiteSpace(g.Name) || !HasCjk(g.Name) || string.IsNullOrWhiteSpace(g.Description) || !HasCjk(g.Description)) badGhost++;
+                }
+                Check(badGhost == 0, "V11 ghost items: every ghost item Name/Description is Chinese, bad = " + badGhost);
+
+                // ShortDesc must be distinguishable: no two starter relics share the same card text (the phone
+                // screenshot showed two "Convert 2 Hold tickets i…" cards = worn_whetstone + thorn_weight).
+                var whet = ForgeData.GetRelic("worn_whetstone");
+                var thorn = ForgeData.GetRelic("thorn_weight");
+                Check(whet != null && thorn != null && whet.ShortDesc != thorn.ShortDesc,
+                    "V11 starter: worn_whetstone and thorn_weight card texts differ");
             }
 
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");

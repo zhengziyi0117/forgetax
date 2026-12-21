@@ -39,6 +39,14 @@ namespace ForgeTax.UI
 
         private void Awake()
         {
+            ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
+            if (badgeBackgrounds != null)
+            {
+                for (int i = 0; i < badgeBackgrounds.Length; i++)
+                {
+                    if (badgeBackgrounds[i] != null) badgeBackgrounds[i].raycastTarget = false;
+                }
+            }
             ClearAll();
         }
 

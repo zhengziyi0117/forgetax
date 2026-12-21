@@ -1,0 +1,11 @@
+{
+  "appId": "wx8e52128359dceac9",
+  "projectName": "铁匠造剑铺",
+  "orientation": "landscape",
+  "resolution": "1280x720",
+  "webgl2": true,
+  "colorSpace": "Linear",
+  "upmPackage": "com.qq.weixin.minigame",
+  "upmUrl": "https://github.com/wechat-miniprogram/minigame-tuanjie-transform-sdk.git",
+  "scriptingDefine": "WEIXINMINIGAME"
+}

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using ForgeTax.Core;
+using ForgeTax.UI;
 
 namespace ForgeTax.Workshop
 {
@@ -93,6 +94,13 @@ namespace ForgeTax.Workshop
                 go.transform.localRotation = Quaternion.Euler(-8f, 0f, 0f);
                 go.transform.localScale = Vector3.one * 0.028f;
                 greatSuccessLabel = go.AddComponent<TextMesh>();
+                Font bundledFont = ForgeFontProvider.GetFont();
+                if (bundledFont != null)
+                {
+                    greatSuccessLabel.font = bundledFont;
+                    var mr = go.GetComponent<MeshRenderer>();
+                    if (mr != null && bundledFont.material != null) mr.sharedMaterial = bundledFont.material;
+                }
                 greatSuccessLabel.text = "GREAT / 2.5x";
                 greatSuccessLabel.fontSize = 46;
                 greatSuccessLabel.fontStyle = FontStyle.Bold;
