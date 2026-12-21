@@ -88,29 +88,38 @@ namespace ForgeTax.Editor
             BindPbrMaps(matVendingBody, "slate", 0.55f, 0.30f, new Vector2(2.0f, 2.0f));
 
             Material matVendingGlass = CreateUrpMaterial("Mat_VendingGlassBay", new Color(0.88f, 0.78f, 0.56f), 0.10f, 0.65f, new Color(0.95f, 0.82f, 0.52f) * 0.65f);
-            Material matGhost = CreateUrpMaterial("Mat_GhostMerchant", new Color(0.55f, 0.80f, 0.95f), 0.0f, 0.35f, new Color(0.35f, 0.65f, 0.85f) * 0.9f);
+            Material matGhost = CreateUrpMaterial("Mat_GhostMerchant", new Color(0.52f, 0.78f, 0.90f), 0.0f, 0.28f, new Color(0.24f, 0.48f, 0.62f) * 0.52f);
 
-            // 1. Workshop Room Shell (Warm aged masonry brick walls + stone floor, shadowCastingMode.Off so interior lights & directional fill reach the brick walls!)
+            // 1. Workshop Room Shell (1:1 Steam ForgeTax 8.4x8.4 masonry room, overlapped floor/walls so 0 corner light leaks)
             CreateAnchorRoot("WorkshopRoom", Vector3.zero, out GameObject roomPlaceholder);
             GameObject[] shellParts = new GameObject[]
             {
-                CreatePrimitive("Floor", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, -0.1f, 0), new Vector3(10.6f, 0.2f, 10.6f), matFloorStone),
-                CreatePrimitive("Ceiling", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 4.1f, 0), new Vector3(9f, 0.2f, 9f), matCeilingStone),
-                CreatePrimitive("Wall_North_Anvil", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, 4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone),
-                CreatePrimitive("Wall_West_Furnace", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(-4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 9f), matDarkForgeStone),
-                CreatePrimitive("Wall_South_Dragon", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, -4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone),
-                CreatePrimitive("Wall_East_Vending", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 11.0f), matDarkForgeStone)
+                CreatePrimitive("Floor", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, -0.1f, 0), new Vector3(11.0f, 0.2f, 11.0f), matFloorStone),
+                CreatePrimitive("Ceiling", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 4.05f, 0), new Vector3(9.4f, 0.2f, 9.4f), matCeilingStone),
+                CreatePrimitive("Wall_North_Anvil", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, 4.2f), new Vector3(9.4f, 4.2f, 0.24f), matDarkForgeStone),
+                CreatePrimitive("Wall_West_RelicShelf", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(-4.2f, 2f, 0), new Vector3(0.24f, 4.2f, 9.4f), matDarkForgeStone),
+                CreatePrimitive("Wall_South_DragonVending", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, -4.2f), new Vector3(9.4f, 4.2f, 0.24f), matDarkForgeStone),
+                CreatePrimitive("Wall_East_FurnaceGhost", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(4.2f, 2f, 0), new Vector3(0.24f, 4.2f, 9.4f), matDarkForgeStone)
             };
             foreach (GameObject sp in shellParts)
             {
                 var r = sp.GetComponent<Renderer>();
                 if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
+            // Dark timber ceiling beams & NW hanging iron chain (matching Steam ForgeTax room overview)
+            for (int b = -1; b <= 1; b++)
+            {
+                CreatePrimitive("CeilingBeam_" + (b + 1), PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0f, 3.84f, b * 2.15f), new Vector3(8.5f, 0.22f, 0.26f), matAltarWood);
+            }
+            for (int lk = 0; lk < 6; lk++)
+            {
+                CreatePrimitive("NW_ChainLink_" + lk, PrimitiveType.Cylinder, roomPlaceholder.transform, new Vector3(-3.45f, 3.65f - lk * 0.16f, 2.35f), new Vector3(0.045f, 0.09f, 0.045f), matMatteIronBar);
+            }
 
-            // 2. First-Person Camera Rig (Clean 1280x720 framing: full unclipped calendar + prob board + anvil + hand-painted sword + starter relic table)
+            // 2. First-Person Camera Rig (20:9 mobile landscape spawn facing North +Z: Calendar + ProbBoard + Anvil + Arched Door edge)
             GameObject rigObj = new GameObject("WorkshopCameraRig");
-            rigObj.transform.position = new Vector3(0.05f, 1.66f, -0.88f);
-            rigObj.transform.eulerAngles = new Vector3(5f, 2f, 0f);
+            rigObj.transform.position = new Vector3(-0.62f, 1.66f, 0.22f);
+            rigObj.transform.eulerAngles = new Vector3(5f, 0f, 0f);
             WorkshopCameraRig cameraRig = rigObj.AddComponent<WorkshopCameraRig>();
 
             GameObject camObj = new GameObject("Main Camera");
@@ -124,26 +133,29 @@ namespace ForgeTax.Editor
             cam.backgroundColor = new Color(0.03f, 0.03f, 0.04f);
             camObj.AddComponent<AudioListener>();
 
-            // 3. Station 0 (North +Z): Dark Cast-Iron Anvil (no wooden stump) + Hand-Painted Sword Sprite + Grounded Single Hammer + Wall Probability Board + 7x5 Calendar
+            // 3. Station 0 (North +Z): Dark Cast-Iron Anvil + Hand-Painted Sword Sprite + Grounded Single Hammer + Wall Prob Board + Calendar + Arched Wooden Door
             GameObject stationAnvil = new GameObject("Station0_AnvilAndProbBoard");
-            GameObject anvilRootObj = CreateAnchorRoot("Anvil", new Vector3(-0.15f, 0f, 1.95f), out GameObject anvilPh, stationAnvil.transform);
+            GameObject anvilRootObj = CreateAnchorRoot("Anvil", new Vector3(-0.74f, 0f, 2.48f), out GameObject anvilPh, stationAnvil.transform);
             CreateInteractHitVolume(anvilRootObj.transform, "Anvil_InteractHit", new Vector3(0.08f, 0.65f, 0f), new Vector3(1.75f, 1.32f, 1.12f), InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
-            // Sleek tapered forged-iron anvil pedestal under Anvil.obj's anvil_body (replaces unwanted wooden stump)
             CreatePrimitive("Anvil_CastIronBase", PrimitiveType.Cube, anvilRootObj.transform, new Vector3(0.02f, 0.32f, 0f), new Vector3(0.54f, 0.52f, 0.34f), matAnvilIron);
             CreatePrimitive("Anvil_CastIronFoot", PrimitiveType.Cube, anvilRootObj.transform, new Vector3(0.02f, 0.06f, 0f), new Vector3(0.82f, 0.12f, 0.48f), matAnvilIron);
-            // Graybox fallback placeholder (hidden once Anvil.obj binds)
+
             CreatePrimitive("Anvil_Waist", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 0.68f, 0f), new Vector3(0.76f, 0.42f, 0.44f), matAnvilIron);
             GameObject anvilTopObj = CreatePrimitive("Anvil_Top", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 1.03f, 0f), new Vector3(1.22f, 0.30f, 0.50f), matAnvilIron);
             AddInteractable(anvilTopObj, InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
             CreatePrimitive("Anvil_Horn", PrimitiveType.Cylinder, anvilPh.transform, new Vector3(0.74f, 1.05f, 0f), new Vector3(0.22f, 0.24f, 0.22f), matAnvilIron, new Vector3(0f, 0f, 90f));
 
-            // Hand-painted 2D Sword Sprite resting squarely on top of the forged-iron anvil face (matching Steam ForgeTax / v9)
-            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(-0.18f, 1.25f, 1.93f), out GameObject swordPh, stationAnvil.transform);
+            // Hand-painted 2D Sword Sprite resting squarely on top of the forged-iron anvil face
+            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(-0.78f, 1.25f, 2.46f), out GameObject swordPh, stationAnvil.transform);
             swordRoot.transform.localEulerAngles = new Vector3(52f, 0f, -90f);
             swordRoot.transform.localScale = Vector3.one * 0.56f;
             GameObject bladeObj = CreatePrimitive("SwordBlade", PrimitiveType.Cube, swordPh.transform, new Vector3(0.15f, 0.03f, 0f), new Vector3(1.05f, 0.05f, 0.22f), matBlade);
             AddInteractable(bladeObj, InteractableKind.Anvil, 0, "铁砧剑胚", "点击锻造 · 长按连打");
             swordPh.SetActive(false);
+            // The Sword has no bound OBJ (hand-painted sprite instead). Register the sprite as the bound model so
+            // AssetSwapAnchor.SyncVisual (ExecuteAlways) keeps the graybox SwordBlade hidden instead of re-showing it
+            // as a vertical beige sliver cutting through the anvil.
+            AssetSwapAnchor swordAnchor = swordRoot.GetComponent<AssetSwapAnchor>();
 
             GameObject swordSpriteObj = new GameObject("SwordSprite");
             swordSpriteObj.transform.SetParent(swordRoot.transform, false);
@@ -153,18 +165,45 @@ namespace ForgeTax.Editor
             SpriteRenderer swordSr = swordSpriteObj.AddComponent<SpriteRenderer>();
             swordSr.sprite = LoadStarterSwordSprite();
             swordSr.sortingOrder = 5;
+            if (swordAnchor != null) swordAnchor.boundSceneModel = swordSpriteObj;
+            MeshRenderer bladeMr = bladeObj.GetComponent<MeshRenderer>();
+            if (bladeMr != null) bladeMr.enabled = false;
             Shader spriteShader = Shader.Find("Sprites/Default");
             if (spriteShader != null) swordSr.sharedMaterial = new Material(spriteShader);
 
-            // Single textured blacksmith hammer resting cleanly on the right horn of the anvil (100% clear of wall prob board)
-            GameObject hammerRoot = CreateAnchorRoot("Hammer", new Vector3(0.56f, 1.16f, 1.98f), out GameObject hammerPh, stationAnvil.transform);
+            // Single textured blacksmith hammer resting cleanly on the right horn of the anvil
+            GameObject hammerRoot = CreateAnchorRoot("Hammer", new Vector3(-0.04f, 1.16f, 2.51f), out GameObject hammerPh, stationAnvil.transform);
             CreatePrimitive("HammerHead", PrimitiveType.Cube, hammerPh.transform, new Vector3(0f, 0.08f, 0f), new Vector3(0.30f, 0.16f, 0.17f), matHammerIron);
             CreatePrimitive("HammerHandle", PrimitiveType.Cylinder, hammerPh.transform, new Vector3(0.24f, 0.06f, 0f), new Vector3(0.048f, 0.26f, 0.048f), matHammerLeather, new Vector3(0f, 0f, 90f));
+
+            // 1:1 Steam Arched Wooden Door with pale carved stone arch voussoirs (center-right of North Wall, between Anvil & NE Furnace!)
+            GameObject doorRoot = new GameObject("NorthWall_ArchedDoor");
+            doorRoot.transform.SetParent(stationAnvil.transform, false);
+            doorRoot.transform.position = new Vector3(1.78f, 0f, 4.02f);
+            CreatePrimitive("Door_Recess", PrimitiveType.Cube, doorRoot.transform, new Vector3(0f, 0.96f, 0.04f), new Vector3(1.24f, 1.92f, 0.08f), matPitchBlack);
+            CreatePrimitive("Door_WoodLower", PrimitiveType.Cube, doorRoot.transform, new Vector3(0f, 0.96f, 0.0f), new Vector3(1.18f, 1.92f, 0.12f), matAltarWood);
+            CreatePrimitive("Door_WoodArchCap", PrimitiveType.Cylinder, doorRoot.transform, new Vector3(0f, 1.90f, 0.0f), new Vector3(1.18f, 0.06f, 1.18f), matAltarWood, new Vector3(90f, 0f, 0f));
+            CreatePrimitive("Door_RingBase", PrimitiveType.Cube, doorRoot.transform, new Vector3(0.38f, 1.05f, -0.09f), new Vector3(0.11f, 0.11f, 0.05f), matHammerIron);
+            CreatePrimitive("Door_RingPull", PrimitiveType.Cylinder, doorRoot.transform, new Vector3(0.38f, 0.95f, -0.11f), new Vector3(0.16f, 0.025f, 0.16f), matHammerIron, new Vector3(90f, 0f, 0f));
+            for (int jb = 0; jb < 7; jb++)
+            {
+                float jy = 0.16f + jb * 0.27f;
+                CreatePrimitive("DoorJambL_" + jb, PrimitiveType.Cube, doorRoot.transform, new Vector3(-0.70f, jy, -0.03f), new Vector3(0.24f, 0.24f, 0.18f), matCarvedStone);
+                CreatePrimitive("DoorJambR_" + jb, PrimitiveType.Cube, doorRoot.transform, new Vector3(0.70f, jy, -0.03f), new Vector3(0.24f, 0.24f, 0.18f), matCarvedStone);
+            }
+            for (int av = 0; av <= 8; av++)
+            {
+                float angDeg = 180f - av * 22.5f;
+                float rad = angDeg * Mathf.Deg2Rad;
+                float ax = Mathf.Cos(rad) * 0.70f;
+                float ay = 1.90f + Mathf.Sin(rad) * 0.68f;
+                CreatePrimitive("DoorArch_" + av, PrimitiveType.Cube, doorRoot.transform, new Vector3(ax, ay, -0.03f), new Vector3(0.26f, 0.24f, 0.20f), matCarvedStone, new Vector3(0f, 0f, angDeg - 90f));
+            }
 
             // Spark particle system over anvil
             GameObject sparkObj = new GameObject("AnvilSparks");
             sparkObj.transform.SetParent(stationAnvil.transform, false);
-            sparkObj.transform.position = new Vector3(-0.10f, 1.26f, 1.95f);
+            sparkObj.transform.position = new Vector3(-0.72f, 1.26f, 2.48f);
             ParticleSystem sparks = sparkObj.AddComponent<ParticleSystem>();
             var mainPs = sparks.main;
             mainPs.playOnAwake = false;
@@ -178,13 +217,13 @@ namespace ForgeTax.Editor
             shapePs.shapeType = ParticleSystemShapeType.Hemisphere;
             shapePs.radius = 0.15f;
 
-            // Warm forge lighting: shadow-free directional fill illuminating masonry brick walls + anvil warm spot + forge glow + relic table key light
-            Light mainFill = CreateLight("Workshop_MainFillLight", LightType.Directional, new Vector3(0f, 4.5f, 0f), new Vector3(28f, 6f, 0f), new Color(1.0f, 0.90f, 0.78f), 1.15f, 30f, stationAnvil.transform);
+            // Warm forge lighting: shadow-free directional fill + anvil spot + north glow + relic shelf key light
+            Light mainFill = CreateLight("Workshop_MainFillLight", LightType.Directional, new Vector3(0f, 4.5f, 0f), new Vector3(28f, 6f, 0f), new Color(1.0f, 0.90f, 0.78f), 1.05f, 30f, stationAnvil.transform);
             mainFill.shadows = LightShadows.None;
-            CreateLight("Anvil_RimSpotLight", LightType.Spot, new Vector3(-0.20f, 3.1f, 1.05f), new Vector3(60f, 4f, 0f), new Color(1f, 0.86f, 0.64f), 11.5f, 12f, stationAnvil.transform);
-            CreateLight("NorthWall_ForgeGlow", LightType.Point, new Vector3(0.0f, 2.25f, 2.55f), Vector3.zero, new Color(1.0f, 0.78f, 0.52f), 4.5f, 10.0f, stationAnvil.transform);
-            CreateLight("RelicTable_WarmKeyLight", LightType.Point, new Vector3(1.75f, 1.95f, 1.05f), Vector3.zero, new Color(1.0f, 0.90f, 0.74f), 3.0f, 7.5f, stationAnvil.transform);
-            Light swordLight = CreateLight("Sword_GlowLight", LightType.Point, new Vector3(-0.10f, 1.40f, 1.95f), Vector3.zero, new Color(1f, 0.62f, 0.28f), 1.55f, 4.5f, stationAnvil.transform);
+            CreateLight("Anvil_RimSpotLight", LightType.Spot, new Vector3(-0.74f, 3.1f, 1.55f), new Vector3(60f, 2f, 0f), new Color(1f, 0.86f, 0.64f), 11.5f, 12f, stationAnvil.transform);
+            CreateLight("NorthWall_ForgeGlow", LightType.Point, new Vector3(-0.4f, 2.25f, 2.85f), Vector3.zero, new Color(1.0f, 0.78f, 0.52f), 4.2f, 10.0f, stationAnvil.transform);
+            CreateLight("RelicShelf_WarmKeyLight", LightType.Point, new Vector3(-2.45f, 2.30f, 1.35f), Vector3.zero, new Color(1.0f, 0.88f, 0.70f), 3.2f, 7.5f, stationAnvil.transform);
+            Light swordLight = CreateLight("Sword_GlowLight", LightType.Point, new Vector3(-0.72f, 1.40f, 2.48f), Vector3.zero, new Color(1f, 0.62f, 0.28f), 1.55f, 4.5f, stationAnvil.transform);
 
             AnvilSwordVisual anvilVisual = stationAnvil.AddComponent<AnvilSwordVisual>();
             anvilVisual.bladeRenderer = bladeObj.GetComponent<Renderer>();
@@ -199,58 +238,48 @@ namespace ForgeTax.Editor
             DiegeticWallProbBoard wallProbBoard = BuildWallProbBoard(stationAnvil.transform, uiFont);
             DiegeticCalendarBoard calendarBoard = BuildCalendarBoard(stationAnvil.transform, uiFont);
 
-            // 4. Station 1 (West -X): Furnace
+            // 4. Station 1 (East +X, North half — NE corner beside Arched Door): Stone Arch Furnace (mouth faces West -X)
             GameObject stationFurnace = new GameObject("Station1_Furnace");
-            CreateAnchorRoot("Furnace", new Vector3(-3.3f, 0f, -0.7f), out GameObject furnacePh, stationFurnace.transform);
+            GameObject furnaceRoot = CreateAnchorRoot("Furnace", new Vector3(3.48f, 0f, 1.85f), out GameObject furnacePh, stationFurnace.transform);
+            furnaceRoot.transform.eulerAngles = new Vector3(0f, 270f, 0f);
             GameObject furnaceBodyObj = CreatePrimitive("Furnace_Body", PrimitiveType.Cube, furnacePh.transform, new Vector3(0, 1.25f, 0), new Vector3(1.4f, 2.5f, 1.6f), matDarkForgeStone);
             AddInteractable(furnaceBodyObj, InteractableKind.Furnace, 0, "熔炉", "点击预热当前剑胚");
-            // Always-active hit volume (Furnace_Placeholder is disabled once Furnace.obj binds, and the OBJ has no collider).
-            CreateInteractHitVolume(furnaceBodyObj.transform.parent.parent, "Furnace_InteractHit", new Vector3(0f, 1.68f, 0.10f), new Vector3(1.96f, 3.35f, 1.52f), InteractableKind.Furnace, 0, "熔炉", "点击预热当前剑胚");
+            CreateInteractHitVolume(furnaceRoot.transform, "Furnace_InteractHit", new Vector3(0f, 1.68f, 0.10f), new Vector3(1.96f, 3.35f, 1.52f), InteractableKind.Furnace, 0, "熔炉", "点击预热当前剑胚");
             CreatePrimitive("Furnace_MouthEmbers", PrimitiveType.Cube, furnacePh.transform, new Vector3(0.62f, 0.95f, 0), new Vector3(0.25f, 0.7f, 0.9f), matFurnaceGlow);
-            CreateLight("Furnace_WarmLight", LightType.Point, new Vector3(-2.1f, 1.15f, -0.7f), Vector3.zero, new Color(1f, 0.48f, 0.16f), 6.0f, 8.5f, stationFurnace.transform);
+            CreateLight("Furnace_WarmLight", LightType.Point, new Vector3(2.25f, 1.25f, 1.85f), Vector3.zero, new Color(1f, 0.46f, 0.14f), 6.5f, 8.8f, stationFurnace.transform);
 
-            // 5. Station 2 (South -Z): Carved Gray-White Stone Window Frame + Matte Iron Bars + Angled (-7°) Slit Eye
-            //    + Right Stone Pillar 3 Jagged Red Claw Marks + Clean Dark-Wood Altar (no extra sword) + Smooth Lathe Brass Bell + Right-Edge Shop Corner
+            // 5. Station 2 (South -Z, East/Left half when facing South): Dragon Cage / Tribute Window + Red Slit Eye + 3 Red Dragon Marks + Tribute Counter + Left Gold Bell
             GameObject stationDragon = new GameObject("Station2_DragonAltarAndBell");
-            GameObject barsRoot = CreateAnchorRoot("DragonBars", new Vector3(0f, 0f, -3.5f), out GameObject barsPh, stationDragon.transform);
-            // Rotate barsRoot 180° around Y so local +X is player's RIGHT and local -X is player's LEFT when facing South (-Z)
+            GameObject barsRoot = CreateAnchorRoot("DragonBars", new Vector3(1.55f, 0f, -3.72f), out GameObject barsPh, stationDragon.transform);
             barsRoot.transform.eulerAngles = new Vector3(0f, 180f, 0f);
 
-            // Pitch-black alcove void behind bars
-            CreatePrimitive("DragonBackdrop_PitchBlack", PrimitiveType.Cube, barsPh.transform, new Vector3(0f, 1.85f, 0.58f), new Vector3(3.2f, 2.6f, 0.15f), matPitchBlack);
-
-            // Carved gray-white stone window frame around the iron bars (matches ft-1.jpg, zero wood grain)
+            CreatePrimitive("DragonBackdrop_PitchBlack", PrimitiveType.Cube, barsRoot.transform, new Vector3(0f, 1.85f, 0.42f), new Vector3(2.65f, 2.15f, 0.12f), matPitchBlack);
             CreatePrimitive("StoneFrame_TopLintel", PrimitiveType.Cube, barsPh.transform, new Vector3(0f, 2.72f, -0.10f), new Vector3(2.86f, 0.36f, 0.46f), matCarvedStone);
             CreatePrimitive("StoneFrame_BottomSill", PrimitiveType.Cube, barsPh.transform, new Vector3(0f, 0.90f, -0.10f), new Vector3(2.86f, 0.22f, 0.48f), matCarvedStone);
             CreatePrimitive("StoneFrame_LeftJamb", PrimitiveType.Cube, barsPh.transform, new Vector3(-1.38f, 1.80f, -0.10f), new Vector3(0.36f, 2.15f, 0.46f), matCarvedStone);
             CreatePrimitive("StoneFrame_RightPillar", PrimitiveType.Cube, barsPh.transform, new Vector3(1.42f, 1.48f, -0.10f), new Vector3(0.42f, 2.85f, 0.48f), matCarvedStone);
-
-            // Dark matte forged iron bars (zero bright chrome glare)
             for (int i = -3; i <= 3; i++)
             {
                 CreatePrimitive("IronBar_" + i, PrimitiveType.Cylinder, barsPh.transform, new Vector3(i * 0.36f, 1.82f, 0.04f), new Vector3(0.065f, 0.92f, 0.065f), matMatteIronBar);
             }
 
-            // Single Angled (-7°) Glowing Red Vertical-Slit Dragon Eye
-            GameObject eyeBall = CreatePrimitive("DragonEye_Glow", PrimitiveType.Sphere, barsRoot.transform, new Vector3(0f, 2.02f, 0.40f), new Vector3(0.76f, 0.38f, 0.18f), matDragonRed, new Vector3(0f, 0f, -7f));
+            GameObject eyeBall = CreatePrimitive("DragonEye_Glow", PrimitiveType.Sphere, barsRoot.transform, new Vector3(0f, 2.02f, 0.36f), new Vector3(0.76f, 0.38f, 0.18f), matDragonRed, new Vector3(0f, 0f, -7f));
             GameObject pupil = CreatePrimitive("DragonEye_SlitPupil", PrimitiveType.Cube, eyeBall.transform, new Vector3(0f, 0f, -0.55f), new Vector3(0.20f, 0.88f, 0.25f), matPitchBlack);
-            Light dragonEyeLight = CreateLight("DragonEye_RedLight", LightType.Point, new Vector3(0f, 2.02f, -3.05f), Vector3.zero, new Color(1f, 0.08f, 0.05f), 2.2f, 5.5f, stationDragon.transform);
+            Light dragonEyeLight = CreateLight("DragonEye_RedLight", LightType.Point, new Vector3(1.55f, 2.02f, -3.20f), Vector3.zero, new Color(1f, 0.08f, 0.05f), 2.4f, 5.5f, stationDragon.transform);
 
-            // 3 Fierce Jagged Red Dragon-Rage Claw Marks stacked on the RIGHT carved stone pillar (local x = +1.42f, matches ft-1.jpg)
             Renderer[] clawRenderers = new Renderer[3];
-            float[] clawHeights = new float[] { 2.36f, 1.96f, 1.56f };
+            float[] clawHeights = new float[] { 2.38f, 1.98f, 1.58f };
             for (int c = 0; c < 3; c++)
             {
                 GameObject claw = CreateClawMarkCluster("DragonClaw_" + c, barsRoot.transform, new Vector3(1.42f, clawHeights[c], -0.35f), matDragonRed);
                 clawRenderers[c] = claw.GetComponent<Renderer>();
             }
 
-            // Clean Dark-Wood Tribute Altar Counter (no extra small iron sword on the altar)
-            GameObject altarTableObj = CreatePrimitive("AltarTable", PrimitiveType.Cube, barsRoot.transform, new Vector3(0f, 0.45f, -1.25f), new Vector3(2.40f, 0.90f, 0.85f), matAltarWood);
+            GameObject altarTableObj = CreatePrimitive("AltarTable", PrimitiveType.Cube, barsRoot.transform, new Vector3(0f, 0.45f, -1.05f), new Vector3(2.40f, 0.90f, 0.88f), matAltarWood);
             AddInteractable(altarTableObj, InteractableKind.DragonAltar, 0, "巨龙祭坛", "点击放上或取回纳贡剑");
 
-            // Smooth Procedural 48-Segment Lathe Brass Desk Bell on the LEFT of the clean altar counter (matches ft-1.jpg)
-            GameObject bellRootObj = CreateAnchorRoot("TributeBell", new Vector3(0.72f, 0.90f, -2.40f), out GameObject bellPh, stationDragon.transform);
+            // Brass Desk Bell on the FAR-LEFT of the counter (world x = +2.38f, z = -2.68f — visible at SE corner beside Ghost Merchant!)
+            GameObject bellRootObj = CreateAnchorRoot("TributeBell", new Vector3(2.38f, 0.90f, -2.68f), out GameObject bellPh, stationDragon.transform);
             BoxCollider bellCol = bellRootObj.AddComponent<BoxCollider>();
             bellCol.center = new Vector3(0f, 0.14f, 0f);
             bellCol.size = new Vector3(0.46f, 0.36f, 0.46f);
@@ -285,44 +314,56 @@ namespace ForgeTax.Editor
                 new Vector2(0.00f, 0.222f)
             }, 32, matHammerIron);
 
-            // Vending Machine / Shop Cabinet corner peeking into the far RIGHT of the Dragon camera view (matches ft-1.jpg)
-            GameObject shopCorner = new GameObject("DragonView_ShopCabinetCorner");
-            shopCorner.transform.SetParent(barsRoot.transform, false);
-            shopCorner.transform.localPosition = new Vector3(2.42f, 0f, -0.45f);
-            CreatePrimitive("ShopCorner_Body", PrimitiveType.Cube, shopCorner.transform, new Vector3(0f, 1.35f, 0f), new Vector3(1.15f, 2.70f, 1.10f), matVendingBody);
-            CreatePrimitive("ShopCorner_DisplayBay", PrimitiveType.Cube, shopCorner.transform, new Vector3(-0.08f, 1.65f, -0.56f), new Vector3(0.84f, 1.18f, 0.04f), matVendingGlass);
-            CreateLight("ShopCorner_WarmBayLight", LightType.Point, new Vector3(-2.10f, 1.75f, -2.55f), Vector3.zero, new Color(1.0f, 0.90f, 0.66f), 2.4f, 4.2f, stationDragon.transform);
-
             DragonAltarStation dragonStation = BuildDragonAltarUi(stationDragon, eyeBall.GetComponent<Renderer>(), dragonEyeLight, pupil.transform, clawRenderers, uiFont);
 
-            // 6. Station 3 (East +X): Industrial Relic Vending Machine + Ghost Merchant Corner
+            // 6. Station 3 (South -Z, West/Right half beside Dragon Cage + East Wall Ghost Merchant)
             GameObject stationVending = new GameObject("Station3_VendingAndGhost");
-            CreateAnchorRoot("VendingMachine", new Vector3(3.2f, 0f, 0.55f), out GameObject vendingPh, stationVending.transform);
-            CreatePrimitive("Vending_Body", PrimitiveType.Cube, vendingPh.transform, new Vector3(0, 1.35f, 0), new Vector3(1.1f, 2.7f, 1.7f), matVendingBody);
+            GameObject vendingRoot = CreateAnchorRoot("VendingMachine", new Vector3(-1.68f, 0f, -3.72f), out GameObject vendingPh, stationVending.transform);
+            vendingRoot.transform.eulerAngles = new Vector3(0f, 0f, 0f);
+            CreatePrimitive("Vending_Body", PrimitiveType.Cube, vendingPh.transform, new Vector3(0, 1.35f, 0), new Vector3(1.1f, 2.7f, 1.9f), matVendingBody);
             GameObject vendInsertObj = CreatePrimitive("VendingSlot_Insert", PrimitiveType.Cube, vendingPh.transform, new Vector3(-0.56f, 1.15f, -0.5f), new Vector3(0.14f, 0.45f, 0.18f), matBrass);
             AddInteractable(vendInsertObj, InteractableKind.VendingInsert, 0, "投剑换币口", "点击投入当前剑换取剑币");
-            // Always-active insert hit volume (VendingMachine_Placeholder is disabled once VendingMachine.obj binds).
-            CreateInteractHitVolume(vendInsertObj.transform.parent.parent, "VendingInsert_InteractHit", new Vector3(-0.62f, 1.15f, -0.50f), new Vector3(0.30f, 0.55f, 0.34f), InteractableKind.VendingInsert, 0, "投剑换币口", "点击投入当前剑换取剑币");
-            // All 7 shop slots (0..6, including late-game extra shelves / credit shelf):
-            // top row slots 0..3, bottom row slots 4..6, laid out over VendingDisplay_Canvas (x=2.62, rotY=90 -> world z = 0.55 - localX * 0.0026).
+            CreateInteractHitVolume(vendingRoot.transform, "VendingInsert_InteractHit", new Vector3(-0.62f, 1.15f, -0.50f), new Vector3(0.30f, 0.55f, 0.34f), InteractableKind.VendingInsert, 0, "投剑换币口", "点击投入当前剑换取剑币");
+
+            // Sage-green BACK interior wall of the 3 open bays (VendingMachine.obj bays are open front AND back).
+            // Parented to vendingRoot; sits behind the sculpted bay relics (relics z ~0.02..0.25) and in front of the South wall.
+            Material matSageBay = CreateUrpMaterial("Mat_VendingSageInterior", new Color(0.30f, 0.38f, 0.33f), 0.02f, 0.22f, new Color(0.16f, 0.23f, 0.19f) * 0.55f);
+            CreatePrimitive("Vending_SageBayBackWall", PrimitiveType.Cube, vendingRoot.transform, new Vector3(0f, 1.55f, -0.07f), new Vector3(2.40f, 0.92f, 0.02f), matSageBay);
+            // VendingMachine.obj side cheeks only reach z=0.07 while the brass bay frames stand at z=0.34..0.39,
+            // leaving the bay sides open. Close them with dark chassis-coloured cheeks so the sage back wall never
+            // shows as a detached slab beside the cabinet from oblique angles.
+            Material matVendSide = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Mat_VendingIndustrial.mat");
+            if (matVendSide == null) matVendSide = matSageBay;
+            CreatePrimitive("Vending_BaySideCheek_L", PrimitiveType.Cube, vendingRoot.transform, new Vector3(-1.21f, 1.535f, -0.04f), new Vector3(0.02f, 1.13f, 0.86f), matVendSide);
+            CreatePrimitive("Vending_BaySideCheek_R", PrimitiveType.Cube, vendingRoot.transform, new Vector3(1.21f, 1.535f, -0.04f), new Vector3(0.02f, 1.13f, 0.86f), matVendSide);
+
+            // VendingMachine.obj already IS the single 3-bay brass-framed cabinet with open bays, sage/dark back wall,
+            // sculpted hourglass / infinity / chalice relics inside, sword slot, 00 counter. No overlay duplicate frame.
+
+            // All 7 shop slots (0..6) aligned to VendingDisplay_Canvas at (-1.68, 1.65, -2.94), rotY=180
             for (int vSlot = 0; vSlot < VendingMachineStation.MaxShopSlots; vSlot++)
             {
                 Vector2 c = ShopSlotCanvasCenter(vSlot);
                 GameObject bayHit = new GameObject("ShopSlot_" + vSlot);
                 bayHit.transform.SetParent(stationVending.transform, false);
-                bayHit.transform.localPosition = new Vector3(2.56f, 1.65f + c.y * 0.0026f, 0.55f - c.x * 0.0026f);
+                bayHit.transform.localPosition = new Vector3(-1.68f - c.x * 0.0026f, 1.65f + c.y * 0.0026f, -2.92f);
                 BoxCollider bc = bayHit.AddComponent<BoxCollider>();
-                bc.size = new Vector3(0.10f, ShopSlotCanvasSize(vSlot).y * 0.0026f, ShopSlotCanvasSize(vSlot).x * 0.0026f - 0.012f);
+                bc.size = new Vector3(ShopSlotCanvasSize(vSlot).x * 0.0026f - 0.012f, ShopSlotCanvasSize(vSlot).y * 0.0026f, 0.10f);
                 AddInteractable(bayHit, InteractableKind.VendingSlot, vSlot, $"遗物货架 {vSlot + 1}", $"点击购买货架 {vSlot + 1} 遗物");
             }
-            CreateLight("Vending_ColdLight", LightType.Point, new Vector3(2.1f, 2.1f, 0.55f), Vector3.zero, new Color(0.62f, 0.86f, 1f), 3.6f, 7.2f, stationVending.transform);
+            CreateLight("Vending_WarmShowcaseLight", LightType.Point, new Vector3(-1.68f, 2.35f, -2.25f), Vector3.zero, new Color(1.0f, 0.92f, 0.72f), 4.2f, 6.8f, stationVending.transform);
 
-            CreateAnchorRoot("GhostMerchant", new Vector3(3.1f, 0f, -1.75f), out GameObject ghostPh, stationVending.transform);
+            // Ghost Merchant on East Wall (+X, South half — between NE Furnace & SE Dragon Bell corner)
+            GameObject ghostRoot = CreateAnchorRoot("GhostMerchant", new Vector3(3.42f, 0f, -1.15f), out GameObject ghostPh, stationVending.transform);
+            ghostRoot.transform.eulerAngles = new Vector3(0f, 270f, 0f);
+            CreatePrimitive("Ghost_HoodFaceVoid", PrimitiveType.Sphere, ghostRoot.transform, new Vector3(0f, 1.46f, 0.18f), new Vector3(0.22f, 0.28f, 0.12f), matPitchBlack);
             GameObject ghostCloakObj = CreatePrimitive("GhostCorner_Cloak", PrimitiveType.Capsule, ghostPh.transform, new Vector3(0, 1.0f, 0), new Vector3(0.75f, 1.0f, 0.75f), matPitchBlack);
             AddInteractable(ghostCloakObj, InteractableKind.GhostMerchant, 0, "幽灵商摊", "点击查看幽灵商摊");
-            // Always-active hit volume (GhostMerchant_Placeholder is disabled once GhostMerchant.obj binds).
-            CreateInteractHitVolume(ghostCloakObj.transform.parent.parent, "GhostMerchant_InteractHit", new Vector3(0f, 1.0f, -0.01f), new Vector3(0.94f, 1.72f, 0.80f), InteractableKind.GhostMerchant, 0, "幽灵商摊", "点击查看幽灵商摊");
-            CreateLight("Ghost_EerieLight", LightType.Point, new Vector3(2.4f, 1.8f, -1.75f), Vector3.zero, new Color(0.45f, 0.65f, 1f), 1.6f, 4.5f, stationVending.transform);
+            CreateInteractHitVolume(ghostRoot.transform, "GhostMerchant_InteractHit", new Vector3(0f, 1.0f, -0.01f), new Vector3(0.94f, 1.72f, 0.80f), InteractableKind.GhostMerchant, 0, "幽灵商摊", "点击查看幽灵商摊");
+            CreatePrimitive("GhostWare_Star", PrimitiveType.Cube, ghostRoot.transform, new Vector3(0.62f, 1.25f, 0.22f), new Vector3(0.22f, 0.22f, 0.06f), matGhost, new Vector3(0f, 0f, 45f));
+            CreatePrimitive("GhostWare_Scroll", PrimitiveType.Cube, ghostRoot.transform, new Vector3(0.88f, 1.82f, 0.22f), new Vector3(0.18f, 0.24f, 0.04f), matGhost, new Vector3(0f, 0f, 10f));
+            CreatePrimitive("GhostWare_Dagger", PrimitiveType.Cube, ghostRoot.transform, new Vector3(-0.76f, 1.85f, 0.22f), new Vector3(0.09f, 0.42f, 0.04f), matGhost, new Vector3(0f, 0f, 42f));
+            CreateLight("Ghost_EerieLight", LightType.Point, new Vector3(2.45f, 1.65f, -1.15f), Vector3.zero, new Color(0.45f, 0.75f, 1f), 2.4f, 5.2f, stationVending.transform);
 
             VendingMachineStation vendingStation = BuildVendingUi(stationVending, uiFont);
 
@@ -457,7 +498,7 @@ namespace ForgeTax.Editor
         private static DiegeticWallProbBoard BuildWallProbBoard(Transform parent, Font font)
         {
             // Full Steam ForgeTax ft-2 / ft-5 World-Space Probability Board behind the anvil
-            GameObject canvasObj = CreateWorldCanvas("WallProbBoard_Canvas", parent, new Vector3(0.24f, 2.22f, 4.22f), Vector3.zero, new Vector2(920, 480), 0.00235f);
+            GameObject canvasObj = CreateWorldCanvas("WallProbBoard_Canvas", parent, new Vector3(-0.62f, 2.18f, 4.02f), Vector3.zero, new Vector2(920, 480), 0.00235f);
             AddPanelBg(canvasObj.transform, new Color(0.11f, 0.09f, 0.08f, 0.94f));
 
             DiegeticWallProbBoard board = canvasObj.AddComponent<DiegeticWallProbBoard>();
@@ -559,7 +600,7 @@ namespace ForgeTax.Editor
         private static DiegeticCalendarBoard BuildCalendarBoard(Transform parent, Font font)
         {
             // Full 7-column x 5-row (30-Day) Paper Calendar mounted left of the probability board (matches ft-2.jpg)
-            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-1.74f, 2.18f, 4.22f), Vector3.zero, new Vector2(760, 620), 0.00202f);
+            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-2.42f, 2.24f, 4.02f), Vector3.zero, new Vector2(760, 620), 0.00192f);
             AddPanelBg(canvasObj.transform, new Color(0.88f, 0.83f, 0.73f, 0.97f));
 
             DiegeticCalendarBoard cal = canvasObj.AddComponent<DiegeticCalendarBoard>();
@@ -644,7 +685,7 @@ namespace ForgeTax.Editor
             st.dragonPupilTransform = pupil;
             st.clawMarkRenderers = claws;
 
-            GameObject canvasObj = CreateWorldCanvas("TributeSign_Canvas", stationRoot.transform, new Vector3(0f, 1.55f, -3.28f), new Vector3(0f, 180f, 0f), new Vector2(680, 260), 0.0028f);
+            GameObject canvasObj = CreateWorldCanvas("TributeSign_Canvas", stationRoot.transform, new Vector3(1.55f, 0.56f, -2.18f), new Vector3(24f, 180f, 0f), new Vector2(680, 260), 0.0022f);
             AddPanelBg(canvasObj.transform, new Color(0.16f, 0.10f, 0.07f, 0.95f));
             st.tributeSignText = AddText(canvasObj.transform, "TributeTarget", "今日巨龙贡额\n1,800 G", font, 28, TextAnchor.MiddleCenter, new Color(1f, 0.85f, 0.35f), new Vector2(0, 62), new Vector2(640, 96));
             st.altarStatusText = AddText(canvasObj.transform, "AltarStatus", "贡台剑值：0 G", font, 22, TextAnchor.MiddleCenter, Color.white, new Vector2(0, -56), new Vector2(640, 110));
@@ -654,8 +695,8 @@ namespace ForgeTax.Editor
         private static VendingMachineStation BuildVendingUi(GameObject stationRoot, Font font)
         {
             VendingMachineStation st = stationRoot.AddComponent<VendingMachineStation>();
-            GameObject canvasObj = CreateWorldCanvas("VendingDisplay_Canvas", stationRoot.transform, new Vector3(2.62f, 1.65f, 0.55f), new Vector3(0f, 90f, 0f), new Vector2(620, 560), 0.0026f);
-            AddPanelBg(canvasObj.transform, new Color(0.07f, 0.10f, 0.22f, 0.95f));
+            GameObject canvasObj = CreateWorldCanvas("VendingDisplay_Canvas", stationRoot.transform, new Vector3(-1.68f, 1.65f, -3.08f), new Vector3(0f, 180f, 0f), new Vector2(620, 560), 0.0026f);
+            AddPanelBg(canvasObj.transform, new Color(0.10f, 0.15f, 0.13f, 0f));
 
             AddText(canvasObj.transform, "Header", "遗物售卖机（仅收实体剑 · 不收金币）", font, 22, TextAnchor.MiddleCenter, new Color(0.55f, 0.88f, 1f), new Vector2(0, 238), new Vector2(580, 42));
             st.swordCoinCounterText = AddText(canvasObj.transform, "CoinCounter", "00", font, 46, TextAnchor.MiddleCenter, new Color(0.32f, 1f, 0.45f), new Vector2(-190, 165), new Vector2(150, 74));
@@ -672,7 +713,7 @@ namespace ForgeTax.Editor
                 Vector2 c = ShopSlotCanvasCenter(i);
                 Vector2 sz = ShopSlotCanvasSize(i);
                 GameObject bay = CreateUiRect("ShopBay_" + i, canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), c, sz, new Vector2(0.5f, 0.5f));
-                AddPanelBg(bay.transform, new Color(0.12f, 0.16f, 0.32f, 0.92f));
+                AddPanelBg(bay.transform, new Color(0.12f, 0.16f, 0.32f, 0f));
                 Image bayBg = bay.GetComponent<Image>();
                 if (bayBg != null) bayBg.raycastTarget = false;
 
@@ -747,24 +788,53 @@ namespace ForgeTax.Editor
 
         private static StarterRelicTableStation BuildStarterRelicTable(Material matWood, Material matStone, Material matBrass, Font font)
         {
+            // 1:1 Steam West Wall 2-Tier 8-Slot Wooden Relic Shelf + 抽签表 (NO fake pedestal beside Anvil's right hand!)
             GameObject root = new GameObject("Station_StarterRelicTable");
-            root.transform.position = new Vector3(1.80f, 0f, 2.28f);
-            root.transform.eulerAngles = new Vector3(0f, -24f, 0f);
+            root.transform.position = new Vector3(-3.72f, 0f, 1.35f);
+            root.transform.eulerAngles = new Vector3(0f, -90f, 0f);
 
             StarterRelicTableStation st = root.AddComponent<StarterRelicTableStation>();
             st.tableVisualRoot = root;
 
-            // Physical dark wood + brass offering table
-            CreatePrimitive("RelicTable_Top", PrimitiveType.Cube, root.transform, new Vector3(0f, 0.84f, 0f), new Vector3(1.86f, 0.08f, 0.72f), matWood);
-            CreatePrimitive("RelicTable_Trim", PrimitiveType.Cube, root.transform, new Vector3(0f, 0.885f, 0f), new Vector3(1.90f, 0.02f, 0.76f), matBrass);
-            CreatePrimitive("RelicTable_LegL", PrimitiveType.Cube, root.transform, new Vector3(-0.78f, 0.42f, 0f), new Vector3(0.14f, 0.84f, 0.56f), matWood);
-            CreatePrimitive("RelicTable_LegR", PrimitiveType.Cube, root.transform, new Vector3(0.78f, 0.42f, 0f), new Vector3(0.14f, 0.84f, 0.56f), matWood);
+            // 2-Tier Wooden 8-Slot Relic Shelf (4 slots top tier at y=1.34f, 4 slots bottom tier at y=0.72f)
+            CreatePrimitive("RelicShelf_TopPlank", PrimitiveType.Cube, root.transform, new Vector3(0f, 1.30f, 0f), new Vector3(2.38f, 0.08f, 0.56f), matWood);
+            CreatePrimitive("RelicShelf_BotPlank", PrimitiveType.Cube, root.transform, new Vector3(0f, 0.68f, 0f), new Vector3(2.38f, 0.08f, 0.56f), matWood);
+            CreatePrimitive("RelicShelf_PostL", PrimitiveType.Cube, root.transform, new Vector3(-1.08f, 0.70f, 0f), new Vector3(0.12f, 1.40f, 0.46f), matWood);
+            CreatePrimitive("RelicShelf_PostR", PrimitiveType.Cube, root.transform, new Vector3(1.08f, 0.70f, 0f), new Vector3(0.12f, 1.40f, 0.46f), matWood);
+            for (int tier = 0; tier < 2; tier++)
+            {
+                float py = tier == 0 ? 1.355f : 0.735f;
+                for (int sl = 0; sl < 4; sl++)
+                {
+                    float px = -0.84f + sl * 0.56f;
+                    CreatePrimitive($"RelicPad_T{tier}_S{sl}", PrimitiveType.Cube, root.transform, new Vector3(px, py, 0f), new Vector3(0.46f, 0.025f, 0.42f), matStone);
+                }
+            }
 
-            // Warm table sign
-            GameObject signCanvas = CreateWorldCanvas("StarterTableSign_Canvas", root.transform, new Vector3(0f, 0.62f, -0.38f), Vector3.zero, new Vector2(560, 90), 0.0022f, true);
+            // Beige Paper 抽签表 (Draw-Lots Table) pinned to brick wall directly above the 8-slot Relic Shelf
+            GameObject lotsCanvas = CreateWorldCanvas("DrawLotsChart_Canvas", root.transform, new Vector3(-0.18f, 2.26f, 0.28f), Vector3.zero, new Vector2(720, 440), 0.0022f, true);
+            AddPanelBg(lotsCanvas.transform, new Color(0.84f, 0.80f, 0.72f, 0.96f));
+            AddText(lotsCanvas.transform, "LotsHeader", "抽签表", font, 34, TextAnchor.MiddleLeft, new Color(0.16f, 0.14f, 0.12f), new Vector2(-240, 175), new Vector2(200, 50));
+            AddText(lotsCanvas.transform, "LotsLegend", "× 移除   + 增加", font, 20, TextAnchor.MiddleRight, new Color(0.32f, 0.28f, 0.24f), new Vector2(180, 175), new Vector2(260, 40));
+            string[] lotRows = new string[]
+            {
+                "破坏   □□□□□□□□□              9",
+                "损伤   □□□                      3",
+                "维持   □□□□□                  5",
+                "成功   □□□□□□□□□□□         11",
+                "大成功 □□                       2"
+            };
+            for (int r = 0; r < lotRows.Length; r++)
+            {
+                AddText(lotsCanvas.transform, "LotRow_" + r, lotRows[r], font, 24, TextAnchor.MiddleLeft, new Color(0.20f, 0.18f, 0.16f), new Vector2(0, 105 - r * 54), new Vector2(640, 44));
+            }
+            AddText(lotsCanvas.transform, "LotsFooter", "共 30 张 · 强化风险体现在铁砧概率板上", font, 18, TextAnchor.MiddleLeft, new Color(0.36f, 0.32f, 0.28f), new Vector2(0, -172), new Vector2(640, 36));
+
+            // Warm shelf sign
+            GameObject signCanvas = CreateWorldCanvas("StarterTableSign_Canvas", root.transform, new Vector3(0f, 0.44f, -0.30f), Vector3.zero, new Vector2(560, 82), 0.0020f, true);
             st.tableSignRoot = signCanvas;
             AddPanelBg(signCanvas.transform, new Color(0.12f, 0.09f, 0.06f, 0.92f));
-            st.tableSignText = AddText(signCanvas.transform, "SignTitle", "第 1 天 · 初始遗物台", font, 26, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.38f), Vector2.zero, new Vector2(540, 76));
+            st.tableSignText = AddText(signCanvas.transform, "SignTitle", "第 1 天 · 遗物展示架（选 1 件）", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.38f), Vector2.zero, new Vector2(540, 68));
 
             Color[] crystalColors = new Color[]
             {
@@ -783,10 +853,10 @@ namespace ForgeTax.Editor
 
             for (int i = 0; i < 3; i++)
             {
-                float x = (i - 1) * 0.58f;
+                float x = -0.84f + i * 0.56f;
                 GameObject ped = new GameObject("StarterRelicPedestal_" + i);
                 ped.transform.SetParent(root.transform, false);
-                ped.transform.localPosition = new Vector3(x, 0.89f, 0f);
+                ped.transform.localPosition = new Vector3(x, 1.37f, 0f);
 
                 // Generous collider for easy mobile tap & aim
                 BoxCollider col = ped.AddComponent<BoxCollider>();
@@ -840,8 +910,8 @@ namespace ForgeTax.Editor
         private static void BuildSwordRack(Material matWood, Material matBlade, Material matBrass, Material matLeather)
         {
             GameObject rack = new GameObject("Station_SwordRack");
-            rack.transform.position = new Vector3(-2.65f, 0f, 1.85f);
-            rack.transform.eulerAngles = new Vector3(0f, 34f, 0f);
+            rack.transform.position = new Vector3(-3.72f, 0f, -1.45f);
+            rack.transform.eulerAngles = new Vector3(0f, -90f, 0f);
 
             BoxCollider col = rack.AddComponent<BoxCollider>();
             col.center = new Vector3(0f, 0.85f, 0f);
