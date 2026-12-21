@@ -5,14 +5,17 @@ namespace ForgeTax.Workshop
     /// <summary>
     /// Attach to every workshop station root (Anvil, Hammer, Sword, Furnace, VendingMachine,
     /// DragonBars, TributeBell, GhostMerchant, WorkshopRoom).
-    /// Drop any Unity Asset Store / Sketchfab .fbx/.glb prefab into Custom Model Prefab
-    /// and the graybox placeholder is automatically hidden at runtime (and in Editor preview).
+    /// Supports both a pre-bound scene model (boundSceneModel, never duplicated at runtime)
+    /// and an optional drag-and-drop customModelPrefab override.
     /// </summary>
     [ExecuteAlways]
     public sealed class AssetSwapAnchor : MonoBehaviour
     {
-        [Header("Drop Real 3D Model Prefab Here (FBX / GLB / Prefab)")]
+        [Header("Drop Real 3D Model Prefab Here (Optional Override)")]
         public GameObject customModelPrefab;
+
+        [Header("Pre-bound Scene Model (Prevents Duplicate Spawn)")]
+        public GameObject boundSceneModel;
 
         [Header("Auto-hidden Graybox Root")]
         public GameObject placeholderRoot;
@@ -22,8 +25,8 @@ namespace ForgeTax.Workshop
         public Vector3 modelLocalEulerAngles = Vector3.zero;
         public Vector3 modelLocalScale = Vector3.one;
 
-        private GameObject _spawnedInstance;
-        private GameObject _lastPrefab;
+        [SerializeField, HideInInspector] private GameObject _spawnedInstance;
+        [SerializeField, HideInInspector] private GameObject _lastPrefab;
 
         private void OnEnable()
         {
@@ -37,18 +40,33 @@ namespace ForgeTax.Workshop
 
         public void SyncVisual()
         {
-            if (customModelPrefab == _lastPrefab && (_spawnedInstance != null || customModelPrefab == null))
+            // When no override prefab is set, show boundSceneModel (if present) or placeholderRoot,
+            // and destroy any stale override instance.
+            if (customModelPrefab == null)
             {
-                if (placeholderRoot != null)
-                {
-                    placeholderRoot.SetActive(customModelPrefab == null);
-                }
                 if (_spawnedInstance != null)
                 {
-                    _spawnedInstance.transform.localPosition = modelLocalPosition;
-                    _spawnedInstance.transform.localEulerAngles = modelLocalEulerAngles;
-                    _spawnedInstance.transform.localScale = modelLocalScale;
+                    if (Application.isPlaying) Destroy(_spawnedInstance);
+                    else DestroyImmediate(_spawnedInstance);
+                    _spawnedInstance = null;
                 }
+                _lastPrefab = null;
+
+                bool hasBound = boundSceneModel != null;
+                if (boundSceneModel != null) boundSceneModel.SetActive(true);
+                if (placeholderRoot != null) placeholderRoot.SetActive(!hasBound);
+                return;
+            }
+
+            // Override prefab path: hide both placeholder and pre-bound model
+            if (placeholderRoot != null) placeholderRoot.SetActive(false);
+            if (boundSceneModel != null) boundSceneModel.SetActive(false);
+
+            if (customModelPrefab == _lastPrefab && _spawnedInstance != null)
+            {
+                _spawnedInstance.transform.localPosition = modelLocalPosition;
+                _spawnedInstance.transform.localEulerAngles = modelLocalEulerAngles;
+                _spawnedInstance.transform.localScale = modelLocalScale;
                 return;
             }
 
@@ -60,20 +78,11 @@ namespace ForgeTax.Workshop
             }
 
             _lastPrefab = customModelPrefab;
-
-            if (placeholderRoot != null)
-            {
-                placeholderRoot.SetActive(customModelPrefab == null);
-            }
-
-            if (customModelPrefab != null)
-            {
-                _spawnedInstance = Instantiate(customModelPrefab, transform);
-                _spawnedInstance.name = customModelPrefab.name + "_CustomModel";
-                _spawnedInstance.transform.localPosition = modelLocalPosition;
-                _spawnedInstance.transform.localEulerAngles = modelLocalEulerAngles;
-                _spawnedInstance.transform.localScale = modelLocalScale;
-            }
+            _spawnedInstance = Instantiate(customModelPrefab, transform);
+            _spawnedInstance.name = customModelPrefab.name + "_CustomModel";
+            _spawnedInstance.transform.localPosition = modelLocalPosition;
+            _spawnedInstance.transform.localEulerAngles = modelLocalEulerAngles;
+            _spawnedInstance.transform.localScale = modelLocalScale;
         }
     }
 }

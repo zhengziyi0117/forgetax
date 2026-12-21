@@ -62,6 +62,7 @@ namespace ForgeTax.Workshop
 
         private void Start()
         {
+            DynamicGI.UpdateEnvironment();
             EnsureEventSystemReady();
             CacheInteractables();
 
