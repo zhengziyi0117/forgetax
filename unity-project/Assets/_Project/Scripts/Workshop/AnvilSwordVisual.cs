@@ -18,6 +18,10 @@ namespace ForgeTax.Workshop
         public Transform hammerPivot;
         public ParticleSystem sparkParticles;
         public Light swordGlowLight;
+        [Tooltip("Optional additive rainbow stripe overlay on the sword (great success).")]
+        public SpriteRenderer rainbowOverlay;
+        [Tooltip("Optional world-space label shown on great success (GREAT / 2.5x).")]
+        public TextMesh greatSuccessLabel;
 
         [Header("Form Meshes (optional fallback)")]
         public MeshFilter formMeshFilter;
@@ -72,6 +76,8 @@ namespace ForgeTax.Workshop
             {
                 if (swordGlowLight != null) swordGlowLight.intensity = 0f;
                 _rainbowActive = false;
+                if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
+                if (greatSuccessLabel != null) greatSuccessLabel.gameObject.SetActive(false);
                 return;
             }
 
@@ -138,6 +144,27 @@ namespace ForgeTax.Workshop
                 swordGlowLight.color = emissionColor;
                 swordGlowLight.intensity = intensity * 1.1f;
             }
+            if (rainbowOverlay != null)
+            {
+                rainbowOverlay.gameObject.SetActive(_rainbowActive);
+                if (_rainbowActive)
+                {
+                    // Match sword sprite alpha so stripes follow the blade silhouette (not a rectangle).
+                    if (swordSprite != null && swordSprite.sprite != null && rainbowOverlay.sprite != swordSprite.sprite)
+                        rainbowOverlay.sprite = swordSprite.sprite;
+                    float hue = (_rainbowTimer * 1.8f) % 1f;
+                    // Soft additive tint; scene setup should use an additive/transparent material.
+                    var c = Color.HSVToRGB(hue, 0.85f, 1f);
+                    c.a = 0.55f;
+                    rainbowOverlay.color = c;
+                }
+            }
+            if (greatSuccessLabel != null)
+            {
+                greatSuccessLabel.gameObject.SetActive(_rainbowActive);
+                if (_rainbowActive && string.IsNullOrEmpty(greatSuccessLabel.text))
+                    greatSuccessLabel.text = "GREAT / 2.5x";
+            }
         }
 
         private void ApplyForm(Sword sword)
@@ -156,7 +183,7 @@ namespace ForgeTax.Workshop
                     var tex = Resources.Load<Texture2D>("Swords/" + form.Id);
                     if (tex != null)
                     {
-                        tex.filterMode = FilterMode.Point;
+                        tex.filterMode = FilterMode.Bilinear;
                         spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 256f);
                     }
                 }
@@ -166,7 +193,7 @@ namespace ForgeTax.Workshop
             if (spr != null && swordSprite != null)
             {
                 swordSprite.sprite = spr;
-                if (spr.texture != null) spr.texture.filterMode = FilterMode.Point;
+                if (spr.texture != null) spr.texture.filterMode = FilterMode.Bilinear;
                 if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(false);
                 swordSprite.gameObject.SetActive(true);
                 if (swordRoot != null)
