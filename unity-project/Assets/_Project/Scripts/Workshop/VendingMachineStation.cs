@@ -112,7 +112,7 @@ namespace ForgeTax.Workshop
             if (ghostCornerStatusText != null)
             {
                 ghostCornerStatusText.text = engine.State.GhostMerchant.Active
-                    ? "幽灵商人已到访！\n（仅收金币 · 悔恨发条/龙鳞/星屑）"
+                    ? "幽灵商人已到访！\n（仅收金币 · 悔恨的发条 / 裂开的龙鳞 / 冷却的星屑）"
                     : $"幽灵商人下次到访：第 {((engine.State.Day / 3) + 1) * 3} 天";
             }
         }

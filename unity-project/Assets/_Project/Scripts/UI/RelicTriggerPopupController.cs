@@ -147,13 +147,13 @@ namespace ForgeTax.UI
 
             if (pushed < MaxSlots && result.Outcome == StrikeOutcome.GreatSuccess)
             {
-                PushPopup("★", $"×{ForgeData.GreatSuccessMult:0.0}", MultAccent);
+                PushPopup("★", ForgeUiText.GreatSuccessLabel, MultAccent);
             }
         }
 
         private static void ParseTriggerEntry(string entry, out string glyph, out string valueStr, out Color accent)
         {
-            // Extract concise value token if present after colon (e.g., "双重绳结：连成价值 ×1.15！" -> "×1.15")
+            // Extract concise value token if present after colon (e.g., "双重绳结：连续成功，价值 ×1.15！" -> "×1.15")
             string detail = entry;
             int colon = entry.IndexOf('：');
             if (colon < 0) colon = entry.IndexOf(':');
