@@ -9,6 +9,7 @@ using UnityEngine.EventSystems;
 using ForgeTax.Core;
 using ForgeTax.UI;
 using ForgeTax.Workshop;
+using ForgeTax.Audio;
 
 namespace ForgeTax.Editor
 {
@@ -287,6 +288,29 @@ namespace ForgeTax.Editor
             hud.menuAudioToggleButton.onClick.Invoke();
             Check(MinimalHudController.AudioMuted == muteBefore, "Menu Audio/BGM toggle restores AudioMuted");
 
+            // v21 audio integration: ☰ menu mute toggle propagates to WorkshopAudioManager (unified ForgeTax_AudioMuted key)
+            var audioMgr = WorkshopAudioManager.Instance ?? UnityEngine.Object.FindObjectOfType<WorkshopAudioManager>(true);
+            if (audioMgr == null)
+            {
+                var audioGo = new GameObject("[WorkshopAudioManager_Probe]");
+                audioMgr = audioGo.AddComponent<WorkshopAudioManager>();
+            }
+            audioMgr.BindMenuMuteToggle();
+            Check(WorkshopAudioManager.MutePrefsKey == "ForgeTax_AudioMuted", $"WorkshopAudioManager uses unified mute key ({WorkshopAudioManager.MutePrefsKey})");
+            Check(audioMgr.IsMuted == MinimalHudController.AudioMuted, $"WorkshopAudioManager initial mute matches menu state (mgr={audioMgr.IsMuted}, hud={MinimalHudController.AudioMuted})");
+            hud.menuAudioToggleButton.onClick.Invoke();
+            Check(audioMgr.IsMuted == MinimalHudController.AudioMuted && audioMgr.IsMuted != muteBefore,
+                $"Menu mute toggle propagates to WorkshopAudioManager (mgr={audioMgr.IsMuted}, hud={MinimalHudController.AudioMuted})");
+            Check(PlayerPrefs.GetInt("ForgeTax_AudioMuted", -1) == (MinimalHudController.AudioMuted ? 1 : 0), "Unified ForgeTax_AudioMuted persisted after menu mute");
+            hud.menuAudioToggleButton.onClick.Invoke();
+            Check(audioMgr.IsMuted == MinimalHudController.AudioMuted && audioMgr.IsMuted == muteBefore,
+                $"Menu unmute toggle propagates to WorkshopAudioManager (mgr={audioMgr.IsMuted}, hud={MinimalHudController.AudioMuted})");
+            var bgmClipMeta = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/_Project/Resources/Audio/bgm_workshop_loop.ogg");
+            var ambClipMeta = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/_Project/Resources/Audio/amb_furnace_fire_loop.ogg");
+            Check(bgmClipMeta != null && ambClipMeta != null && Resources.Load<AudioClip>("Audio/sfx_bell_tribute") != null,
+                "BGM / furnace ambience / SFX clips load from Resources/Audio");
+            Check(!AssetDatabase.IsValidFolder("Assets/_Project/Audio"), "Duplicate Assets/_Project/Audio copies removed");
+
             // 1st click on MenuRestartBtn enters anti-misclick confirm state; does NOT wipe yet
             hud.menuRestartButton.onClick.Invoke();
             Check(engine.State.Day == 2 && hud.menuRestartLabel.text.Contains("确认"),
@@ -429,6 +453,15 @@ namespace ForgeTax.Editor
             if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
             ctrl.RefreshAll();
             Snap("02_post_restart_clean_day1.jpg");
+
+            // Shot 3: ☰ Menu open with anti-misclick restart confirm (确认重开？（再次点击）) + 音效 / BGM mute toggle
+            hud.menuButton.onClick.Invoke();
+            hud.menuRestartButton.onClick.Invoke();
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Debug.Log($"[V21Shots] menu open={hud.IsMenuModalOpen} restartLabel='{(hud.menuRestartLabel != null ? hud.menuRestartLabel.text : "null")}' audioLabel='{(hud.menuAudioToggleLabel != null ? hud.menuAudioToggleLabel.text : "null")}'");
+            Snap("03_menu_restart_confirm.jpg");
+            hud.CloseMenuPanel();
 
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;
