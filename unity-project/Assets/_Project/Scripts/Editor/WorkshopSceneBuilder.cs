@@ -336,6 +336,13 @@ namespace ForgeTax.Editor
             if (matVendSide == null) matVendSide = matSageBay;
             CreatePrimitive("Vending_BaySideCheek_L", PrimitiveType.Cube, vendingRoot.transform, new Vector3(-1.21f, 1.535f, -0.04f), new Vector3(0.02f, 1.13f, 0.86f), matVendSide);
             CreatePrimitive("Vending_BaySideCheek_R", PrimitiveType.Cube, vendingRoot.transform, new Vector3(1.21f, 1.535f, -0.04f), new Vector3(0.02f, 1.13f, 0.86f), matVendSide);
+            // v19 P0-2: decorative bay panels must not block tap/aim raycasts to the shop slots / insert slot
+            foreach (string deco in new[] { "Vending_SageBayBackWall", "Vending_BaySideCheek_L", "Vending_BaySideCheek_R" })
+            {
+                Transform dt = vendingRoot.transform.Find(deco);
+                Collider dcol = dt != null ? dt.GetComponent<Collider>() : null;
+                if (dcol != null) UnityEngine.Object.DestroyImmediate(dcol);
+            }
 
             // VendingMachine.obj already IS the single 3-bay brass-framed cabinet with open bays, sage/dark back wall,
             // sculpted hourglass / infinity / chalice relics inside, sword slot, 00 counter. No overlay duplicate frame.
@@ -807,12 +814,13 @@ namespace ForgeTax.Editor
                 for (int sl = 0; sl < 4; sl++)
                 {
                     float px = -0.84f + sl * 0.56f;
+                    if (tier == 0 && sl < 3) continue; // v19 P0: starter slots use their own flat StarterRelicPad
                     CreatePrimitive($"RelicPad_T{tier}_S{sl}", PrimitiveType.Cube, root.transform, new Vector3(px, py, 0f), new Vector3(0.46f, 0.025f, 0.42f), matStone);
                 }
             }
 
             // Beige Paper 抽签表 (Draw-Lots Table) pinned to brick wall directly above the 8-slot Relic Shelf
-            GameObject lotsCanvas = CreateWorldCanvas("DrawLotsChart_Canvas", root.transform, new Vector3(-0.18f, 2.26f, 0.28f), Vector3.zero, new Vector2(720, 440), 0.0022f, true);
+            GameObject lotsCanvas = CreateWorldCanvas("DrawLotsChart_Canvas", root.transform, new Vector3(-0.18f, 2.40f, 0.28f), Vector3.zero, new Vector2(720, 440), 0.0022f, true);
             AddPanelBg(lotsCanvas.transform, new Color(0.84f, 0.80f, 0.72f, 0.96f));
             AddText(lotsCanvas.transform, "LotsHeader", "抽签表", font, 34, TextAnchor.MiddleLeft, new Color(0.16f, 0.14f, 0.12f), new Vector2(-240, 175), new Vector2(200, 50));
             AddText(lotsCanvas.transform, "LotsLegend", "× 移除   + 增加", font, 20, TextAnchor.MiddleRight, new Color(0.32f, 0.28f, 0.24f), new Vector2(180, 175), new Vector2(260, 40));
@@ -833,6 +841,7 @@ namespace ForgeTax.Editor
             // Warm shelf sign
             GameObject signCanvas = CreateWorldCanvas("StarterTableSign_Canvas", root.transform, new Vector3(0f, 0.44f, -0.30f), Vector3.zero, new Vector2(560, 82), 0.0020f, true);
             st.tableSignRoot = signCanvas;
+            signCanvas.SetActive(false); // v19 P0: remove half-clipped wooden shelf front sign
             AddPanelBg(signCanvas.transform, new Color(0.12f, 0.09f, 0.06f, 0.92f));
             st.tableSignText = AddText(signCanvas.transform, "SignTitle", "第 1 天 · 遗物展示架（选 1 件）", font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.38f), Vector2.zero, new Vector2(540, 68));
 
@@ -865,16 +874,17 @@ namespace ForgeTax.Editor
                 AddInteractable(ped, InteractableKind.StarterRelic, i, $"初始遗物 {i + 1}", "点击拿取此初始遗物");
 
                 // Ornate multi-tier dark-stone & aged-brass pedestal
-                CreatePrimitive("PlinthFoot_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.03f, 0f), new Vector3(0.38f, 0.03f, 0.38f), matStone);
-                CreatePrimitive("PlinthBase_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.09f, 0f), new Vector3(0.28f, 0.055f, 0.28f), matStone);
-                CreatePrimitive("PlinthCollar_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.15f, 0f), new Vector3(0.32f, 0.014f, 0.32f), matBrass);
-                CreatePrimitive("PlinthCup_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.175f, 0f), new Vector3(0.18f, 0.016f, 0.18f), matBrass);
+                // v19 P0: thin flat dark-wood square pad (0.28 x 0.025 x 0.28) resting flush on the top shelf surface (y=1.34).
+                // ped origin is at y=1.37 -> pad occupies local y -0.03..-0.005 (top = world 1.365).
+                GameObject starterPad = CreatePrimitive("StarterRelicPad_" + i, PrimitiveType.Cube, ped.transform, new Vector3(0f, -0.0175f, 0f), new Vector3(0.28f, 0.025f, 0.28f), matWood);
+                Collider starterPadCol = starterPad.GetComponent<Collider>();
+                if (starterPadCol != null) UnityEngine.Object.DestroyImmediate(starterPadCol);
 
                 // Crafted distinct 3D fantasy blacksmith relic artifact (NOT a crude octahedron on a grey can!)
                 Material matCore = CreateUrpMaterial("Mat_StarterRelicCore_" + i, crystalColors[i], 0.25f, 0.90f, crystalColors[i] * 1.85f);
                 Material matRelicIron = CreateUrpMaterial("Mat_StarterRelicIron_" + i, new Color(0.32f, 0.34f, 0.38f), 0.82f, 0.52f);
                 BindPbrMaps(matRelicIron, "metal", 0.72f, 0.54f, new Vector2(2f, 2f), 0.28f);
-                GameObject artifact = CreateCraftedRelicArtifact(i, ped.transform, new Vector3(0f, 0.36f, 0f), matRelicIron, matBrass, matStone, matCore, out Renderer coreRenderer);
+                GameObject artifact = CreateCraftedRelicArtifact(i, ped.transform, new Vector3(0f, 0f, 0f), matRelicIron, matBrass, matStone, matCore, out Renderer coreRenderer);
 
                 // Local-space point light illuminating this pedestal on Station_StarterRelicTable
                 Light pedLight = CreateLocalLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.50f, -0.26f), Color.Lerp(crystalColors[i], new Color(1f, 0.86f, 0.62f), 0.45f), 1.4f, 2.6f, ped.transform);
@@ -894,6 +904,7 @@ namespace ForgeTax.Editor
                 nameTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
                 nameTxt.verticalOverflow = VerticalWrapMode.Truncate;
                 Text descTxt = null;
+                plaque.SetActive(false); // v19 P0: no permanent floating name plaques (names live in the 2D inspect card)
 
                 st.pedestalRoots[i] = ped;
                 st.floatingCrystals[i] = artifact.transform;
@@ -990,7 +1001,10 @@ namespace ForgeTax.Editor
             // 3. Top-Left compact auto-sized status pill (merges Day + Station + Gold + Relics + Rage so Top-Right stays 100% empty for WeChat capsule!)
             GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -18), new Vector2(460, 36), new Vector2(0, 1));
             Image topBarBg = topBar.AddComponent<Image>();
-            topBarBg.color = new Color(0.06f, 0.05f, 0.07f, 0.68f);
+            topBarBg.color = new Color(0.07f, 0.07f, 0.08f, 0.78f);
+            Outline topBarBorder = topBar.AddComponent<Outline>();
+            topBarBorder.effectColor = new Color(0.62f, 0.56f, 0.44f, 0.85f);
+            topBarBorder.effectDistance = new Vector2(1.2f, -1.2f);
             topBarBg.raycastTarget = false;
             HorizontalLayoutGroup topLayout = topBar.AddComponent<HorizontalLayoutGroup>();
             topLayout.padding = new RectOffset(14, 14, 4, 4);
@@ -1003,7 +1017,7 @@ namespace ForgeTax.Editor
             topFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             topFitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
             hud.topCornerStripRect = topBar.GetComponent<RectTransform>();
-            hud.cornerInfoText = AddText(topBar.transform, "CornerInfo", "第 1 天 · 铁砧区  |  0 G  ·  遗物 0/8  ·  怒气 0/3", font, 16, TextAnchor.MiddleLeft, new Color(0.98f, 0.91f, 0.74f), Vector2.zero, new Vector2(430, 28));
+            hud.cornerInfoText = AddText(topBar.transform, "CornerInfo", "第 1 天  |  0 G  ·  遗物 0/8  ·  怒气 0/3", font, 16, TextAnchor.MiddleLeft, new Color(0.98f, 0.91f, 0.74f), Vector2.zero, new Vector2(430, 28));
             hud.cornerInfoText.raycastTarget = false;
 
             // 4. Keep Top-Right 100% empty for WeChat landscape capsule (legacy StationLabel disabled)
@@ -1016,7 +1030,10 @@ namespace ForgeTax.Editor
             // 5. Slim Top-Center Guide Banner (high near top edge, NEVER touches WallProbBoard, auto-hides after picking starter relic)
             GameObject bannerObj = CreateUiRect("StarterHintBanner", canvasObj.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(248, 34), new Vector2(0.5f, 1));
             Image bannerBg = bannerObj.AddComponent<Image>();
-            bannerBg.color = new Color(0.22f, 0.15f, 0.06f, 0.78f);
+            bannerBg.color = new Color(0.07f, 0.07f, 0.08f, 0.78f);
+            Outline bannerBorder = bannerObj.AddComponent<Outline>();
+            bannerBorder.effectColor = new Color(0.62f, 0.56f, 0.44f, 0.85f);
+            bannerBorder.effectDistance = new Vector2(1.2f, -1.2f);
             bannerBg.raycastTarget = false;
             hud.topBannerRect = bannerObj.GetComponent<RectTransform>();
             hud.starterHintBanner = bannerObj;

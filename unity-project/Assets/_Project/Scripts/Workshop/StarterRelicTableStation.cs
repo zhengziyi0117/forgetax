@@ -79,7 +79,7 @@ namespace ForgeTax.Workshop
             // Once the starter relic is claimed, stop prompting to pick one.
             if (tableSignRoot != null)
             {
-                tableSignRoot.SetActive(_activeChoice);
+                tableSignRoot.SetActive(false); // v19 P0: shelf front sign removed
             }
             else if (tableSignText != null)
             {
@@ -282,6 +282,35 @@ namespace ForgeTax.Workshop
             }
             if (crystalRenderers != null && slot < crystalRenderers.Length && first != null) crystalRenderers[slot] = first;
             _slotModelKeys[slot] = key;
+            SeatRelicOnPad(slot);
+        }
+
+        /// <summary>v19 P0: shift the relic so the exact rendered Bounds.min.y sits +0.002m above its flat pad top.</summary>
+        private void SeatRelicOnPad(int slot)
+        {
+            Transform anchor = floatingCrystals[slot];
+            Transform ped = anchor.parent;
+            if (ped == null) return;
+            Transform pad = ped.Find("StarterRelicPad_" + slot);
+            float padTop;
+            if (pad != null)
+            {
+                Renderer pr = pad.GetComponent<Renderer>();
+                padTop = pr != null ? pr.bounds.max.y : pad.position.y;
+            }
+            else padTop = ped.position.y - 0.005f;
+
+            bool any = false;
+            Bounds b = new Bounds();
+            foreach (Renderer r in anchor.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            if (!any) return;
+            float dy = (padTop + 0.002f) - b.min.y;
+            anchor.position += new Vector3(0f, dy, 0f);
+            if (slot < _baseCrystalLocalPos.Length) _baseCrystalLocalPos[slot] = anchor.localPosition;
         }
 
         private Material GetRelicPartMaterial(string part)
@@ -330,19 +359,6 @@ namespace ForgeTax.Workshop
             return m;
         }
 
-        private void Update()
-        {
-            if (!_activeChoice || floatingCrystals == null) return;
-            float t = Time.time;
-            for (int i = 0; i < floatingCrystals.Length && i < _baseCrystalLocalPos.Length; i++)
-            {
-                Transform tr = floatingCrystals[i];
-                if (tr == null || !tr.gameObject.activeInHierarchy) continue;
-                Vector3 p = _baseCrystalLocalPos[i];
-                p.y += Mathf.Sin(t * 2.2f + i * 1.4f) * 0.045f;
-                tr.localPosition = p;
-                tr.Rotate(0f, 38f * Time.deltaTime, 0f, Space.Self);
-            }
-        }
+        // v19 P0: relics rest statically flush on their pads (no bobbing / spinning).
     }
 }

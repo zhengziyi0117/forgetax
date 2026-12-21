@@ -167,13 +167,32 @@ namespace ForgeTax.Editor
             Shoot(new Vector3(-1.15f, 1.66f, -0.35f), new Vector3(-1.35f, 1.48f, -3.55f), "v18_03_vending_1600x720.png");
 
             // Shot 4: West Wall 2-Tier 8-Slot Wooden Relic Shelf + 抽签表 + sculpted 3D relics + 2D inspect card (matching ref_04_relic.jpg)
-            Shoot(new Vector3(-1.25f, 1.66f, 1.35f), new Vector3(-3.72f, 1.56f, 1.35f), "v18_04_relic_1600x720.png", true);
+            Shoot(new Vector3(-1.25f, 1.66f, 1.35f), new Vector3(-3.72f, 1.56f, 1.35f), "v19_04_relic_1600x720.png", true);
 
             // Shot 5: East Wall Ghost Merchant + Furnace on left + SE Dragon Bell corner on right (matching ref_05_ghost_merchant.jpg)
             Shoot(new Vector3(0.35f, 1.66f, -0.65f), new Vector3(3.45f, 1.40f, -0.75f), "v18_05_ghost_merchant_1600x720.png");
 
             // Shot 6: South Wall Dragon Cage / Tribute Window + Gold Bell left + 3 Red Marks + Vending edge right (matching ref_06_dragon_tribute.jpg)
             Shoot(new Vector3(1.55f, 1.66f, -0.75f), new Vector3(1.45f, 1.52f, -3.72f), "v18_06_dragon_tribute_1600x720.png");
+
+            // Shot 7 (v19): mobile Anvil interaction - starter relic taken, standing at the anvil, contextual buttons visible
+            if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
+            {
+                engine.SelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            }
+            if (starterTable != null) starterTable.Refresh(engine);
+            rig.position = new Vector3(-0.62f, 1.66f, 0.22f);
+            rig.rotation = Quaternion.Euler(5f, 0f, 0f);
+            mainCam.transform.localRotation = Quaternion.identity;
+            var anvilHit = GameObject.Find("Anvil_InteractHit") != null ? GameObject.Find("Anvil_InteractHit").GetComponent<WorkshopInteractable>() : null;
+            if (hud != null)
+            {
+                hud.Refresh(engine, WorkshopStation.AnvilAndProbBoard);
+                hud.SetContextualTarget(anvilHit, anvilHit, engine);
+                if (hud.relicInspectCard != null) hud.relicInspectCard.SetActive(false);
+            }
+            Canvas.ForceUpdateCanvases();
+            Capture(mainCam, rt, Path.Combine(OutDir, "v19_07_anvil_interact_1600x720.png"));
 
             // Restore camera rig & canvas
             rig.position = savedRigPos;
