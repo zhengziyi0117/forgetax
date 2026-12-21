@@ -32,6 +32,8 @@ namespace ForgeTax.VFX
         private float _flashTimer;
         private float _flashPeak;
         private Color _flashColor = Color.white;
+        private Color _impactFlashOriginalColor = Color.white;
+        private bool _impactFlashColorSaved;
         private WorkshopCameraRig _cameraRig;
         private Light _runtimeFlash;
 
@@ -247,7 +249,13 @@ namespace ForgeTax.VFX
             }
             if (impactFlashLight != null)
             {
-                impactFlashLight.color = Color.Lerp(impactFlashLight.color, spec.Flash, 0.65f);
+                // Remember the pre-flash color once per flash so it can be restored when the flash ends.
+                if (!_impactFlashColorSaved)
+                {
+                    _impactFlashOriginalColor = impactFlashLight.color;
+                    _impactFlashColorSaved = true;
+                }
+                impactFlashLight.color = Color.Lerp(_impactFlashOriginalColor, spec.Flash, 0.65f);
             }
             _flashTimer = Mathf.Max(_flashTimer, 0.12f);
             _flashPeak = Mathf.Max(_flashPeak, spec.FlashIntensity);
@@ -280,10 +288,26 @@ namespace ForgeTax.VFX
                     _runtimeFlash.intensity = intensity;
                 }
             }
-            else if (_runtimeFlash != null && _runtimeFlash.intensity > 0.01f)
+            else
             {
-                _runtimeFlash.intensity = Mathf.MoveTowards(_runtimeFlash.intensity, 0f, Time.deltaTime * 8f);
+                if (_runtimeFlash != null && _runtimeFlash.intensity > 0.01f)
+                {
+                    _runtimeFlash.intensity = Mathf.MoveTowards(_runtimeFlash.intensity, 0f, Time.deltaTime * 8f);
+                }
+                RestoreImpactFlashColor();
             }
+        }
+
+        private void RestoreImpactFlashColor()
+        {
+            if (!_impactFlashColorSaved) return;
+            if (impactFlashLight != null) impactFlashLight.color = _impactFlashOriginalColor;
+            _impactFlashColorSaved = false;
+        }
+
+        private void OnDisable()
+        {
+            RestoreImpactFlashColor();
         }
 
         private System.Collections.IEnumerator FallbackShake(Transform cam, float mag, float dur)

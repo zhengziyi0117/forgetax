@@ -34,7 +34,7 @@ namespace ForgeTax.Editor
         public static readonly Color WallStone = new Color(0.28f, 0.22f, 0.18f);
         public static readonly Color FloorTile = new Color(0.22f, 0.22f, 0.24f);
         public static readonly Color CeilingStone = new Color(0.16f, 0.14f, 0.13f);
-        public static readonly Color CastIron = new Color(0.26f, 0.28f, 0.32f);
+        public static readonly Color CastIron = new Color(0.40f, 0.42f, 0.46f);
         public static readonly Color HammerIron = new Color(0.30f, 0.32f, 0.36f);
         public static readonly Color RedCord = new Color(0.62f, 0.12f, 0.10f);
         public static readonly Color PaleArchStone = new Color(0.62f, 0.58f, 0.52f);
@@ -116,13 +116,21 @@ namespace ForgeTax.Editor
             return LegacyTexturesDir + "/" + prefix + "_" + suffix;
         }
 
-        /// <summary>Prefer Models/Stylized/*.obj when present.</summary>
+        /// <summary>
+        /// v20 review: keep the crisp original hero meshes (Models/*.obj: 768-tri Anvil, 3.35m stone-arch
+        /// Furnace, 1304-tri VendingMachine, DragonBars, translucent-look GhostMerchant, Hammer, TributeBell).
+        /// Models/Stylized/*.obj is used ONLY when no legacy mesh exists (e.g. ArchedDoor.obj).
+        /// PR #2 stylized PBR textures + dramatic lighting still apply on top of the legacy geometry.
+        /// </summary>
         public static string ResolveModelAssetPath(string objFileName)
         {
+            string legacy = LegacyModelsDir + "/" + objFileName;
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(legacy) != null || File.Exists(ToAbsolute(legacy)))
+                return legacy;
             string stylized = StylizedModelsDir + "/" + objFileName;
             if (AssetDatabase.LoadAssetAtPath<GameObject>(stylized) != null || File.Exists(ToAbsolute(stylized)))
                 return stylized;
-            return LegacyModelsDir + "/" + objFileName;
+            return legacy;
         }
 
         /// <summary>
@@ -161,11 +169,10 @@ namespace ForgeTax.Editor
                     mat.SetTexture("_BaseMap", albedo);
                     mat.SetTextureScale("_BaseMap", tiling);
                 }
-                if (mat.HasProperty("_MainTex"))
-                {
-                    mat.SetTexture("_MainTex", albedo);
-                    mat.SetTextureScale("_MainTex", tiling);
-                }
+                // _MainTex is not sampled by ForgeTax/WorkshopLit: keep it empty so old textures are not bundled.
+                if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", null);
+                // _EmissionMap is not sampled either: keep it empty so legacy textures are not bundled.
+                if (mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", null);
             }
             if (normal != null && mat.HasProperty("_BumpMap"))
             {
@@ -199,7 +206,7 @@ namespace ForgeTax.Editor
         public static void RetuneNamedLights()
         {
             Retune("Workshop_MainFillLight", intensity: 0.42f, color: new Color(1.0f, 0.84f, 0.70f), range: 30f);
-            Retune("Anvil_RimSpotLight", intensity: 11.5f, color: new Color(1f, 0.80f, 0.55f), range: 10f, spotAngle: 64f);
+            Retune("Anvil_RimSpotLight", intensity: 15.0f, color: new Color(1f, 0.82f, 0.58f), range: 11f, spotAngle: 68f);
             Retune("NorthWall_ForgeGlow", intensity: 4.8f, color: new Color(1.0f, 0.74f, 0.46f), range: 8.5f);
             Retune("RelicShelf_WarmKeyLight", intensity: 3.8f, color: new Color(1.0f, 0.84f, 0.62f), range: 6.5f);
             Retune("Sword_GlowLight", intensity: 1.1f, color: new Color(1f, 0.55f, 0.22f), range: 3.5f);
@@ -240,12 +247,17 @@ namespace ForgeTax.Editor
                 if (mf != null) mf.sharedMesh = null;
             }
 
+            // The placeholder is disabled by AssetSwapAnchor once the sculpted Furnace model is bound,
+            // so parent the coal bed to the active Furnace root (same local space) — otherwise coals never render.
+            Transform bedParent = furnacePlaceholder.parent != null ? furnacePlaceholder.parent : furnacePlaceholder;
             Transform existing = furnacePlaceholder.Find("Furnace_CoalBed");
+            if (existing == null) existing = bedParent.Find("Furnace_CoalBed");
             if (existing != null) Object.DestroyImmediate(existing.gameObject);
 
             GameObject bed = new GameObject("Furnace_CoalBed");
-            bed.transform.SetParent(furnacePlaceholder, false);
-            bed.transform.localPosition = new Vector3(0.55f, 0.78f, 0f);
+            bed.transform.SetParent(bedParent, false);
+            // Legacy 3.35m stone-arch Furnace.obj: mouth opens toward local +Z (world -X), coals sit at y~0.98-1.31.
+            bed.transform.localPosition = new Vector3(0f, 1.20f, 0.10f);
 
             // Deterministic chunk pile (dark + glowing mix via same emissive mat; scale variation reads as heat)
             Vector3[] offsets =
@@ -261,7 +273,7 @@ namespace ForgeTax.Editor
                 chunk.name = "CoalChunk_" + i;
                 chunk.transform.SetParent(bed.transform, false);
                 chunk.transform.localPosition = offsets[i];
-                float s = 0.10f + (i % 3) * 0.025f;
+                float s = 0.15f + (i % 3) * 0.03f;
                 chunk.transform.localScale = new Vector3(s, s * 0.85f, s);
                 Object.DestroyImmediate(chunk.GetComponent<Collider>());
                 var r = chunk.GetComponent<MeshRenderer>();

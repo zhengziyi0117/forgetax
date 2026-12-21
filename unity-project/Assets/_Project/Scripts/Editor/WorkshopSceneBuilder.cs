@@ -448,15 +448,35 @@ namespace ForgeTax.Editor
                             inst, b.objName, matHammerRedCord, matSageBay, matPitchBlack, matVendingGlass, matCarvedStone, matAltarWood);
                         if (b.objName == "Anvil")
                         {
-                            // Remove wooden stump & bands from Anvil.obj so clean cast-iron base + anvil_body matches ForgeTax / v9
+                            // v20 review: keep the original Anvil.obj wooden stump + iron stump bands (768-tri hero mesh).
                             foreach (Transform child in inst.GetComponentsInChildren<Transform>(true))
                             {
                                 string n = child.name.ToLowerInvariant();
-                                if (n.Contains("stump"))
-                                {
-                                    child.gameObject.SetActive(false);
-                                }
+                                if (n.Contains("stump")) child.gameObject.SetActive(true);
                             }
+                            // The v9 cast-iron cube base/foot would z-fight with the wooden stump, so hide them.
+                            foreach (string prim in new[] { "Anvil_CastIronBase", "Anvil_CastIronFoot" })
+                            {
+                                Transform pt = go.transform.Find(prim);
+                                if (pt != null) pt.gameObject.SetActive(false);
+                            }
+                        }
+                        if (b.objName == "DragonBars")
+                        {
+                            // v20 review: Dragon Cage surround must be dark ashlar stone, not bright red/pale brick.
+                            foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
+                            {
+                                string n = mr.gameObject.name.ToLowerInvariant();
+                                if (n.Contains("stone_surround") || n.Contains("surround") || n.Contains("brick"))
+                                    mr.sharedMaterial = matDarkForgeStone;
+                            }
+                        }
+                        if (b.objName == "DragonBars")
+                        {
+                            // Legacy DragonBars.obj authored its tribute counter toward local +Z; with the 180 deg root
+                            // yaw that puts it behind the cage against the wall. Mirror local Z so the counter faces
+                            // the player (original ForgeTax ref_06) without swapping left/right claw marks.
+                            inst.transform.localScale = new Vector3(b.localScale.x, b.localScale.y, -b.localScale.z);
                         }
                         if (b.objName == "Hammer")
                         {
@@ -478,6 +498,23 @@ namespace ForgeTax.Editor
                         if (anchor.placeholderRoot != null) anchor.placeholderRoot.SetActive(false);
                     }
                 }
+            }
+
+            // v20 review: slightly brighten the Anvil hero spotlight so the Anvil + sword read clearly in 20:9.
+            {
+                GameObject heroSpot = new GameObject("Anvil_HeroSpotLight");
+                heroSpot.transform.SetParent(stationAnvil.transform, false);
+                heroSpot.transform.position = new Vector3(-0.74f, 3.25f, 1.35f);
+                Vector3 aim = new Vector3(-0.70f, 1.05f, 2.50f) - heroSpot.transform.position;
+                heroSpot.transform.rotation = Quaternion.LookRotation(aim.normalized, Vector3.up);
+                Light hl = heroSpot.AddComponent<Light>();
+                hl.type = LightType.Spot;
+                hl.color = new Color(1f, 0.84f, 0.62f);
+                hl.intensity = 14f;
+                hl.range = 7f;
+                hl.spotAngle = 52f;
+                hl.innerSpotAngle = 30f;
+                hl.shadows = LightShadows.None;
             }
 
             // Final moody spotlight pass (dim directional fill, warm station pools) — modular preset
@@ -1594,7 +1631,10 @@ namespace ForgeTax.Editor
             if (albedo != null)
             {
                 if (mat.HasProperty("_BaseMap")) { mat.SetTexture("_BaseMap", albedo); mat.SetTextureScale("_BaseMap", tiling); }
-                if (mat.HasProperty("_MainTex")) { mat.SetTexture("_MainTex", albedo); mat.SetTextureScale("_MainTex", tiling); }
+                // _MainTex is not sampled by ForgeTax/WorkshopLit: keep it empty so old textures are not bundled into the WeChat build.
+                if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", null);
+                // _EmissionMap is not sampled by ForgeTax/WorkshopLit: keep it empty so legacy textures are not bundled.
+                if (mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", null);
                 if (false && warmBounce > 0.001f && mat.HasProperty("_EmissionMap") && mat.HasProperty("_EmissionColor"))
                 {
                     mat.EnableKeyword("_EMISSION");
