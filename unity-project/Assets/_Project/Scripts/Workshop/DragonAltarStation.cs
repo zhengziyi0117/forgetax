@@ -7,7 +7,7 @@ namespace ForgeTax.Workshop
     /// <summary>
     /// Controls the pitch-black iron bars with the angled (-7°) glowing red vertical-slit Dragon Eye,
     /// 3 jagged red dragon-rage claw scratch marks on the right carved stone pillar (Dragon Rage 0-3),
-    /// hanging wooden tribute sign, and smooth lathe brass desk bell on the clean tribute altar.
+    /// hanging wooden tribute sign, smooth lathe brass desk bell, and physical sword resting on the altar counter.
     /// </summary>
     public sealed class DragonAltarStation : MonoBehaviour
     {
@@ -23,6 +23,8 @@ namespace ForgeTax.Workshop
 
         private int _currentRage;
         private Material _eyeMat;
+        private SpriteRenderer _altarSwordRenderer;
+        private string _altarSwordFormId;
 
         private void Awake()
         {
@@ -42,12 +44,61 @@ namespace ForgeTax.Workshop
             }
         }
 
+        public void SetAltarSwordVisual(Sword sword, bool visible)
+        {
+            if (_altarSwordRenderer == null)
+            {
+                Transform table = transform.Find("AltarTable");
+                Transform parent = table != null ? table : transform;
+                GameObject go = new GameObject("AltarSwordVisual");
+                go.transform.SetParent(parent, false);
+                // Rest flat on top of the altar wooden counter beside the brass bell
+                go.transform.localPosition = table != null
+                    ? new Vector3(-0.18f, 0.56f, 0.02f)
+                    : new Vector3(-0.18f, 1.04f, 0.35f);
+                go.transform.localEulerAngles = new Vector3(88f, 0f, -90f);
+                go.transform.localScale = Vector3.one * 0.42f;
+                _altarSwordRenderer = go.AddComponent<SpriteRenderer>();
+                _altarSwordRenderer.sortingOrder = 6;
+                Shader sh = Shader.Find("Sprites/Default");
+                if (sh != null) _altarSwordRenderer.sharedMaterial = new Material(sh);
+            }
+
+            bool show = visible && sword != null;
+            _altarSwordRenderer.gameObject.SetActive(show);
+            if (!show) return;
+
+            var form = sword.GetCurrentForm();
+            string formId = form != null ? form.Id : "worn_iron_sword";
+            if (_altarSwordFormId != formId || _altarSwordRenderer.sprite == null)
+            {
+                Sprite spr = Resources.Load<Sprite>("Swords/" + formId);
+                if (spr == null)
+                {
+                    Texture2D tex = Resources.Load<Texture2D>("Swords/" + formId) ?? Resources.Load<Texture2D>("Swords/worn_iron_sword");
+                    if (tex != null)
+                    {
+                        tex.filterMode = FilterMode.Bilinear;
+                        spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 256f);
+                    }
+                }
+                if (spr != null)
+                {
+                    _altarSwordRenderer.sprite = spr;
+                    _altarSwordFormId = formId;
+                }
+            }
+        }
+
         public void Refresh(ForgeEngine engine)
         {
             if (engine == null) return;
             _currentRage = engine.State.DragonRage;
             var sum = engine.GetAltarSummary();
             ApplyDragonEyeAngle();
+
+            Sword altarSword = engine.State.Swords.Find(s => s.OnAltar);
+            SetAltarSwordVisual(altarSword, altarSword != null);
 
             if (tributeSignText != null)
             {
@@ -69,8 +120,6 @@ namespace ForgeTax.Workshop
                     var mat = clawMarkRenderers[i].material;
                     mat.color = lit ? new Color(0.92f, 0.16f, 0.12f, 1f) : new Color(0.58f, 0.12f, 0.10f, 1f);
                     mat.EnableKeyword("_EMISSION");
-                    // Keep the 3 jagged red claw scratches visible on the right stone pillar even at rage 0,
-                    // intensifying brightly as dragon rage stacks 1..3.
                     mat.SetColor("_EmissionColor", lit ? new Color(1.0f, 0.14f, 0.08f) * 2.6f : new Color(0.45f, 0.06f, 0.04f) * 0.45f);
                 }
             }

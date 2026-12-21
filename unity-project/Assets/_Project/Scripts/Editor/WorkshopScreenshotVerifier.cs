@@ -175,24 +175,36 @@ namespace ForgeTax.Editor
             // Shot 6: South Wall Dragon Cage / Tribute Window + Gold Bell left + 3 Red Marks + Vending edge right (matching ref_06_dragon_tribute.jpg)
             Shoot(new Vector3(1.55f, 1.66f, -0.75f), new Vector3(1.45f, 1.52f, -3.72f), "v18_06_dragon_tribute_1600x720.png");
 
-            // Shot 7 (v19): mobile Anvil interaction - starter relic taken, standing at the anvil, contextual buttons visible
-            if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
+            // Track 1 (v20) Shot 1: Holding sword visibly in first-person right hand while approaching EMPTY Anvil ('放上铁砧')
+            var ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>(true);
+            var anvilHit = GameObject.Find("Anvil_InteractHit") != null ? GameObject.Find("Anvil_InteractHit").GetComponent<WorkshopInteractable>() : null;
+            if (ctrl != null)
             {
-                engine.SelectStarterRelic(engine.State.StarterRelicChoices[0]);
+                if (hud != null) hud.Bind(ctrl);
+                ctrl.InitializeForProbe(engine);
+                if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
+                {
+                    ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+                }
+                ctrl.OnPickUpSwordFromRack();
             }
-            if (starterTable != null) starterTable.Refresh(engine);
             rig.position = new Vector3(-0.62f, 1.66f, 0.22f);
             rig.rotation = Quaternion.Euler(5f, 0f, 0f);
             mainCam.transform.localRotation = Quaternion.identity;
-            var anvilHit = GameObject.Find("Anvil_InteractHit") != null ? GameObject.Find("Anvil_InteractHit").GetComponent<WorkshopInteractable>() : null;
-            if (hud != null)
-            {
-                hud.Refresh(engine, WorkshopStation.AnvilAndProbBoard);
-                hud.SetContextualTarget(anvilHit, anvilHit, engine);
-                if (hud.relicInspectCard != null) hud.relicInspectCard.SetActive(false);
-            }
+            if (ctrl != null) ctrl.SetContextualTargetsForTest(anvilHit, anvilHit);
+            if (hud != null && hud.relicInspectCard != null) hud.relicInspectCard.SetActive(false);
             Canvas.ForceUpdateCanvases();
-            Capture(mainCam, rt, Path.Combine(OutDir, "v19_07_anvil_interact_1600x720.png"));
+            Capture(mainCam, rt, Path.Combine(OutDir, "v20_01_held_sword_1600x720.png"));
+
+            // Track 1 (v20) Shot 2: Sword placed flat on Anvil, clean '挥锤锻造' + '拿起铁剑' buttons, NO sliced 3D banner
+            if (ctrl != null)
+            {
+                ctrl.OnPlaceSwordOnAnvil();
+            }
+            if (ctrl != null) ctrl.SetContextualTargetsForTest(anvilHit, anvilHit);
+            if (hud != null && hud.relicInspectCard != null) hud.relicInspectCard.SetActive(false);
+            Canvas.ForceUpdateCanvases();
+            Capture(mainCam, rt, Path.Combine(OutDir, "v20_02_anvil_forging_1600x720.png"));
 
             // Restore camera rig & canvas
             rig.position = savedRigPos;

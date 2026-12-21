@@ -7,9 +7,18 @@ using ForgeTax.UI;
 
 namespace ForgeTax.Workshop
 {
+    public enum SwordCarryLocation
+    {
+        OnSwordRack = 0,
+        InPlayerHand = 1,
+        OnAnvil = 2,
+        InFurnace = 3,
+        OnDragonAltar = 4
+    }
+
     /// <summary>
     /// Central MonoBehaviour bridging ForgeEngine (pure C# core) to the 3D first-person workshop,
-    /// in-world 3D interactables, proximity/aim contextual HUD, and dual-path WeChat mobile touch.
+    /// 1:1 physical sword carry & station loop, anti-stuck mobile forge input, and WeChat touch.
     /// </summary>
     public sealed class ForgeGameController : MonoBehaviour
     {
@@ -31,9 +40,17 @@ namespace ForgeTax.Workshop
         public ForgeEngine Engine { get; private set; }
         public WorkshopInteractable CurrentAimedInteractable { get; private set; }
         public WorkshopInteractable CurrentProximityInteractable { get; private set; }
+        public SwordCarryLocation SwordLocation { get; private set; } = SwordCarryLocation.OnSwordRack;
+        public FirstPersonHeldSword HeldSwordVisual { get; private set; }
+
+        /// <summary>Only set true inside automated probes simulating a continuous hardware touch.</summary>
+        public static bool TestSimulateHardwarePress;
+
+        public bool IsHammerHeld => _hammerHeld || _holdFromUiButton || _holdFromSpace;
+        public int TotalStrikesExecuted { get; private set; }
 
         [Header("Hammer Timing & Proximity")]
-        [Tooltip("Base seconds between auto-strikes while holding the forge button / anvil.")]
+        [Tooltip("Base seconds between auto-strikes while holding the forge button past the hold threshold.")]
         public float baseHammerInterval = 0.64f;
         public float proximityInteractRadius = 2.8f;
 
@@ -42,6 +59,7 @@ namespace ForgeTax.Workshop
         private bool _holdFromSpace;
         private bool _holdFromUiButton;
         private float _holdRepeatTimer;
+        private GameObject _rackActiveSwordObj;
 
         private void Awake()
         {
@@ -58,6 +76,8 @@ namespace ForgeTax.Workshop
                 Engine.StartNewRun();
                 SaveService.SaveJson(Engine.SaveToJson());
             }
+
+            SyncInitialSwordLocation();
         }
 
         private void Start()
@@ -65,6 +85,7 @@ namespace ForgeTax.Workshop
             DynamicGI.UpdateEnvironment();
             EnsureEventSystemReady();
             CacheInteractables();
+            EnsureHeldSwordVisual();
 
             if (cameraRig != null)
             {
@@ -83,6 +104,82 @@ namespace ForgeTax.Workshop
             RefreshAll();
         }
 
+        public void InitializeForProbe(ForgeEngine engine)
+        {
+            Engine = engine;
+            TotalStrikesExecuted = 0;
+            StopHammering();
+            CacheInteractables();
+            EnsureHeldSwordVisual();
+            SyncInitialSwordLocation();
+            RefreshAll();
+        }
+
+        private void SyncInitialSwordLocation()
+        {
+            if (Engine == null || Engine.State == null) return;
+            EnsureFreshSwordAvailable();
+            var sw = Engine.GetSelectedSword();
+            if (sw != null && sw.OnAltar)
+                SwordLocation = SwordCarryLocation.OnDragonAltar;
+            else
+                SwordLocation = SwordCarryLocation.OnSwordRack;
+        }
+
+        private void EnsureFreshSwordAvailable()
+        {
+            if (Engine == null || Engine.State == null) return;
+            if (Engine.State.Swords.Count == 0)
+            {
+                Engine.SpawnNewSword(0);
+            }
+            if (Engine.GetSelectedSword() == null && Engine.State.Swords.Count > 0)
+            {
+                Engine.SelectSword(Engine.State.Swords[0].Id);
+            }
+        }
+
+        public FirstPersonHeldSword EnsureHeldSwordVisual()
+        {
+            if (HeldSwordVisual != null) return HeldSwordVisual;
+            Camera cam = cameraRig != null ? cameraRig.GetComponentInChildren<Camera>(true) : null;
+            if (cam == null) cam = Camera.main ?? FindObjectOfType<Camera>();
+            if (cam == null) return null;
+
+            HeldSwordVisual = cam.GetComponent<FirstPersonHeldSword>();
+            if (HeldSwordVisual == null)
+            {
+                HeldSwordVisual = cam.gameObject.AddComponent<FirstPersonHeldSword>();
+            }
+            HeldSwordVisual.Initialize(cameraRig);
+            return HeldSwordVisual;
+        }
+
+        private void UpdateRackSwordVisual(bool visible)
+        {
+            if (_rackActiveSwordObj == null)
+            {
+                GameObject rack = GameObject.Find("Station_SwordRack");
+                if (rack != null)
+                {
+                    Transform blade = rack.transform.Find("RackSword_Blade_0");
+                    if (blade != null) _rackActiveSwordObj = blade.gameObject;
+                }
+            }
+            if (_rackActiveSwordObj != null)
+            {
+                _rackActiveSwordObj.SetActive(visible);
+                Transform rackT = _rackActiveSwordObj.transform.parent;
+                if (rackT != null)
+                {
+                    Transform g0 = rackT.Find("RackSword_Guard_0");
+                    Transform gr0 = rackT.Find("RackSword_Grip_0");
+                    if (g0 != null) g0.gameObject.SetActive(visible);
+                    if (gr0 != null) gr0.gameObject.SetActive(visible);
+                }
+            }
+        }
+
         private void CacheInteractables()
         {
             _allInteractables.Clear();
@@ -93,8 +190,13 @@ namespace ForgeTax.Workshop
             }
         }
 
+        private void OnDisable() => StopHammering();
+        private void OnApplicationFocus(bool hasFocus) { if (!hasFocus) StopHammering(); }
+        private void OnApplicationPause(bool pauseStatus) { if (pauseStatus) StopHammering(); }
+
         private void OnDestroy()
         {
+            StopHammering();
             if (cameraRig != null)
             {
                 cameraRig.OnStationChanged -= OnCameraStationChanged;
@@ -193,7 +295,6 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            // Combine virtual joystick (mobile UGUI / WeChatTouchBridge) + optional WASD (Editor/desktop)
             Vector2 move = Vector2.zero;
             if (minimalHud != null && minimalHud.virtualJoystick != null)
             {
@@ -208,7 +309,7 @@ namespace ForgeTax.Workshop
             }
             if (Input.GetKeyDown(KeyCode.Space) && CanHammerHere())
             {
-                OnStrikeClicked();
+                ExecuteSingleForgeStrike();
                 BeginHammerHold(true, false);
             }
 #endif
@@ -221,9 +322,9 @@ namespace ForgeTax.Workshop
             WorkshopInteractable nearby = FindNearestInteractableInRange();
             UpdateContextualTargets(aimed, nearby);
 
-            if (_hammerHeld)
+            if (_hammerHeld || _holdFromUiButton || _holdFromSpace)
             {
-                HandleHammerHold();
+                HandleHammerHold(Time.deltaTime);
             }
         }
 
@@ -265,6 +366,17 @@ namespace ForgeTax.Workshop
                 }
             }
             return best;
+        }
+
+        public void SetContextualTargetsForTest(WorkshopInteractable aimed, WorkshopInteractable nearby)
+        {
+            CurrentAimedInteractable = aimed;
+            CurrentProximityInteractable = nearby;
+            if (minimalHud != null)
+            {
+                minimalHud.SetContextualTarget(aimed, nearby, Engine);
+                minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
+            }
         }
 
         private void UpdateContextualTargets(WorkshopInteractable aimed, WorkshopInteractable nearby)
@@ -315,10 +427,22 @@ namespace ForgeTax.Workshop
                 }
 
                 string hitName = hit.collider.gameObject.name;
-                if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade")) { OnStrikeClicked(); return; }
+                if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade"))
+                {
+                    if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAnvil();
+                    else if (SwordLocation == SwordCarryLocation.OnAnvil) ExecuteSingleForgeStrike();
+                    else ShowToast("请先前往西南剑架拿起铁剑");
+                    return;
+                }
                 if (hitName.Contains("Furnace")) { OnPreheatClicked(); return; }
                 if (hitName.Contains("TributeBell")) { OnRingBellClicked(); return; }
-                if (hitName.Contains("AltarTable")) { OnToggleAltarClicked(); return; }
+                if (hitName.Contains("AltarTable"))
+                {
+                    if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAltar();
+                    else if (SwordLocation == SwordCarryLocation.OnDragonAltar) OnPickUpSwordFromAltar();
+                    else ShowToast("请先手持铁剑，再放上巨龙祭坛");
+                    return;
+                }
                 if (hitName.Contains("VendingSlot") || hitName.Contains("VendingInsert")) { OnInsertSwordToVendingClicked(); return; }
                 if (hitName.Contains("GhostCorner") || hitName.Contains("GhostMerchant"))
                 {
@@ -344,19 +468,23 @@ namespace ForgeTax.Workshop
                     }
                     break;
                 case InteractableKind.Anvil:
-                    OnStrikeClicked();
+                    if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAnvil();
+                    else if (SwordLocation == SwordCarryLocation.OnAnvil) ExecuteSingleForgeStrike();
+                    else ShowToast("请先前往西南剑架拿起铁剑");
                     break;
                 case InteractableKind.Furnace:
                     OnPreheatClicked();
                     break;
                 case InteractableKind.DragonAltar:
-                    OnToggleAltarClicked();
+                    if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAltar();
+                    else if (SwordLocation == SwordCarryLocation.OnDragonAltar) OnPickUpSwordFromAltar();
+                    else ShowToast("请先手持铁剑，再放上巨龙祭坛");
                     break;
                 case InteractableKind.TributeBell:
                     OnRingBellClicked();
                     break;
                 case InteractableKind.SwordRack:
-                    CycleSword(1);
+                    OnPickUpSwordFromRack();
                     break;
                 case InteractableKind.VendingInsert:
                     OnInsertSwordToVendingClicked();
@@ -370,7 +498,7 @@ namespace ForgeTax.Workshop
             }
         }
 
-        // -------------------- Hammer Hold Loop --------------------
+        // -------------------- Anti-Stuck Hammer Hold Loop (P0-1) --------------------
 
         public float GetHammerInterval()
         {
@@ -379,9 +507,11 @@ namespace ForgeTax.Workshop
             return Mathf.Max(0.05f, baseHammerInterval / mult);
         }
 
-        private bool CanHammerHere()
+        public bool CanHammerHere()
         {
-            return !HasBlockingModalOpen() && !NeedsStarterRelicChoice();
+            return !HasBlockingModalOpen()
+                && !NeedsStarterRelicChoice()
+                && SwordLocation == SwordCarryLocation.OnAnvil;
         }
 
         private void BeginHammerHold(bool fromSpace, bool fromUiButton)
@@ -393,16 +523,19 @@ namespace ForgeTax.Workshop
             if (fromUiButton) _holdFromUiButton = true;
         }
 
+        /// <summary>
+        /// Called ONLY after continuous hold exceeds the threshold (>= 0.45s).
+        /// Single tap NEVER calls this — single tap calls ExecuteSingleForgeStrike() directly.
+        /// </summary>
         public void BeginButtonHammerHold()
         {
             if (!CanHammerHere()) return;
-            OnStrikeClicked();
             BeginHammerHold(false, true);
         }
 
         public void EndButtonHammerHold()
         {
-            if (!_holdFromUiButton) return;
+            if (!_holdFromUiButton && !_hammerHeld) return;
             _holdFromUiButton = false;
             if (!_holdFromSpace)
             {
@@ -412,15 +545,31 @@ namespace ForgeTax.Workshop
             }
         }
 
-        private void HandleHammerHold()
+        public void TickHammerWatchdogForTest(float dt)
         {
-            if (!_hammerHeld) return;
+            HandleHammerHold(dt);
+        }
+
+        private void HandleHammerHold(float dt)
+        {
+            if (!_hammerHeld && !_holdFromUiButton && !_holdFromSpace) return;
             if (_holdFromSpace && !Input.GetKey(KeyCode.Space)) _holdFromSpace = false;
+
+            // Per-frame watchdog failsafe: if no touch or mouse button is actually down,
+            // immediately cancel any UI button hold so WeChat can NEVER get stuck auto-forging.
+            bool hardwarePressed = Input.GetMouseButton(0)
+                || Input.touchCount > 0
+                || TestSimulateHardwarePress
+                || HoldStrikeTrigger.TestSimulateHardwarePress;
+            if (_holdFromUiButton && !hardwarePressed)
+            {
+                StopHammering();
+                return;
+            }
 
             if (!_holdFromSpace && !_holdFromUiButton)
             {
-                _hammerHeld = false;
-                ReleaseHammerAndSave();
+                StopHammering();
                 return;
             }
 
@@ -430,25 +579,26 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            _holdRepeatTimer += Time.deltaTime;
+            _holdRepeatTimer += dt;
             float interval = GetHammerInterval();
             int guard = 0;
             while (_hammerHeld && _holdRepeatTimer >= interval && guard++ < 4)
             {
                 _holdRepeatTimer -= interval;
-                OnStrikeClicked();
-                if (Engine.State.PendingShatter != null) break;
+                ExecuteSingleForgeStrike();
+                if (!CanHammerHere() || Engine.State.PendingShatter != null) break;
                 interval = GetHammerInterval();
             }
         }
 
-        private void StopHammering()
+        public void StopHammering()
         {
+            bool wasActive = _hammerHeld || _holdFromSpace || _holdFromUiButton;
             _hammerHeld = false;
             _holdFromSpace = false;
             _holdFromUiButton = false;
             _holdRepeatTimer = 0f;
-            ReleaseHammerAndSave();
+            if (wasActive) ReleaseHammerAndSave();
         }
 
         private void ReleaseHammerAndSave()
@@ -498,27 +648,147 @@ namespace ForgeTax.Workshop
             RefreshAll();
         }
 
+        // -------------------- 1:1 Physical Sword Carry Actions (P0-2) --------------------
+
+        public void OnPickUpSwordFromRack()
+        {
+            if (NeedsStarterRelicChoice())
+            {
+                ShowToast("请先前往西墙遗物架选择 1 件免费初始遗物！");
+                return;
+            }
+            EnsureFreshSwordAvailable();
+            var sw = Engine.GetSelectedSword();
+            if (sw == null) return;
+
+            if (SwordLocation == SwordCarryLocation.OnSwordRack)
+            {
+                SwordLocation = SwordCarryLocation.InPlayerHand;
+                ShowToast($"已拿起 +{sw.Level} 铁剑，前往北墙铁砧放下锻造");
+                RefreshAll();
+            }
+            else if (SwordLocation == SwordCarryLocation.InPlayerHand)
+            {
+                SwordLocation = SwordCarryLocation.OnSwordRack;
+                ShowToast("已将铁剑放回剑架");
+                RefreshAll();
+            }
+            else
+            {
+                ShowToast("当前铁剑已在铁砧或祭坛上");
+            }
+        }
+
+        public void OnPlaceSwordOnAnvil()
+        {
+            if (NeedsStarterRelicChoice())
+            {
+                ShowToast("请先前往西墙遗物架选择 1 件免费初始遗物！");
+                return;
+            }
+            if (SwordLocation != SwordCarryLocation.InPlayerHand)
+            {
+                ShowToast("请先前往西南剑架拿起铁剑");
+                return;
+            }
+            var sw = Engine.GetSelectedSword();
+            if (sw == null) return;
+
+            SwordLocation = SwordCarryLocation.OnAnvil;
+            ShowToast($"已将 +{sw.Level} 铁剑放上铁砧，点击挥锤锻造");
+            RefreshAll();
+        }
+
+        public void OnPickUpSwordFromAnvil()
+        {
+            if (SwordLocation != SwordCarryLocation.OnAnvil)
+            {
+                ShowToast("铁砧上当前没有铁剑");
+                return;
+            }
+            StopHammering();
+            SwordLocation = SwordCarryLocation.InPlayerHand;
+            var sw = Engine.GetSelectedSword();
+            ShowToast(sw != null
+                ? $"已拿起 +{sw.Level} 铁剑，可前往熔炉、售货机或南墙龙祭坛"
+                : "已拿起铁剑");
+            RefreshAll();
+        }
+
+        public void OnPlaceSwordOnAltar()
+        {
+            if (SwordLocation != SwordCarryLocation.InPlayerHand)
+            {
+                ShowToast("请先手持铁剑，再放上巨龙祭坛");
+                return;
+            }
+            var sw = Engine.GetSelectedSword();
+            if (sw == null) return;
+
+            var res = Engine.SubmitSwordToTribute(sw.Id, true);
+            if (res.Ok)
+            {
+                SwordLocation = SwordCarryLocation.OnDragonAltar;
+            }
+            ShowToast(res.Ok ? "已将铁剑放上祭坛，敲响金钟完成纳贡" : res.Reason);
+            SaveAndRefresh();
+        }
+
+        public void OnPickUpSwordFromAltar()
+        {
+            var sw = Engine.State.Swords.Find(s => s.OnAltar);
+            if (sw == null)
+            {
+                ShowToast("祭坛上没有可取回的铁剑");
+                return;
+            }
+            Engine.SelectSword(sw.Id);
+            var res = Engine.SubmitSwordToTribute(sw.Id, false);
+            if (res.Ok)
+            {
+                SwordLocation = SwordCarryLocation.InPlayerHand;
+            }
+            ShowToast(res.Ok ? $"已从祭坛拿起 +{sw.Level} 铁剑" : res.Reason);
+            SaveAndRefresh();
+        }
+
         // -------------------- Core Gameplay Actions --------------------
 
         public void OnSelectStarterRelic(string relicId)
         {
             var res = Engine.SelectStarterRelic(relicId);
-            ShowToast(res.Ok ? res.Message : res.Reason);
+            ShowToast(res.Ok ? res.Message + " · 请前往西南剑架拿起铁剑" : res.Reason);
             SaveAndRefresh();
         }
 
         public void OnPreheatClicked()
         {
+            if (SwordLocation != SwordCarryLocation.InPlayerHand && SwordLocation != SwordCarryLocation.OnAnvil)
+            {
+                ShowToast("请先从西南剑架拿起铁剑，再到熔炉加热");
+                return;
+            }
             var res = Engine.PreheatSword();
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
         }
 
-        public void OnStrikeClicked()
+        /// <summary>
+        /// Executes strictly ONE crisp hammer strike on the sword resting on the Anvil.
+        /// Never latches into continuous auto-forging.
+        /// </summary>
+        public void ExecuteSingleForgeStrike()
         {
             if (NeedsStarterRelicChoice())
             {
-                ShowToast("请先走向右前方遗物台，点击选择免费初始遗物！");
+                ShowToast("请先前往西墙遗物架选择免费初始遗物！");
+                return;
+            }
+            if (SwordLocation != SwordCarryLocation.OnAnvil)
+            {
+                ShowToast(SwordLocation == SwordCarryLocation.InPlayerHand
+                    ? "请先点击「放上铁砧」再挥锤锻造"
+                    : "请先前往西南剑架拿起铁剑，再放到铁砧上锻造");
                 return;
             }
             if (Engine.State.PendingShatter != null)
@@ -532,6 +802,8 @@ namespace ForgeTax.Workshop
                 return;
             }
 
+            TotalStrikesExecuted++;
+
             if (anvilSwordVisual != null)
             {
                 anvilSwordVisual.PlayHammerStrike(res.Outcome);
@@ -544,6 +816,13 @@ namespace ForgeTax.Workshop
                 cameraRig.TriggerShake(mag, 0.12f);
             }
 
+            if (res.Outcome == StrikeOutcome.Destroy)
+            {
+                StopHammering();
+                EnsureFreshSwordAvailable();
+                SwordLocation = SwordCarryLocation.OnSwordRack;
+            }
+
             string msg;
             switch (res.Outcome)
             {
@@ -552,7 +831,7 @@ namespace ForgeTax.Workshop
                 case StrikeOutcome.Maintain: msg = $"维持不变 (+{res.SwordLevel})"; break;
                 case StrikeOutcome.Damage: msg = $"损伤降级 (+{res.SwordLevel})"; break;
                 case StrikeOutcome.PendingShatter: msg = "剑胚即将碎裂！请选择是否使用道具挽回"; break;
-                default: msg = "剑胚碎裂！"; break;
+                default: msg = "剑胚碎裂！新剑胚已送至西南剑架"; break;
             }
 
             if (!string.IsNullOrEmpty(res.RelicTriggered)) msg = res.RelicTriggered;
@@ -567,6 +846,8 @@ namespace ForgeTax.Workshop
             ShowToast(msg);
             SaveAndRefresh();
         }
+
+        public void OnStrikeClicked() => ExecuteSingleForgeStrike();
 
         public void OnUseRegretClockClicked()
         {
@@ -585,15 +866,24 @@ namespace ForgeTax.Workshop
         public void OnConfirmShatterClicked()
         {
             var res = Engine.ConfirmPendingShatter();
-            ShowToast(res.Ok ? res.Message : res.Reason);
+            if (res.Ok)
+            {
+                StopHammering();
+                EnsureFreshSwordAvailable();
+                SwordLocation = SwordCarryLocation.OnSwordRack;
+            }
+            ShowToast(res.Ok ? res.Message + " · 新剑胚已送至西南剑架" : res.Reason);
             SaveAndRefresh();
         }
 
         public void OnToggleAltarClicked()
         {
-            var res = Engine.SubmitSwordToTribute();
-            ShowToast(res.Ok ? res.Message : res.Reason);
-            SaveAndRefresh();
+            if (SwordLocation == SwordCarryLocation.InPlayerHand)
+                OnPlaceSwordOnAltar();
+            else if (SwordLocation == SwordCarryLocation.OnDragonAltar)
+                OnPickUpSwordFromAltar();
+            else
+                ShowToast("请先手持铁剑，再放上巨龙祭坛");
         }
 
         public void OnRingBellClicked()
@@ -610,6 +900,9 @@ namespace ForgeTax.Workshop
                 ShowToast(res.Reason);
                 return;
             }
+
+            EnsureFreshSwordAvailable();
+            SwordLocation = SwordCarryLocation.OnSwordRack;
 
             if (res.BossStarted)
             {
@@ -632,8 +925,22 @@ namespace ForgeTax.Workshop
 
         public void OnInsertSwordToVendingClicked()
         {
+            if (SwordLocation != SwordCarryLocation.InPlayerHand)
+            {
+                ShowToast("请先手持铁剑，再投入售货机投剑槽");
+                return;
+            }
             var res = Engine.InsertSwordToVendingMachine();
-            ShowToast(res.Ok ? res.Message : res.Reason);
+            if (res.Ok)
+            {
+                EnsureFreshSwordAvailable();
+                SwordLocation = SwordCarryLocation.OnSwordRack;
+                ShowToast(res.Message + " · 新剑胚已送至西南剑架");
+            }
+            else
+            {
+                ShowToast(res.Reason);
+            }
             SaveAndRefresh();
         }
 
@@ -735,9 +1042,11 @@ namespace ForgeTax.Workshop
 
         public void OnRestartRunClicked()
         {
+            StopHammering();
             SaveService.ClearSave();
             Engine.StartNewRun();
-            ShowToast("新轮回开启：请到右前方遗物台选择免费初始遗物");
+            SyncInitialSwordLocation();
+            ShowToast("新轮回开启：请到西墙遗物架选择免费初始遗物");
             SaveAndRefresh();
         }
 
@@ -751,7 +1060,26 @@ namespace ForgeTax.Workshop
         public void RefreshAll()
         {
             var sw = Engine.GetSelectedSword();
-            if (anvilSwordVisual != null) anvilSwordVisual.UpdateSwordAppearance(sw, Engine.IsFrenzyActiveOn(sw));
+            EnsureHeldSwordVisual();
+
+            bool swordOnAnvil = SwordLocation == SwordCarryLocation.OnAnvil && sw != null && !sw.OnAltar;
+            if (anvilSwordVisual != null)
+            {
+                anvilSwordVisual.SetSwordVisible(swordOnAnvil);
+                if (swordOnAnvil)
+                {
+                    anvilSwordVisual.UpdateSwordAppearance(sw, Engine.IsFrenzyActiveOn(sw));
+                }
+            }
+
+            if (HeldSwordVisual != null)
+            {
+                bool showHeld = SwordLocation == SwordCarryLocation.InPlayerHand && sw != null && !HasBlockingModalOpen();
+                HeldSwordVisual.UpdateHeldSword(sw, showHeld);
+            }
+
+            UpdateRackSwordVisual(SwordLocation == SwordCarryLocation.OnSwordRack && sw != null);
+
             if (wallProbBoard != null) wallProbBoard.Refresh(Engine);
             if (calendarBoard != null) calendarBoard.Refresh(Engine);
             if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
