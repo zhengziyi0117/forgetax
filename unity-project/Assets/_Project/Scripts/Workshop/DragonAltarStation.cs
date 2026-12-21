@@ -5,8 +5,9 @@ using ForgeTax.Core;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Controls the pitch-black iron bars with the single glowing red vertical-slit Dragon Eye,
-    /// 3 glowing red claw marks (Dragon Rage 0-3), hanging wooden tribute sign, and clickable brass desk bell.
+    /// Controls the pitch-black iron bars with the angled glowing red vertical-slit Dragon Eye,
+    /// 3 red dragon-rage claw scratch marks on the right stone pillar (Dragon Rage 0-3),
+    /// hanging wooden tribute sign, and smooth brass desk bell on the clean stone/wood altar.
     /// </summary>
     public sealed class DragonAltarStation : MonoBehaviour
     {
@@ -25,7 +26,13 @@ namespace ForgeTax.Workshop
 
         private void Awake()
         {
-            if (dragonEyeRenderer != null) _eyeMat = dragonEyeRenderer.material;
+            if (dragonEyeRenderer != null)
+            {
+                _eyeMat = dragonEyeRenderer.material;
+                // Subtle menacing angle matching Steam ForgeTax ft-1.jpg
+                var e = dragonEyeRenderer.transform.localEulerAngles;
+                dragonEyeRenderer.transform.localEulerAngles = new Vector3(e.x, e.y, -7f);
+            }
         }
 
         public void Refresh(ForgeEngine engine)
@@ -52,32 +59,35 @@ namespace ForgeTax.Workshop
                     if (clawMarkRenderers[i] == null) continue;
                     bool lit = i < _currentRage;
                     var mat = clawMarkRenderers[i].material;
+                    mat.color = lit ? new Color(0.88f, 0.16f, 0.12f, 1f) : new Color(0.55f, 0.12f, 0.10f, 1f);
                     mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", lit ? new Color(1.0f, 0.12f, 0.08f) * 3.0f : Color.black);
+                    // Keep the 3 red claw scratches visible on the right stone pillar even at rage 0,
+                    // intensifying brightly as dragon rage stacks 1..3.
+                    mat.SetColor("_EmissionColor", lit ? new Color(1.0f, 0.14f, 0.08f) * 2.6f : new Color(0.45f, 0.06f, 0.04f) * 0.45f);
                 }
             }
 
             if (dragonPupilTransform != null)
             {
-                float slitWidth = Mathf.Lerp(0.28f, 0.08f, _currentRage / 3f);
-                dragonPupilTransform.localScale = new Vector3(slitWidth, 0.85f, 1f);
+                float slitWidth = Mathf.Lerp(0.24f, 0.08f, _currentRage / 3f);
+                dragonPupilTransform.localScale = new Vector3(slitWidth, 0.88f, 1f);
             }
         }
 
         private void Update()
         {
             float pulseSpeed = 1.6f + _currentRage * 1.4f;
-            float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * pulseSpeed);
-            float intensity = (1.6f + _currentRage * 0.9f) * pulse;
+            float pulse = 0.78f + 0.22f * Mathf.Sin(Time.time * pulseSpeed);
+            float intensity = (1.5f + _currentRage * 0.85f) * pulse;
 
             if (dragonEyeLight != null)
             {
-                dragonEyeLight.intensity = intensity * 1.5f;
+                dragonEyeLight.intensity = intensity * 1.35f;
             }
             if (_eyeMat != null)
             {
                 _eyeMat.EnableKeyword("_EMISSION");
-                _eyeMat.SetColor("_EmissionColor", new Color(1f, 0.08f, 0.05f) * intensity);
+                _eyeMat.SetColor("_EmissionColor", new Color(0.95f, 0.14f, 0.05f) * intensity);
             }
         }
     }

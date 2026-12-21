@@ -89,12 +89,12 @@ namespace ForgeTax.Workshop
             {
                 var go = new GameObject("GreatSuccessLabel");
                 go.transform.SetParent(swordRoot.parent != null ? swordRoot.parent : transform, false);
-                go.transform.localPosition = swordRoot.localPosition + new Vector3(0f, 0.34f, 0.12f);
+                go.transform.localPosition = swordRoot.localPosition + new Vector3(0f, 0.22f, 0.08f);
                 go.transform.localRotation = Quaternion.Euler(-8f, 0f, 0f);
-                go.transform.localScale = Vector3.one * 0.045f;
+                go.transform.localScale = Vector3.one * 0.028f;
                 greatSuccessLabel = go.AddComponent<TextMesh>();
                 greatSuccessLabel.text = "GREAT / 2.5x";
-                greatSuccessLabel.fontSize = 64;
+                greatSuccessLabel.fontSize = 46;
                 greatSuccessLabel.fontStyle = FontStyle.Bold;
                 greatSuccessLabel.anchor = TextAnchor.MiddleCenter;
                 greatSuccessLabel.alignment = TextAlignment.Center;

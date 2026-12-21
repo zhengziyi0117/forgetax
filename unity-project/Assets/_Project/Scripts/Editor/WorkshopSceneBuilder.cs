@@ -448,12 +448,13 @@ namespace ForgeTax.Editor
 
             // Modal 3: Ghost Merchant
             hud.ghostMerchantPanel = CreateModalBox(canvasObj.transform, "GhostMerchantModal", "幽灵商人货摊（金币交易）", font, new Vector2(720, 520));
-            hud.ghostItemButtons = new Button[6];
-            hud.ghostItemButtonTexts = new Text[6];
-            for (int i = 0; i < 6; i++)
+            // Up to 7 offers: 6 normal slots (流浪幽灵的账簿) + the credit stand's own slot from day 18 until bought.
+            hud.ghostItemButtons = new Button[7];
+            hud.ghostItemButtonTexts = new Text[7];
+            for (int i = 0; i < 7; i++)
             {
                 hud.ghostItemButtons[i] = CreateButton(hud.ghostMerchantPanel.transform, "GhostItem_" + i, "商品", font,
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 150 - i * 52), new Vector2(650, 48), new Color(0.14f, 0.18f, 0.28f, 0.95f), out hud.ghostItemButtonTexts[i]);
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 160 - i * 48), new Vector2(650, 44), new Color(0.14f, 0.18f, 0.28f, 0.95f), out hud.ghostItemButtonTexts[i]);
             }
             hud.closeGhostButton = CreateButton(hud.ghostMerchantPanel.transform, "CloseGhostBtn", "离开幽灵货摊", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -210), new Vector2(220, 44), new Color(0.32f, 0.18f, 0.18f, 0.95f), out _);
             hud.ghostMerchantPanel.SetActive(false);
