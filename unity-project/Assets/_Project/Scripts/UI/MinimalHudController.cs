@@ -29,6 +29,12 @@ namespace ForgeTax.UI
         public Button cycleSwordButton;
         public Text cycleSwordLabel;
 
+        [Header("Dedicated Relic Action Buttons (Non-conflicting)")]
+        public Button crystalBallActionButton;
+        public Text crystalBallActionLabel;
+        public Button discardAltarActionButton;
+        public Text discardAltarActionLabel;
+
         [Header("Modal Panels")]
         public GameObject starterRelicPanel;
         public Button[] starterRelicButtons;
@@ -72,6 +78,8 @@ namespace ForgeTax.UI
             if (primaryActionButton != null) primaryActionButton.onClick.AddListener(OnPrimaryAction);
             if (secondaryActionButton != null) secondaryActionButton.onClick.AddListener(OnSecondaryAction);
             if (tertiaryActionButton != null) tertiaryActionButton.onClick.AddListener(OnTertiaryAction);
+            if (crystalBallActionButton != null) crystalBallActionButton.onClick.AddListener(() => _controller.OnUseCrystalBallClicked());
+            if (discardAltarActionButton != null) discardAltarActionButton.onClick.AddListener(() => _controller.OnDiscardTwoFacedAltarClicked());
 
             if (rescueScaleButton != null) rescueScaleButton.onClick.AddListener(() => _controller.OnRescueWithDragonScaleClicked());
             if (rescueClockButton != null) rescueClockButton.onClick.AddListener(() => _controller.OnUseRegretClockClicked());
@@ -163,27 +171,14 @@ namespace ForgeTax.UI
 
         private void RefreshBottomButtons(ForgeEngine engine, WorkshopStation station)
         {
+            var sw = engine.GetSelectedSword();
             switch (station)
             {
                 case WorkshopStation.AnvilAndProbBoard:
                     SetActionBtn(primaryActionButton, primaryActionLabel, "落锤锻造 [Space]", true);
                     SetActionBtn(secondaryActionButton, secondaryActionLabel, "熔炉预热 [F]", true);
-                    // Tertiary: crystal ball (if charged) > two-faced discard > regret clock
-                    if (engine.State.Relics.Contains("ownerless_crystal_ball") && engine.State.CrystalBallCharges > 0)
-                    {
-                        string revealHint = engine.State.CrystalBallReveal >= 0 ? "（已揭示）" : "";
-                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel,
-                            $"水晶球揭示下一锤 ({engine.State.CrystalBallCharges}){revealHint}", true);
-                    }
-                    else if (engine.State.Relics.Contains("two_faced_altar"))
-                    {
-                        string face = engine.State.TwoFacedAltarBreak ? "破坏" : "大成功";
-                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"丢弃双面祭坛→强制{face}", true);
-                    }
-                    else
-                    {
-                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"发条回溯 ({engine.GetItemCount("regret_clock")})", engine.GetItemCount("regret_clock") > 0);
-                    }
+                    // Tertiary stays dedicated to Regret Clockwork (never hijacked by Crystal Ball or Two-Faced Altar).
+                    SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"发条回溯 ({engine.GetItemCount("regret_clock")})", engine.GetItemCount("regret_clock") > 0);
                     break;
                 case WorkshopStation.FurnaceAndCalendar:
                     SetActionBtn(primaryActionButton, primaryActionLabel, "放入熔炉预热 [F]", true);
@@ -191,25 +186,45 @@ namespace ForgeTax.UI
                     SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "返回铁砧", true);
                     break;
                 case WorkshopStation.DragonAltarAndBell:
-                    var sw = engine.GetSelectedSword();
                     string altarText = (sw != null && sw.OnAltar) ? "从贡台取回当前剑" : "将当前剑放上贡台";
                     SetActionBtn(primaryActionButton, primaryActionLabel, altarText, sw != null);
                     SetActionBtn(secondaryActionButton, secondaryActionLabel, "摇响黄铜贡铃（结算今日）", true);
-                    if (engine.State.Relics.Contains("two_faced_altar"))
-                    {
-                        string face = engine.State.TwoFacedAltarBreak ? "破坏" : "大成功";
-                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"丢弃双面祭坛→强制{face}", true);
-                    }
-                    else
-                    {
-                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "返回铁砧", true);
-                    }
+                    SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "返回铁砧", true);
                     break;
                 case WorkshopStation.VendingAndGhost:
-                    SetActionBtn(primaryActionButton, primaryActionLabel, $"投入当前剑 (+1剑币, 现有{engine.State.VendingSwordCoins})", engine.GetSelectedSword() != null);
+                    SetActionBtn(primaryActionButton, primaryActionLabel, $"投入当前剑 (+1剑币, 现有{engine.State.VendingSwordCoins})", sw != null);
                     SetActionBtn(secondaryActionButton, secondaryActionLabel, $"购买1号遗物 / 刷新({engine.GetRerollCost()}G)", true);
                     SetActionBtn(tertiaryActionButton, tertiaryActionLabel, engine.State.GhostMerchant.Active ? "幽灵商人货摊 (已到访)" : "激励视频免费刷新", true);
                     break;
+            }
+
+            // Dedicated Crystal Ball button on Anvil (shows exact revealed outcome name, never blocks Regret Clockwork).
+            if (crystalBallActionButton != null)
+            {
+                bool showCrystal = station == WorkshopStation.AnvilAndProbBoard && engine.State.Relics.Contains("ownerless_crystal_ball");
+                crystalBallActionButton.gameObject.SetActive(showCrystal);
+                if (showCrystal)
+                {
+                    string revealHint = engine.HasValidCrystalBallRevealFor(sw)
+                        ? $" · 下一锤：{ForgeEngine.FormatOutcomeName((StrikeOutcome)engine.State.CrystalBallReveal)}"
+                        : "";
+                    bool canUse = engine.State.CrystalBallCharges > 0 && sw != null && !sw.OnAltar;
+                    SetActionBtn(crystalBallActionButton, crystalBallActionLabel,
+                        $"水晶球揭示 ({engine.State.CrystalBallCharges}){revealHint}", canUse);
+                }
+            }
+
+            // Dedicated Two-Faced Altar discard button on Anvil & Dragon Altar (non-conflicting with Crystal Ball & Regret Clockwork).
+            if (discardAltarActionButton != null)
+            {
+                bool showAltarDiscard = (station == WorkshopStation.AnvilAndProbBoard || station == WorkshopStation.DragonAltarAndBell)
+                    && engine.State.Relics.Contains("two_faced_altar");
+                discardAltarActionButton.gameObject.SetActive(showAltarDiscard);
+                if (showAltarDiscard)
+                {
+                    string face = engine.State.TwoFacedAltarBreak ? "破坏" : "大成功";
+                    SetActionBtn(discardAltarActionButton, discardAltarActionLabel, $"丢弃双面祭坛→强制{face}", true);
+                }
             }
         }
 
@@ -268,25 +283,12 @@ namespace ForgeTax.UI
             switch (_currentStation)
             {
                 case WorkshopStation.AnvilAndProbBoard:
-                    if (_controller.Engine.State.Relics.Contains("ownerless_crystal_ball") && _controller.Engine.State.CrystalBallCharges > 0)
-                        _controller.OnUseCrystalBallClicked();
-                    else if (_controller.Engine.State.Relics.Contains("two_faced_altar"))
-                        _controller.OnDiscardTwoFacedAltarClicked();
-                    else
-                        _controller.OnUseRegretClockClicked();
+                    _controller.OnUseRegretClockClicked();
                     break;
                 case WorkshopStation.FurnaceAndCalendar:
+                case WorkshopStation.DragonAltarAndBell:
                     if (_controller.cameraRig != null) _controller.cameraRig.SetStation(WorkshopStation.AnvilAndProbBoard);
                     _controller.RefreshAll();
-                    break;
-                case WorkshopStation.DragonAltarAndBell:
-                    if (_controller.Engine.State.Relics.Contains("two_faced_altar"))
-                        _controller.OnDiscardTwoFacedAltarClicked();
-                    else
-                    {
-                        if (_controller.cameraRig != null) _controller.cameraRig.SetStation(WorkshopStation.AnvilAndProbBoard);
-                        _controller.RefreshAll();
-                    }
                     break;
                 case WorkshopStation.VendingAndGhost:
                     if (_controller.Engine.State.GhostMerchant.Active) ToggleGhostPanel();

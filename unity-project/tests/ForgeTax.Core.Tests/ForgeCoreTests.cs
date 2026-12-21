@@ -523,7 +523,7 @@ namespace ForgeTax.Core.Tests
                 var eng = MakeEngine();
                 eng.State.Relics.Add("ownerless_crystal_ball");
                 eng.State.CrystalBallCharges = 7;
-                eng.GetSelectedSword().OnAltar = true;
+                eng.GetSelectedSword().OnAltar = false;
                 var rr = eng.UseCrystalBall();
                 Check(rr.Ok && eng.State.CrystalBallCharges == 6, "AUDIT crystal ball use");
             }
@@ -908,21 +908,237 @@ namespace ForgeTax.Core.Tests
                 Check(eng2.State.Phase == GamePhase.DragonBoss, "BOSS phase persists");
             }
 
-            // Ghost merchant: random offers, no iron_blank, 6 slots with ledger
+            // Ghost merchant: no duplicate offers, basic_iron_sword present, 6 unique slots on day 6+ with ledger
             {
-                var eng = MakeEngine(30);
-                eng.State.Day = 2;
-                eng.State.Relics.Add("wandering_ghosts_ledger");
-                foreach (var s in eng.State.Swords) { s.Level = 12; s.OnAltar = true; }
-                eng.RingTributeBell();
-                Check(eng.State.GhostMerchant.Active, "GHOST day3 active");
-                Check(eng.GetGhostMerchantDisplaySlots() == 6, "GHOST 6 slots with ledger");
-                Check(eng.State.GhostMerchant.Offers.Count == 6, "GHOST 6 offers rolled, got " + eng.State.GhostMerchant.Offers.Count);
-                foreach (var id in eng.State.GhostMerchant.Offers)
+                // Day 3 with 6 display slots (ledger) caps at 4 unique eligible items, zero duplicates, guarantees scale+clock+basic_iron_sword
+                for (int seed = 1; seed <= 100; seed++)
                 {
-                    Check(id != "iron_blank" && id != "refined_blank", "GHOST no sword blanks: " + id);
-                    Check(ForgeData.GetGhostItem(id) != null, "GHOST offer known: " + id);
+                    var eng = MakeEngine(seed);
+                    eng.State.Day = 2;
+                    eng.State.Relics.Add("wandering_ghosts_ledger");
+                    foreach (var s in eng.State.Swords) { s.Level = 12; s.OnAltar = true; }
+                    eng.RingTributeBell();
+                    Check(eng.State.GhostMerchant.Active, "GHOST day3 active");
+                    Check(eng.GetGhostMerchantDisplaySlots() == 6, "GHOST 6 slots with ledger");
+                    var set = new HashSet<string>(eng.State.GhostMerchant.Offers);
+                    Check(set.Count == eng.State.GhostMerchant.Offers.Count, "GHOST day3 no duplicate offers");
+                    Check(eng.State.GhostMerchant.Offers.Count == 4, "GHOST day3 capped at 4 unique eligible items, got " + eng.State.GhostMerchant.Offers.Count);
+                    Check(set.Contains("dragon_scale") && set.Contains("regret_clock") && set.Contains("basic_iron_sword") && set.Contains("merchant_sword"),
+                        "GHOST day3 contains scale+clock+basic_iron_sword+merchant_sword");
+                    foreach (var id in eng.State.GhostMerchant.Offers)
+                    {
+                        Check(id != "iron_blank" && id != "refined_blank", "GHOST no sword blanks: " + id);
+                        Check(ForgeData.GetGhostItem(id) != null, "GHOST offer known: " + id);
+                    }
                 }
+
+                // Day 6 and Day 9 with 6 display slots: 6 unique offers, zero duplicates
+                foreach (int targetDay in new[] { 6, 9, 18 })
+                {
+                    for (int seed = 1; seed <= 50; seed++)
+                    {
+                        var eng = MakeEngine(seed + targetDay * 100);
+                        eng.State.Day = targetDay - 1;
+                        eng.State.Relics.Add("wandering_ghosts_ledger");
+                        foreach (var s in eng.State.Swords) { s.Level = 25; s.OnAltar = true; }
+                        eng.RingTributeBell();
+                        Check(eng.State.GhostMerchant.Active, "GHOST day" + targetDay + " active");
+                        var set = new HashSet<string>(eng.State.GhostMerchant.Offers);
+                        Check(set.Count == eng.State.GhostMerchant.Offers.Count, "GHOST day" + targetDay + " no duplicates");
+                        Check(eng.State.GhostMerchant.Offers.Count == 6, "GHOST day" + targetDay + " 6 unique offers, got " + eng.State.GhostMerchant.Offers.Count);
+                    }
+                }
+
+                // Buying basic_iron_sword gives +0 basic sword (ValueMult 1.0) and underworld_regular_pass gives 3rd free
+                {
+                    var eng = MakeEngine(33);
+                    eng.State.Day = 2;
+                    eng.State.Gold = 50000;
+                    eng.State.Relics.Add("underworld_regular_pass");
+                    foreach (var s in eng.State.Swords) { s.Level = 12; s.OnAltar = true; }
+                    eng.RingTributeBell();
+                    int before = eng.State.Swords.Count;
+                    var b1 = eng.BuyGhostItemById("basic_iron_sword");
+                    var b2 = eng.BuyGhostItemById("basic_iron_sword");
+                    Check(b1.Ok && b2.Ok, "GHOST buy 2 basic_iron_sword ok");
+                    Check(eng.State.Swords.Count == before + 3, "GHOST regular pass buy 2 iron swords -> +3 swords, got +" + (eng.State.Swords.Count - before));
+                    var lastSw = eng.State.Swords[eng.State.Swords.Count - 1];
+                    Check(lastSw.Level == 0 && Math.Abs(lastSw.ValueMult - 1.0) < 1e-6 && lastSw.Source == SwordSource.Delivered, "GHOST basic_iron_sword is +0 delivered basic");
+                }
+            }
+
+            // HIGH 1: Meta unlocks (dopamine_syringe achievement, in-game triggers, persistence across StartNewRun & meta JSON)
+            {
+                var dopDef = ForgeData.GetRelic("dopamine_syringe");
+                Check(dopDef != null && dopDef.UnlockKind == RelicUnlockKind.Achievement && dopDef.RequiresMetaUnlock,
+                    "META dopamine_syringe marked as Achievement requiring meta unlock");
+
+                // Locked by default: never appears in shop even at Day 20
+                bool sawLocked = false;
+                for (int seed = 1; seed <= 300; seed++)
+                {
+                    var e = MakeEngine(seed);
+                    e.State.Day = 20;
+                    e.RerollRelics(true);
+                    foreach (var slot in e.State.ShopRelics)
+                        if (slot.RelicId == "dopamine_syringe") sawLocked = true;
+                }
+                Check(!sawLocked, "META dopamine_syringe locked by default in shop");
+
+                // Break 10 swords in one run -> unlocks dopamine_syringe in-game
+                {
+                    var e = MakeEngine(41);
+                    Check(!e.IsMetaRelicUnlocked("dopamine_syringe"), "META dopamine initially locked");
+                    for (int k = 0; k < 10; k++)
+                    {
+                        var sw = e.SpawnNewSword(10);
+                        e.SelectSword(sw.Id);
+                        sw.PreheatLeft = 0;
+                        e.StrikeSword(forcedRoll: 0); // Destroy -> FinalizeShatter
+                    }
+                    Check(e.State.Stats.TotalShatters >= 10, "META 10 shatters recorded");
+                    Check(e.IsMetaRelicUnlocked("dopamine_syringe"), "META dopamine_syringe unlocked after 10 shatters");
+
+                    // Persists across StartNewRun()
+                    e.StartNewRun();
+                    Check(e.IsMetaRelicUnlocked("dopamine_syringe"), "META dopamine_syringe persists across StartNewRun");
+                    Check(e.State.UnlockedRelics.Contains("dopamine_syringe"), "META UnlockedRelics populated after StartNewRun");
+
+                    // Persists across separate engine via meta JSON
+                    string metaJson = e.SaveMetaUnlocksToJson();
+                    var e2 = MakeEngine(42);
+                    Check(!e2.IsMetaRelicUnlocked("dopamine_syringe"), "META fresh engine starts locked");
+                    Check(e2.LoadMetaUnlocksFromJson(metaJson), "META load json ok");
+                    Check(e2.IsMetaRelicUnlocked("dopamine_syringe"), "META loaded into fresh engine");
+                }
+
+                // Masterwork +30 unlock (Citadel +30 -> unyielding_cornerstone, WorldTree +30 -> eternal_seed, Funerary +30 -> undertakers_ledger)
+                {
+                    var e = MakeEngine(43);
+                    e.SpawnNewSword(30, null, SwordSource.Delivered, DeliveryLane.CitadelHoly, 0, SwordFamily.Citadel);
+                    Check(e.IsMetaRelicUnlocked("unyielding_cornerstone"), "META Citadel +30 unlocks unyielding_cornerstone");
+                    e.SpawnNewSword(30, null, SwordSource.Merchant, null, null, SwordFamily.WorldTree);
+                    Check(e.IsMetaRelicUnlocked("eternal_seed"), "META WorldTree +30 unlocks eternal_seed");
+                    e.SpawnNewSword(30, null, SwordSource.Merchant, null, null, SwordFamily.Funerary);
+                    Check(e.IsMetaRelicUnlocked("undertakers_ledger"), "META Funerary +30 unlocks undertakers_ledger");
+                }
+
+                // Achievement unlocks: undying_wick (5 frenzies), royal_change (5x tribute), dragons_pardon (full tribute at 1 warning left),
+                // wandering_ghosts_ledger (buy all stock), sickle_and_hammer (defeat dragon), lifetime_contract (3 endless tributes)
+                {
+                    var e = MakeEngine(44);
+                    var sw = e.GetSelectedSword();
+                    sw.PreheatLeft = 50;
+                    for (int f = 0; f < 5; f++)
+                    {
+                        e.State.Frenzy.Active = false;
+                        sw.FrenzyPips = e.GetFrenzyRequiredPips();
+                        e.StrikeSword(forcedRoll: 600);
+                    }
+                    Check(e.IsMetaRelicUnlocked("undying_wick"), "META 5 frenzies unlocks undying_wick");
+
+                    // 5x tribute + 1 warning remaining
+                    e.State.Day = 1;
+                    e.State.DragonRage = ForgeData.MaxDragonRage - 1;
+                    var bigSw = e.SpawnNewSword(12);
+                    bigSw.OnAltar = true;
+                    e.RingTributeBell();
+                    Check(e.IsMetaRelicUnlocked("royal_change"), "META >=5x tribute unlocks royal_change");
+                    Check(e.IsMetaRelicUnlocked("dragons_pardon"), "META full tribute at 1 warning left unlocks dragons_pardon");
+
+                    // Buy all ghost merchant stock -> wandering_ghosts_ledger
+                    e.State.Day = 2;
+                    e.State.Gold = 5000000;
+                    foreach (var s in e.State.Swords) { s.Level = 12; s.OnAltar = true; }
+                    e.RingTributeBell();
+                    var offerCopy = new List<string>(e.State.GhostMerchant.Offers);
+                    foreach (var oid in offerCopy)
+                    {
+                        while (e.State.GhostMerchant.Stock.TryGetValue(oid, out int rem) && rem > 0)
+                        {
+                            var res = e.BuyGhostItemById(oid);
+                            if (!res.Ok) break;
+                        }
+                    }
+                    Check(e.IsMetaRelicUnlocked("wandering_ghosts_ledger"), "META buying all merchant stock unlocks wandering_ghosts_ledger");
+
+                    // Defeat dragon -> sickle_and_hammer
+                    e.State.Day = 24;
+                    var bossSw = e.SpawnNewSword(35);
+                    bossSw.OnAltar = false;
+                    e.StartDragonBoss();
+                    e.State.Boss.Hp = 1;
+                    var atk = e.AttackDragonBoss(false);
+                    Check(atk.Victory && e.IsMetaRelicUnlocked("sickle_and_hammer"), "META dragon victory unlocks sickle_and_hammer");
+
+                    // Endless mode 3 full tributes -> lifetime_contract
+                    e.StartEndlessMode();
+                    for (int t = 0; t < 3; t++)
+                    {
+                        var esw = e.SpawnNewSword(35);
+                        esw.OnAltar = true;
+                        e.RingTributeBell();
+                    }
+                    Check(e.IsMetaRelicUnlocked("lifetime_contract"), "META 3 endless tributes unlocks lifetime_contract");
+                }
+            }
+
+            // HIGH 2: Crystal ball requires sword on anvil, bound to specific sword id, switching swords does NOT consume reveal
+            {
+                var eng = MakeEngine(51);
+                eng.State.Relics.Add("ownerless_crystal_ball");
+                eng.State.CrystalBallCharges = 7;
+
+                // Fails when selected sword is on altar
+                var swA = eng.State.Swords[0];
+                var swB = eng.State.Swords[1];
+                swA.PreheatLeft = 20;
+                swB.PreheatLeft = 20;
+                swA.OnAltar = true;
+                eng.SelectSword(swA.Id);
+                var failAltar = eng.UseCrystalBall();
+                Check(!failAltar.Ok, "CRYSTAL fails when sword is on altar");
+
+                // Put swA back on anvil -> reveal succeeds and binds to swA
+                swA.OnAltar = false;
+                var okUse = eng.UseCrystalBall();
+                Check(okUse.Ok, "CRYSTAL succeeds on anvil");
+                int rev = eng.State.CrystalBallReveal;
+                Check(eng.State.CrystalBallSwordId == swA.Id, "CRYSTAL bound to swA id");
+                Check(eng.HasValidCrystalBallRevealFor(swA), "CRYSTAL valid for swA");
+                Check(!eng.HasValidCrystalBallRevealFor(swB), "CRYSTAL NOT valid for swB (even with identical probs)");
+                Check(okUse.Message.Contains(ForgeEngine.FormatOutcomeName((StrikeOutcome)rev)), "CRYSTAL message shows Chinese outcome name");
+
+                // Switch to swB (identical probs) and strike -> must NOT consume swA's reveal
+                eng.SelectSword(swB.Id);
+                var strikeB = eng.StrikeSword();
+                Check(strikeB.Ok, "CRYSTAL strike on swB ok");
+                Check(eng.State.CrystalBallReveal == rev && eng.State.CrystalBallSwordId == swA.Id,
+                    "CRYSTAL reveal preserved when striking another sword");
+
+                // Save/Load preserves CrystalBallSwordId
+                string json = eng.SaveToJson();
+                var engLoaded = MakeEngine(52);
+                Check(engLoaded.LoadFromJson(json), "CRYSTAL load ok");
+                Check(engLoaded.State.CrystalBallSwordId == swA.Id && engLoaded.State.CrystalBallReveal == rev,
+                    "CRYSTAL sword id & reveal survive save/load");
+
+                // Switch back to swA -> consumes exact revealed outcome
+                engLoaded.SelectSword(swA.Id);
+                var strikeA = engLoaded.StrikeSword();
+                Check(strikeA.Ok && (int)strikeA.Outcome == rev, "CRYSTAL striking bound swA consumes exact reveal");
+                Check(engLoaded.State.CrystalBallReveal < 0 && engLoaded.State.CrystalBallSwordId == 0, "CRYSTAL cleared after consuming");
+            }
+
+            // MEDIUM 6: Cool Stardust adds exactly +3 Frenzy pips (matching description +3)
+            {
+                var eng = MakeEngine(61);
+                eng.State.Items["cool_stardust"] = 2;
+                var sw = eng.GetSelectedSword();
+                sw.FrenzyPips = 1;
+                var r = eng.UseCoolStardust();
+                Check(r.Ok && sw.FrenzyPips == 4, "STARDUST adds +3 pips (1 -> 4), got " + sw.FrenzyPips);
+                Check(r.Message.Contains("+3"), "STARDUST message says +3, got " + r.Message);
             }
 
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");

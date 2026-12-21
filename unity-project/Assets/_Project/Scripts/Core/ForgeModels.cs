@@ -407,6 +407,8 @@ namespace ForgeTax.Core
         public int MaxSwordLevel;
         public long MaxSwordValue;
         public int TributesMet;
+        public int FrenziesEntered;
+        public int EndlessTributesMet;
     }
 
     [Serializable]
@@ -462,6 +464,8 @@ namespace ForgeTax.Core
         public int CrystalBallReveal = -1;
         /// <summary>Ticket signature captured when the crystal ball revealed; must match next strike or the reveal is void.</summary>
         public string CrystalBallSig;
+        /// <summary>Sword id on the anvil that this crystal ball reveal is bound to.</summary>
+        public int CrystalBallSwordId;
         public int SplitTwinMirrorCount;
         public double LastRelicValueBonus;
         public int SmithWillLeft = 2;

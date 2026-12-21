@@ -40,6 +40,11 @@ namespace ForgeTax.Workshop
         private void Awake()
         {
             Engine = new ForgeEngine();
+            string meta = SaveService.LoadMetaJson();
+            if (!string.IsNullOrEmpty(meta))
+            {
+                Engine.LoadMetaUnlocksFromJson(meta);
+            }
             string saved = SaveService.LoadJson();
             if (!string.IsNullOrEmpty(saved))
             {
@@ -530,6 +535,7 @@ namespace ForgeTax.Workshop
         private void SaveAndRefresh()
         {
             SaveService.SaveJson(Engine.SaveToJson());
+            SaveService.SaveMetaJson(Engine.SaveMetaUnlocksToJson());
             RefreshAll();
         }
 
