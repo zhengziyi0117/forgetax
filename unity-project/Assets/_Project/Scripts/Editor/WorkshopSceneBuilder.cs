@@ -84,12 +84,14 @@ namespace ForgeTax.Editor
             CreatePrimitive("Anvil_Base", PrimitiveType.Cube, anvilPh.transform, new Vector3(0, 0.35f, 0), new Vector3(0.9f, 0.7f, 0.55f), matWood);
             CreatePrimitive("Anvil_Top", PrimitiveType.Cube, anvilPh.transform, new Vector3(0, 0.85f, 0), new Vector3(1.15f, 0.32f, 0.48f), matIron);
 
-            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(0f, 1.06f, 2.0f), out GameObject swordPh, stationAnvil.transform);
-            GameObject bladeObj = CreatePrimitive("SwordBlade", PrimitiveType.Cube, swordPh.transform, new Vector3(0.15f, 0f, 0f), new Vector3(1.05f, 0.05f, 0.14f), matBlade);
-            CreatePrimitive("SwordGuard", PrimitiveType.Cube, swordPh.transform, new Vector3(-0.38f, 0f, 0f), new Vector3(0.08f, 0.07f, 0.36f), matBrass);
-            CreatePrimitive("SwordHandle", PrimitiveType.Cylinder, swordPh.transform, new Vector3(-0.55f, 0f, 0f), new Vector3(0.06f, 0.16f, 0.06f), matWood, new Vector3(0, 0, 90));
+            // Sword centered on anvil face (anvil at z=2); placeholder until form mesh swap
+            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(0.12f, 1.22f, 2.0f), out GameObject swordPh, stationAnvil.transform);
+            GameObject bladeObj = CreatePrimitive("SwordBlade", PrimitiveType.Cube, swordPh.transform, new Vector3(0.15f, 0.03f, 0f), new Vector3(1.05f, 0.05f, 0.14f), matBlade);
+            CreatePrimitive("SwordGuard", PrimitiveType.Cube, swordPh.transform, new Vector3(-0.38f, 0.03f, 0f), new Vector3(0.08f, 0.07f, 0.36f), matBrass);
+            CreatePrimitive("SwordHandle", PrimitiveType.Cylinder, swordPh.transform, new Vector3(-0.55f, 0.03f, 0f), new Vector3(0.06f, 0.16f, 0.06f), matWood, new Vector3(0, 0, 90));
 
-            GameObject hammerRoot = CreateAnchorRoot("Hammer", new Vector3(0.65f, 1.35f, 1.75f), out GameObject hammerPh, stationAnvil.transform);
+            // Hammer rests clear of blade tip (right/up, no intersection at rest)
+            GameObject hammerRoot = CreateAnchorRoot("Hammer", new Vector3(1.05f, 1.55f, 1.70f), out GameObject hammerPh, stationAnvil.transform);
             CreatePrimitive("HammerHandle", PrimitiveType.Cylinder, hammerPh.transform, new Vector3(0, 0.25f, 0), new Vector3(0.05f, 0.28f, 0.05f), matWood);
             CreatePrimitive("HammerHead", PrimitiveType.Cube, hammerPh.transform, new Vector3(0, 0.52f, 0), new Vector3(0.28f, 0.16f, 0.16f), matIron);
 

@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { createRequire } from 'module';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
-const mime = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.obj':'text/plain', '.jpg':'image/jpeg', '.png':'image/png', '.webp':'image/webp' };
+const mime = { '.html':'text/html', '.js':'text/javascript', '.mjs':'text/javascript', '.obj':'text/plain', '.jpg':'image/jpeg', '.png':'image/png', '.webp':'image/webp', '.mtl':'text/plain' };
 
 const server = createServer((req, res) => {
   let path = decodeURIComponent(req.url.split('?')[0]);
@@ -52,10 +52,10 @@ async function capture(q, out) {
   await page.screenshot({ path: out, type: 'png' });
 }
 
-await capture('view=anvil&sword=decent_iron_sword&label=' + encodeURIComponent('还算好用的铁剑') + '&level=' + encodeURIComponent('+6'), '/workspace/unity-preview-v2-anvil.png');
-await capture('view=anvil&sword=coffin_lid_greatsword&label=' + encodeURIComponent('棺盖巨剑') + '&level=' + encodeURIComponent('+12'), '/workspace/unity-preview-v2-swordform.png');
-await capture('view=anvil&sword=coral_altar_blade&label=' + encodeURIComponent('珊瑚祭坛剑') + '&level=' + encodeURIComponent('+21') + '&rainbow=1', '/workspace/unity-preview-v2-coral.png');
-await capture('view=dragon', '/workspace/unity-preview-v2-dragon.png');
+await capture('view=anvil&sword=decent_iron_sword&label=' + encodeURIComponent('还算好用的铁剑') + '&level=' + encodeURIComponent('+6'), '/workspace/unity-preview-v3-anvil.png');
+await capture('view=anvil&sword=coffin_lid_greatsword&label=' + encodeURIComponent('棺盖巨剑') + '&level=' + encodeURIComponent('+12'), '/workspace/unity-preview-v3-coffin.png');
+await capture('view=anvil&sword=coral_altar_blade&label=' + encodeURIComponent('珊瑚祭坛剑') + '&level=' + encodeURIComponent('+21') + '&rainbow=1', '/workspace/unity-preview-v3-coral.png');
+await capture('view=dragon', '/workspace/unity-preview-v3-dragon.png');
 
 await browser.close();
 server.close();

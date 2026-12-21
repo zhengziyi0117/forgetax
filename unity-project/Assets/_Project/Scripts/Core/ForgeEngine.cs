@@ -42,6 +42,8 @@ namespace ForgeTax.Core
             DeliverMorningSwords(ForgeData.DailyMorningSwords);
             RollStarterRelics();
             RollRelicShop();
+            State.WornVoucherRerollsLeft = 0;
+            State.CollectorsHookUsedToday = 0;
         }
 
         // -------------------- Queries & Relic Helpers --------------------
@@ -53,7 +55,17 @@ namespace ForgeTax.Core
 
         public bool HasFusedDawnSword()
         {
-            return HasRelic("broken_holy_sword") && HasRelic("dawn_scabbard");
+            return HasRelic("dawn_restored_holy_sword") || (HasRelic("broken_holy_sword") && HasRelic("dawn_scabbard"));
+        }
+        private void MaybeFuseDawnSword()
+        {
+            if (HasRelic("dawn_restored_holy_sword")) return;
+            if (HasRelic("broken_holy_sword") && HasRelic("dawn_scabbard"))
+            {
+                State.Relics.Remove("broken_holy_sword");
+                State.Relics.Remove("dawn_scabbard");
+                State.Relics.Add("dawn_restored_holy_sword");
+            }
         }
 
         public int GetFrenzyRequiredPips()
@@ -63,7 +75,17 @@ namespace ForgeTax.Core
 
         public float GetFrenzyDuration()
         {
-            return ForgeData.BaseFrenzyDuration;
+            float d = ForgeData.BaseFrenzyDuration;
+            if (HasRelic("undying_wick")) d += 2f;
+            return d;
+        }
+        public float GetForgeSpeedMult(Sword sw = null)
+        {
+            float m = 1f;
+            if (HasRelic("worn_grip")) m *= 1.15f;
+            if (sw != null && IsFrenzyActiveOn(sw) && HasRelic("possessed_bellows")) m *= 1.25f;
+            if (sw != null && IsFrenzyActiveOn(sw) && HasRelic("dopamine_syringe")) m *= (1f + Math.Min(0.50f, sw.DopamineStacks * 0.05f));
+            return m;
         }
 
         public int GetPreheatStrikes()
@@ -83,7 +105,9 @@ namespace ForgeTax.Core
             double gMult = sword.GreatMult <= 0 ? 1.0 : sword.GreatMult;
             double vMult = sword.ValueMult <= 0 ? 1.0 : sword.ValueMult;
             double baseVal = sword.BaseValue * Math.Pow(mult, sword.Level) + sword.FlatBonusValue;
-            return Math.Max(1L, (long)Math.Round(baseVal * gMult * vMult));
+            double v = baseVal * gMult * vMult;
+            if (HasRelic("dragon_signet") && sword.Level >= 12) v *= 1.5;
+            return Math.Max(1L, (long)Math.Round(v));
         }
 
         public Sword GetSelectedSword()
@@ -313,8 +337,7 @@ namespace ForgeTax.Core
 
         private void RollStarterRelics()
         {
-            var preferred = new[] { "ember_armor", "steady_anvil", "cracked_joint", "zealot_bellows", "ash_tax", "gilded_hilt" };
-            var pool = new List<string>(preferred);
+            var pool = new List<string>(ForgeData.StarterPoolIds);
             State.StarterRelicChoices.Clear();
             while (State.StarterRelicChoices.Count < 3 && pool.Count > 0)
             {
@@ -366,7 +389,7 @@ namespace ForgeTax.Core
             }
 
             bool inFrenzy = IsFrenzyActiveOn(sw);
-            bool shatterImmune = sw.PreheatLeft > 0 || inFrenzy;
+            bool shatterImmune = sw.PreheatLeft > 0 || (inFrenzy && !HasRelic("dopamine_syringe"));
             TicketRow baseRow = shatterImmune ? ForgeData.ZeroShatterTickets : ForgeData.GetBaseTickets(sw.Level);
 
             int destroy = baseRow.Destroy;
@@ -390,13 +413,25 @@ namespace ForgeTax.Core
                     double ratio = Math.Min(0.60, sw.DamageStacks * 0.15);
                     destroy = (int)Math.Round(destroy * (1.0 - ratio));
                 }
+                if (HasRelic("iron_hoop")) destroy = Math.Max(0, destroy - 96);
+                if (HasRelic("dragonscale_tongs") && sw.Level >= 6 && destroy > 0) destroy = (int)Math.Round(destroy * 0.75);
+                if (HasRelic("scorched_charm") && sw.ScorchedStacks > 0 && destroy > 0) {
+                    double ratio = Math.Min(0.20, (sw.ScorchedStacks % 100) * 0.04);
+                    destroy = (int)Math.Round(destroy * (1.0 - ratio));
+                }
+                if (HasRelic("thrice_forged_crown") && sw.ConsecutiveGreats > 0 && destroy > 0) {
+                    double ratio = sw.ConsecutiveGreats >= 3 ? 0.55 : (sw.ConsecutiveGreats >= 2 ? 0.45 : 0.35);
+                    destroy = (int)Math.Round(destroy * (1.0 - ratio));
+                }
+                if (sw.HeavyPaperweightBoost && destroy > 0) destroy = (int)Math.Round(destroy * 0.65);
+                if (HasRelic("lifetime_contract")) { destroy = Math.Max(0, destroy - 48); destroy = (int)Math.Round(destroy * 0.80); }
             }
 
             // Base non-destroy deck weights: Damage 3, Maintain 5, Success 11, Great 2 (total 21)
-            int wDamage = 3;
-            int wMaintain = 5;
-            int wSuccess = 11;
-            int wGreat = 2;
+            int wDamage = 3 + State.OssuaryTicketDamage;
+            int wMaintain = 5 + State.OssuaryTicketMaintain;
+            int wSuccess = 11 + State.OssuaryTicketSuccess;
+            int wGreat = 2 + State.OssuaryTicketGreat;
 
             // 深海之珠: Damage +4, Success -4
             if (HasRelic("abyssal_pearl"))
@@ -429,6 +464,20 @@ namespace ForgeTax.Core
             {
                 wGreat += 10;
             }
+            if (HasRelic("worn_whetstone")) { int move = Math.Min(2, wMaintain); wMaintain -= move; wSuccess += move; }
+            if (HasRelic("thorn_weight")) { int move = Math.Min(2, wMaintain); wMaintain -= move; wDamage += move; }
+            if (HasRelic("sealing_stone")) wMaintain += 2;
+            if (HasRelic("blunt_mallet")) { int move = Math.Min(1, wDamage); wDamage -= move; wSuccess += move; }
+            if (HasRelic("patient_weight")) { wDamage = Math.Max(0, wDamage - 2); wMaintain += 4; }
+            if (HasRelic("royal_spike")) wSuccess += 6;
+            if (HasRelic("oracle_die")) wGreat += 4;
+            if (HasRelic("eternal_seed")) wMaintain += 2;
+            if (HasRelic("sickle_and_hammer")) { wDamage = 6; wMaintain = 6; wSuccess = 6; wGreat = 6; }
+            if (sw.BlindDieGreatBoost) wGreat += 3;
+            if (sw.ClosedThirdEyeBoost) wSuccess += 8;
+            if (HasRelic("kings_empty_cup") && sw.EchoPending > 0) wGreat += sw.EchoPending;
+            if (HasRelic("bronze_cog") && sw.BronzeCogSuccesses >= 2) wSuccess += sw.BronzeCogSuccesses / 2;
+            if (HasRelic("dopamine_syringe") && inFrenzy) { wDamage = 0; wMaintain = 0; wSuccess = 0; }
 
             bool deckModified = (wDamage != 3 || wMaintain != 5 || wSuccess != 11 || wGreat != 2);
             int rem = 1000 - destroy;
@@ -484,6 +533,134 @@ namespace ForgeTax.Core
         }
 
         // -------------------- Preheat & Strike & Frenzy --------------------
+
+        private void ApplyRelicAfterOutcome(Sword sw, StrikeOutcome outcome, bool inFrenzy, bool isFirstStrikeOnSword, StrikeResult result)
+        {
+            if (outcome == sw.LastOutcome) sw.ConsecutiveSame++;
+            else sw.ConsecutiveSame = 1;
+
+            if (outcome == StrikeOutcome.Maintain)
+            {
+                sw.ConsecutiveHolds++;
+                sw.ConsecutiveGreats = 0;
+                if (HasRelic("blind_die")) sw.BlindDieGreatBoost = true;
+                if (HasRelic("closed_third_eye")) sw.ClosedThirdEyeBoost = true;
+                if (HasRelic("heavy_paperweight")) sw.HeavyPaperweightBoost = true;
+                if (HasRelic("chained_hourglass") && !inFrenzy)
+                    sw.FrenzyPips = System.Math.Min(GetFrenzyRequiredPips(), sw.FrenzyPips + 1);
+                if (HasRelic("sleeping_ember") && _rng.NextDouble() < 0.70)
+                {
+                    sw.Level += 1; LockFamilyIfReady(sw); sw.NotePeakLevel();
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "沉睡余烬：维持 +1 级");
+                }
+                if (HasRelic("sealing_stone"))
+                {
+                    sw.SealingStoneHoldCount++;
+                    if (sw.SealingStoneHoldCount >= 2)
+                    {
+                        sw.SealingStoneHoldCount = 0;
+                        sw.Level += 1; LockFamilyIfReady(sw); sw.NotePeakLevel();
+                        result.RelicTriggered = AppendTrigger(result.RelicTriggered, "封印石：连续维持 +1 级");
+                    }
+                }
+                if (HasRelic("cold_teacup")) sw.ValueMult *= 1.08;
+                if (HasRelic("little_wind_bell")) sw.LittleWindBellStored = System.Math.Min(3, sw.LittleWindBellStored + 1);
+                if (HasRelic("kings_empty_cup")) sw.EchoPending += 1;
+                if (HasRelic("sealed_heart") && inFrenzy && State.Frenzy.Active) State.Frenzy.TimeLeft += 0.4f;
+                if (HasRelic("eternal_seed"))
+                {
+                    sw.EternalSeedHolds++;
+                    if (sw.EternalSeedHolds >= 5 && sw.EternalSeedShields < 2)
+                    {
+                        sw.EternalSeedHolds = 0;
+                        sw.EternalSeedShields++;
+                    }
+                }
+            }
+            else
+            {
+                sw.ConsecutiveHolds = 0;
+            }
+
+            if (outcome == StrikeOutcome.Damage)
+            {
+                sw.ConsecutiveGreats = 0;
+                if (HasRelic("blind_die")) sw.BlindDieGreatBoost = true;
+                if (HasRelic("cracked_wristwatch") && !inFrenzy)
+                    sw.FrenzyPips = System.Math.Min(GetFrenzyRequiredPips(), sw.FrenzyPips + 1);
+            }
+
+            if (outcome == StrikeOutcome.Success || outcome == StrikeOutcome.GreatSuccess)
+            {
+                if (outcome == StrikeOutcome.GreatSuccess) sw.ConsecutiveGreats++;
+                else sw.ConsecutiveGreats = 0;
+
+                if (HasRelic("scorched_charm") && !inFrenzy && outcome == StrikeOutcome.Success)
+                    sw.ScorchedStacks = System.Math.Min(5, sw.ScorchedStacks + 1);
+                if (HasRelic("inspection_stamp")) sw.FlatBonusValue += 180;
+                if (HasRelic("echo_hammer") && _rng.NextDouble() < 0.30)
+                {
+                    sw.Level += 1; LockFamilyIfReady(sw); sw.NotePeakLevel();
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "回响之锤：额外 +1 级");
+                }
+                if (HasRelic("little_wind_bell") && sw.LittleWindBellStored > 0)
+                {
+                    int bonus = sw.LittleWindBellStored;
+                    sw.Level += bonus; LockFamilyIfReady(sw); sw.NotePeakLevel();
+                    sw.LittleWindBellStored = 0;
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "小风铃：+" + bonus + " 级");
+                }
+                if (HasRelic("bronze_cog") && outcome == StrikeOutcome.Success) sw.BronzeCogSuccesses++;
+                if (HasRelic("ceaseless_driveshaft") && outcome == StrikeOutcome.Success)
+                {
+                    sw.CeaselessSuccesses++;
+                    if (sw.CeaselessSuccesses >= 2)
+                    {
+                        sw.CeaselessSuccesses = 0;
+                        sw.Level += 2; LockFamilyIfReady(sw); sw.NotePeakLevel();
+                        result.RelicTriggered = AppendTrigger(result.RelicTriggered, "永转传动轴：+2 级");
+                    }
+                }
+                if (HasRelic("dragon_heart")) sw.ValueMult *= 1.20;
+                if (HasRelic("interlocking_weights") && sw.LastOutcome == StrikeOutcome.Damage)
+                {
+                    sw.Level += 2; LockFamilyIfReady(sw); sw.NotePeakLevel();
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "咬合砝码：+2 级");
+                }
+                if (HasRelic("first_brand") && isFirstStrikeOnSword)
+                {
+                    sw.Level += 3; LockFamilyIfReady(sw); sw.NotePeakLevel();
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "初次烙印：+3 级");
+                }
+                if (inFrenzy && HasRelic("dopamine_syringe"))
+                    sw.DopamineStacks = System.Math.Min(10, sw.DopamineStacks + 1);
+            }
+
+            if (outcome == StrikeOutcome.Success || outcome == StrikeOutcome.GreatSuccess || outcome == StrikeOutcome.Maintain || outcome == StrikeOutcome.Damage)
+            {
+                if (HasRelic("charcoal_pouch") && isFirstStrikeOnSword) sw.FlatBonusValue += 150;
+                if (HasRelic("iron_signet") && !sw.FirstStrikeDone) sw.ValueMult *= 1.25;
+                if (HasRelic("wax_effigy") && sw.ConsecutiveSame >= 2 && (sw.ConsecutiveSame % 2 == 0))
+                    sw.FlatBonusValue += 300;
+                if (HasRelic("bound_idol") && sw.Level >= 4 && (sw.Level % 4 == 0))
+                {
+                    sw.ValueMult *= 1.15;
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "缚神像：+15% 价值");
+                }
+                if (HasRelic("dragon_signet") && sw.Level >= 12)
+                {
+                    // +50% value at +12+: apply as one-time latch via BoundIdolTriggered unused path — use ValueMult floor
+                    if (sw.ValueMult < 1.5) sw.ValueMult *= 1.5;
+                }
+            }
+
+            if (!inFrenzy) sw.DopamineStacks = 0;
+            sw.LastOutcome = outcome;
+            sw.FirstStrikeDone = true;
+            long pv = GetSwordValue(sw);
+            sw.PeakValue = System.Math.Max(sw.PeakValue, pv);
+            sw.NotePeakLevel();
+        }
 
         public ActionResult PreheatSword()
         {
@@ -604,6 +781,9 @@ namespace ForgeTax.Core
 
             bool inFrenzy = IsFrenzyActiveOn(sw);
             var probs = GetEffectiveTickets(sw);
+            sw.BlindDieGreatBoost = false;
+            sw.ClosedThirdEyeBoost = false;
+            sw.HeavyPaperweightBoost = false;
             int roll = forcedRoll.HasValue
                 ? Math.Max(0, Math.Min(999, forcedRoll.Value))
                 : _rng.NextInt(1000);
@@ -643,6 +823,13 @@ namespace ForgeTax.Core
             State.PrevStrikeSnapshot = snapshot;
             string relicTriggered = null;
             bool damageFromProtection = false;
+            if (outcome == StrikeOutcome.Destroy && HasRelic("eternal_seed") && sw.EternalSeedShields > 0)
+            {
+                sw.EternalSeedShields--;
+                outcome = StrikeOutcome.Maintain;
+                damageFromProtection = true;
+                relicTriggered = "永恒之种：碎剑改为维持";
+            }
 
             // Auto shatter-shield relics (exact 1:1 ForgeTax behavior)
             if (outcome == StrikeOutcome.Destroy)
@@ -817,6 +1004,8 @@ namespace ForgeTax.Core
                 if (val > State.Stats.MaxSwordValue) State.Stats.MaxSwordValue = val;
             }
 
+            ApplyRelicAfterOutcome(sw, outcome, inFrenzy, isFirstStrikeOnSword, result);
+
             // 双生印: 2% chance on ANY surviving strike to clone the sword
             if (HasRelic("seal_of_twins"))
             {
@@ -946,11 +1135,22 @@ namespace ForgeTax.Core
                 result.ChaliceTributeAdded = residual;
             }
 
-            // 折断的圣剑 (30% + 3 pips) & 黎明之鞘 (40% + 4 pips) — fuse to 70% + 7 pips!
+            if (HasRelic("undertakers_ledger") && sword.PeakLevel >= 7 && State.UndertakerLedgerExtra < 3) State.UndertakerLedgerExtra++;
+            if (HasRelic("ossuary_kings_scabbard") && sword.PeakLevel >= 7) {
+                var prev = sword.LastOutcome;
+                if (prev == StrikeOutcome.Destroy) State.OssuaryTicketDestroy++;
+                else if (prev == StrikeOutcome.Damage) State.OssuaryTicketDamage++;
+                else if (prev == StrikeOutcome.Maintain) State.OssuaryTicketMaintain++;
+                else if (prev == StrikeOutcome.Success) State.OssuaryTicketSuccess++;
+                else if (prev == StrikeOutcome.GreatSuccess) State.OssuaryTicketGreat++;
+            }
             double inheritRatio = 0.0;
             int inheritPips = 0;
-            if (HasRelic("broken_holy_sword")) { inheritRatio += 0.30; inheritPips += 3; }
-            if (HasRelic("dawn_scabbard")) { inheritRatio += 0.40; inheritPips += 4; }
+            if (HasRelic("dawn_restored_holy_sword")) { inheritRatio += 0.70; inheritPips += 7; }
+            else {
+                if (HasRelic("broken_holy_sword")) { inheritRatio += 0.30; inheritPips += 3; }
+                if (HasRelic("dawn_scabbard")) { inheritRatio += 0.40; inheritPips += 4; }
+            }
             if (inheritRatio > 0 && sword.Level > 0)
             {
                 int inherited = Math.Max(1, (int)Math.Floor(sword.Level * inheritRatio));
@@ -985,8 +1185,13 @@ namespace ForgeTax.Core
             if (State.Frenzy.TimeLeft > 0f) return false;
 
             State.Frenzy.Active = false;
+            int frenzySwordId = State.Frenzy.SwordId;
             State.Frenzy.SwordId = 0;
             State.Frenzy.TimeLeft = 0f;
+            if (HasRelic("headless_bell")) {
+                var fsw = State.Swords.Find(s => s.Id == frenzySwordId);
+                if (fsw != null) { fsw.Level += 2; LockFamilyIfReady(fsw); fsw.NotePeakLevel(); }
+            }
             return true;
         }
 
@@ -1048,6 +1253,7 @@ namespace ForgeTax.Core
 
             State.VendingSwordCoins -= relic.CostSwords;
             State.Relics.Add(relic.Id);
+            MaybeFuseDawnSword();
             slot.Bought = true;
             return ActionResult.Success("获得遗物：" + relic.Name);
         }
@@ -1062,6 +1268,11 @@ namespace ForgeTax.Core
                 return ActionResult.Success("激励广告免费刷新成功");
             }
 
+            if (State.WornVoucherRerollsLeft > 0) {
+                State.WornVoucherRerollsLeft--;
+                RollRelicShop();
+                return ActionResult.Success("磨旧的兑换券：免费刷新");
+            }
             int cost = GetRerollCost();
             if (State.Gold < cost) return ActionResult.Fail($"金币不足（需 {cost} G）");
             State.Gold -= cost;
@@ -1186,19 +1397,27 @@ namespace ForgeTax.Core
             State.DragonRage++;
             if (State.DragonRage >= ForgeData.MaxDragonRage)
             {
-                State.GameOver = true;
-                State.Phase = GamePhase.GameOver;
-                return new BellSettlementResult
+                if (HasRelic("dragons_pardon") && !State.DragonsPardonUsed)
                 {
-                    Ok = true,
-                    Passed = false,
-                    GameOver = true,
-                    GoldEarned = sum.GoldReward,
-                    TotalTribute = sum.TotalTribute,
-                    Target = sum.Target,
-                    DragonRage = State.DragonRage,
-                    NextDay = State.Day
-                };
+                    State.DragonsPardonUsed = true;
+                    State.DragonRage = ForgeData.MaxDragonRage - 1;
+                }
+                else
+                {
+                    State.GameOver = true;
+                    State.Phase = GamePhase.GameOver;
+                    return new BellSettlementResult
+                    {
+                        Ok = true,
+                        Passed = false,
+                        GameOver = true,
+                        GoldEarned = sum.GoldReward,
+                        TotalTribute = sum.TotalTribute,
+                        Target = sum.Target,
+                        DragonRage = State.DragonRage,
+                        NextDay = State.Day
+                    };
+                }
             }
 
             AdvanceToNextDay();
@@ -1244,8 +1463,14 @@ namespace ForgeTax.Core
             State.AdRescueUsedToday = false;
             State.PrevStrikeSnapshot = null;
 
-            DeliverMorningSwords(ForgeData.DailyMorningSwords);
+            int morning = ForgeData.DailyMorningSwords;
+            if (HasRelic("supply_permit")) morning += 1;
+            morning += State.ExtraSwordsTomorrow; State.ExtraSwordsTomorrow = 0;
+            if (State.UndertakerLedgerExtra > 0) { morning += State.UndertakerLedgerExtra; State.UndertakerLedgerExtra = 0; }
+            DeliverMorningSwords(morning);
             RollRelicShop();
+            if (HasRelic("worn_voucher")) State.WornVoucherRerollsLeft = 2;
+            State.CollectorsHookUsedToday = 0;
 
             // Ghost Merchant visits every 3 days (Day 3, 6, 9, ...)
             if (State.Day % 3 == 0)
