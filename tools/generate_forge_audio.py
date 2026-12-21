@@ -53,28 +53,39 @@ def fade_edges(x: np.ndarray, ms: float = 8.0) -> np.ndarray:
 
 
 def make_seamless(x: np.ndarray, cross_ms: float = 80.0) -> np.ndarray:
-    """Equal-power crossfade of loop ends — no end-of-loop RMS dip.
+    """Equal-power crossfade; blended seam appears once (no duplicated head/tail).
 
-    After blending, copies the blended seam onto BOTH ends so a wrap-around
-    playhead sees identical samples and flat RMS across the join.
+    Builds ``[crossfade(tail→head), body]`` so wrap-around plays adjacent
+    original samples (end → start is continuous). Length becomes ``len(x) - n``.
     """
     n = max(1, int(SR * cross_ms / 1000.0))
     if len(x) <= n * 2:
-        return x
-    out = x.copy()
+        return x.copy()
     fade_out = np.cos(np.linspace(0.0, math.pi / 2.0, n, dtype=np.float64))
     fade_in = np.sin(np.linspace(0.0, math.pi / 2.0, n, dtype=np.float64))
-    head = out[:n].copy()
-    tail = out[-n:].copy()
-    blended = tail * fade_out + head * fade_in
-    # Normalize blended seam RMS toward the mean of head/tail so loudness holds.
-    target_rms = 0.5 * (rms(head) + rms(tail))
-    cur = rms(blended)
-    if cur > 1e-9:
-        blended *= target_rms / cur
-    out[-n:] = blended
-    out[:n] = blended
+    # Tail fades out into head fading in — one blended window only.
+    blended = x[-n:] * fade_out + x[:n] * fade_in
+    out = np.concatenate([blended, x[n:-n]])
+    return force_loop_endpoint(out)
+
+
+def force_loop_endpoint(x: np.ndarray, blend_samples: int = 64) -> np.ndarray:
+    """Gently ramp the last few samples so x[-1] == x[0] (zero wrap jump, no head rewrite)."""
+    if len(x) < blend_samples * 2:
+        return x
+    out = x.copy()
+    err = out[0] - out[-1]
+    out[-blend_samples:] += err * np.linspace(0.0, 1.0, blend_samples, dtype=np.float64)
     return out
+
+
+def soft_limit_peak(x: np.ndarray, peak_dbfs: float = -1.0) -> np.ndarray:
+    """Normalize so peak is strictly ≤ peak_dbfs (default -1.0 dBFS, no 0 dBFS clips)."""
+    target = 10.0 ** (peak_dbfs / 20.0)
+    peak = float(np.max(np.abs(x))) + 1e-20
+    if peak > target:
+        x = x * (target / peak)
+    return x
 
 
 def write_wav(path: Path, samples: np.ndarray, sample_rate: int = SR) -> None:
@@ -325,9 +336,7 @@ def gen_bgm(rng: np.random.Generator) -> np.ndarray:
     out = out * 0.78 + presence * 0.28
 
     out = make_seamless(out, cross_ms=120.0)
-    peak = np.max(np.abs(out)) + 1e-9
-    out = out / peak * 0.78  # peak ≈ -2.1 dBFS
-    # Do NOT fade_edges after make_seamless — that re-opens a loop-end RMS dip.
+    out = soft_limit_peak(out, peak_dbfs=-1.5)  # headroom; seam stays intact
     return out
 
 
@@ -364,9 +373,9 @@ def gen_furnace_fire(rng: np.random.Generator) -> np.ndarray:
     out = glow * 0.55 + breath * 0.35 + pops * 0.28
     out = fft_lowpass(out, 1600.0)  # hard guarantee: ≤ 1.6 kHz
     out = make_seamless(out, cross_ms=80.0)
-    peak = np.max(np.abs(out)) + 1e-9
     # Quiet relative to BGM — mix bus is also 0.10 vs 0.55.
-    return fade_edges(out / peak * 0.35, 8.0)
+    out = soft_limit_peak(out * 0.35, peak_dbfs=-1.5)
+    return out
 
 
 def metallic_impact(
@@ -527,6 +536,11 @@ def gen_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     clips["sfx_ui_click.wav"] = fade_edges(clamp(tap * 1.8), 1.5)
 
     clips["sfx_dragon_growl.wav"] = gen_dragon_growl(rng)
+
+    # P2: every one-shot must peak strictly ≤ -1.0 dBFS (no 0.00 dBFS clips).
+    # Use -1.05 dBFS so int16 quantization cannot round back up to 0 dBFS.
+    for name in list(clips.keys()):
+        clips[name] = soft_limit_peak(clips[name], peak_dbfs=-1.05)
     return clips
 
 
@@ -536,6 +550,13 @@ def rms(x: np.ndarray) -> float:
 
 def db(ratio: float) -> float:
     return 20.0 * math.log10(max(ratio, 1e-20))
+
+
+def pearson_corr(a: np.ndarray, b: np.ndarray) -> float:
+    a = a.astype(np.float64) - np.mean(a)
+    b = b.astype(np.float64) - np.mean(b)
+    denom = (np.linalg.norm(a) * np.linalg.norm(b)) + 1e-20
+    return float(np.dot(a, b) / denom)
 
 
 def load_audio(path: Path) -> tuple[np.ndarray, int]:
@@ -627,26 +648,58 @@ def verify_assets(resources_dir: Path) -> int:
     if seg_span > 2.0:
         errors.append(f"BGM RMS start/mid/end span {seg_span:.2f} dB exceeds ±2 dB")
 
-    # Seam continuity over the crossfade window (Vorbis may nudge edges slightly).
+    # Seam: wrap discontinuity must be tiny; head must NOT duplicate tail.
     seam_n = int(0.12 * sr_b)
-    head_db = db(rms(bgm[:seam_n]))
-    tail_db = db(rms(bgm[-seam_n:]))
-    seam_delta = abs(head_db - tail_db)
-    print(f"  BGM seam head/tail (120ms): {head_db:.2f} / {tail_db:.2f} dB (Δ={seam_delta:.2f})")
-    if seam_delta > 2.0:
-        errors.append(f"BGM end-of-loop RMS dip: seam Δ={seam_delta:.2f} dB (need ≤ 2 dB)")
+    if len(bgm) <= seam_n * 2:
+        errors.append("BGM too short for 120 ms seam checks")
+        seam_n = max(1, len(bgm) // 4)
+    head = bgm[:seam_n]
+    tail = bgm[-seam_n:]
+    head_db = db(rms(head))
+    tail_db = db(rms(tail))
+    seam_rms_delta = abs(head_db - tail_db)
+    seam_jump = float(abs(bgm[0] - bgm[-1]))
+    # Informational: adjacent deltas across the wrap (natural audio may exceed 0.01 mid-window).
+    wrap = np.concatenate([bgm[-4:], bgm[:4]])
+    wrap_jumps = np.abs(np.diff(wrap))
+    max_wrap_jump = float(np.max(wrap_jumps)) if len(wrap_jumps) else seam_jump
+    head_tail_corr = pearson_corr(head, tail)
+    print(f"  BGM seam head/tail RMS (120ms): {head_db:.2f} / {tail_db:.2f} dB (Δ={seam_rms_delta:.2f})")
+    print(f"  BGM seam sample jump |x[0]-x[-1]|: {seam_jump:.6f} (nearby max Δ={max_wrap_jump:.6f})")
+    print(f"  BGM head↔tail correlation (120ms): {head_tail_corr:.4f} (duplicate if ≈1.0)")
+    if seam_jump >= 0.01:
+        errors.append(f"BGM loop seam discontinuity {seam_jump:.6f} ≥ 0.01")
+    if head_tail_corr >= 0.99:
+        errors.append(
+            f"BGM head/tail correlation {head_tail_corr:.4f} ≥ 0.99 — duplicated seam bug"
+        )
 
     peak = float(np.max(np.abs(bgm)))
     peak_dbfs = db(peak)
     print(f"  BGM peak: {peak_dbfs:.2f} dBFS")
-    if peak_dbfs >= -1.0:
-        errors.append(f"BGM peak {peak_dbfs:.2f} dBFS must be < -1 dBFS")
+    if peak_dbfs > -1.0:
+        errors.append(f"BGM peak {peak_dbfs:.2f} dBFS must be ≤ -1 dBFS")
 
     # Extra: BGM should have meaningful energy in the phone band.
     mid_frac = band_energy_fraction(bgm, sr_b, 250.0, 2500.0)
     print(f"  BGM energy in 250–2500 Hz: {mid_frac * 100:.1f}%")
     if mid_frac < 0.45:
         errors.append(f"BGM mid-band energy too low ({mid_frac * 100:.1f}% in 250–2500 Hz)")
+
+    # P2: every SFX / one-shot peak ≤ -1.0 dBFS.
+    worst_sfx_peak = -999.0
+    worst_sfx_name = ""
+    for p in sorted(resources_dir.iterdir()):
+        if not p.name.startswith("sfx_") or p.suffix.lower() not in {".wav", ".ogg"}:
+            continue
+        clip, _ = load_audio(p)
+        p_db = db(float(np.max(np.abs(clip)) + 1e-20))
+        if p_db > worst_sfx_peak:
+            worst_sfx_peak = p_db
+            worst_sfx_name = p.name
+        if p_db > -1.0:
+            errors.append(f"{p.name} peak {p_db:.2f} dBFS must be ≤ -1.0 dBFS")
+    print(f"  SFX worst peak: {worst_sfx_name} @ {worst_sfx_peak:.2f} dBFS (need ≤ -1.0)")
 
     # 3) Total folder size < 1.2 MB.
     total = sum(p.stat().st_size for p in resources_dir.iterdir() if p.suffix.lower() in {".wav", ".ogg"})
@@ -701,24 +754,29 @@ def main() -> int:
     write_wav(bgm_tmp, bgm)
     bgm_ogg = RESOURCES_DIR / "bgm_workshop_loop.ogg"
     bgm_wav = RESOURCES_DIR / "bgm_workshop_loop.wav"
-
-    def write_bgm():
-        if try_ogg(bgm_tmp, bgm_ogg, "56k"):
-            print(f"  OGG {bgm_ogg.name}: {bgm_ogg.stat().st_size} bytes")
-            if bgm_wav.exists():
-                bgm_wav.unlink()
-            wav_meta = Path(str(bgm_wav) + ".meta")
-            if wav_meta.exists():
-                # Keep OGG meta; WAV was removed from Resources — leave WAV meta deleted.
-                wav_meta.unlink()
-        else:
-            shutil.copy2(bgm_tmp, bgm_wav)
-            print(f"  WAV fallback {bgm_wav.name}: {bgm_wav.stat().st_size} bytes")
-
-    # Preserve OGG meta GUID specifically.
     ogg_meta = Path(str(bgm_ogg) + ".meta")
     ogg_meta_backup = ogg_meta.read_text(encoding="utf-8") if ogg_meta.is_file() else None
-    write_bgm()
+
+    # Higher bitrate keeps loop endpoints closer after Vorbis decode.
+    if try_ogg(bgm_tmp, bgm_ogg, "72k"):
+        print(f"  OGG {bgm_ogg.name}: {bgm_ogg.stat().st_size} bytes")
+        if bgm_wav.exists():
+            bgm_wav.unlink()
+        wav_meta = Path(str(bgm_wav) + ".meta")
+        if wav_meta.exists():
+            wav_meta.unlink()
+        # Lossy OGG can nudge endpoints — re-decode, re-seal wrap, re-encode once.
+        decoded, _ = load_audio(bgm_ogg)
+        resealed = force_loop_endpoint(decoded, blend_samples=128)
+        resealed = soft_limit_peak(resealed, peak_dbfs=-1.5)
+        reseal_wav = tmp_dir / "bgm_reseal.wav"
+        write_wav(reseal_wav, resealed)
+        if try_ogg(reseal_wav, bgm_ogg, "72k"):
+            print(f"  OGG resealed loop endpoints: {bgm_ogg.stat().st_size} bytes")
+    else:
+        shutil.copy2(bgm_tmp, bgm_wav)
+        print(f"  WAV fallback {bgm_wav.name}: {bgm_wav.stat().st_size} bytes")
+
     if ogg_meta_backup is not None and bgm_ogg.is_file():
         ogg_meta.write_text(ogg_meta_backup, encoding="utf-8")
 
