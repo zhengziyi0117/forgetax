@@ -33,6 +33,8 @@ namespace ForgeTax.Workshop
         public Transform[] clawFingerPivots;
         public Transform tributeBellTransform;
         public Transform ironBarsPivot;
+        public Light dragonCageRimLight;
+        public Light altarSwordAccentLight;
 
         private int _currentRage;
         private int _lastAppliedRage = -1;
@@ -46,6 +48,8 @@ namespace ForgeTax.Workshop
         private Vector3 _pupilRestPos;
         private Vector3 _barsRestPos;
         private bool _restCaptured;
+        private Quaternion[] _fingerRestRot;
+        private Quaternion[][] _jointRestRot;
 
         private bool _cutsceneActive;
         private bool _cutscenePassed;
@@ -100,6 +104,22 @@ namespace ForgeTax.Workshop
             if (tributeBellTransform != null) _bellRestPos = tributeBellTransform.localPosition;
             if (dragonPupilTransform != null) _pupilRestPos = dragonPupilTransform.localPosition;
             if (ironBarsPivot != null) _barsRestPos = ironBarsPivot.localPosition;
+            if (clawFingerPivots != null)
+            {
+                _fingerRestRot = new Quaternion[clawFingerPivots.Length];
+                _jointRestRot = new Quaternion[clawFingerPivots.Length][];
+                for (int i = 0; i < clawFingerPivots.Length; i++)
+                {
+                    if (clawFingerPivots[i] == null) { _fingerRestRot[i] = Quaternion.identity; _jointRestRot[i] = new Quaternion[0]; continue; }
+                    _fingerRestRot[i] = clawFingerPivots[i].localRotation;
+                    var joints = new System.Collections.Generic.List<Quaternion>();
+                    foreach (Transform c in clawFingerPivots[i].GetComponentsInChildren<Transform>(true))
+                    {
+                        if (c.name.Contains("_Joint") || c.name.StartsWith("TalonPivot_")) joints.Add(c.localRotation);
+                    }
+                    _jointRestRot[i] = joints.ToArray();
+                }
+            }
         }
 
         private void OnDestroy()
@@ -186,7 +206,7 @@ namespace ForgeTax.Workshop
             }
 
             // 3. Dragon Claw reach through iron bars -> grasp -> drag swords back (0.40..1.48s)
-            Vector3 extendedPos = new Vector3(_clawRestPos.x, 1.14f, -0.78f);
+            Vector3 extendedPos = new Vector3(_clawRestPos.x, 1.20f, -0.62f);
             float fingerCurl = 0f;
             bool showClaw = timeSec >= 0.36f && timeSec <= 1.58f;
 
@@ -226,16 +246,37 @@ namespace ForgeTax.Workshop
                 }
             }
 
+            // fingerCurl: negative = spread open, positive = clench. Applied relative to the sculpted rest pose.
+            float openSpread = Mathf.Max(0f, -fingerCurl) / 30f;
+            float clench = Mathf.Max(0f, fingerCurl) / 26f;
             if (clawFingerPivots != null)
             {
                 for (int i = 0; i < clawFingerPivots.Length; i++)
                 {
-                    if (clawFingerPivots[i] != null)
+                    Transform fp = clawFingerPivots[i];
+                    if (fp == null) continue;
+                    Quaternion rest = (_fingerRestRot != null && i < _fingerRestRot.Length) ? _fingerRestRot[i] : fp.localRotation;
+                    float spreadDir = (i < clawFingerPivots.Length * 0.5f) ? -1f : 1f;
+                    fp.localRotation = rest * Quaternion.Euler(-16f * openSpread + 6f * clench, spreadDir * 9f * openSpread, 0f);
+                    int ji = 0;
+                    foreach (Transform c in fp.GetComponentsInChildren<Transform>(true))
                     {
-                        float spreadY = (i - 1.5f) * 10f;
-                        clawFingerPivots[i].localEulerAngles = new Vector3(fingerCurl, spreadY, 0f);
+                        if (!(c.name.Contains("_Joint") || c.name.StartsWith("TalonPivot_"))) continue;
+                        Quaternion jr = (_jointRestRot != null && i < _jointRestRot.Length && ji < _jointRestRot[i].Length) ? _jointRestRot[i][ji] : c.localRotation;
+                        c.localRotation = jr * Quaternion.Euler(-10f * openSpread + 20f * clench, 0f, 0f);
+                        ji++;
                     }
                 }
+            }
+
+            // Warm crimson-amber cage rim light: ramps in as the claw emerges, peaks during the grab, fades after reaction.
+            if (dragonCageRimLight != null)
+            {
+                float rimT = timeSec < 0.36f ? 0f
+                    : (timeSec < 0.70f ? Mathf.SmoothStep(0f, 1f, (timeSec - 0.36f) / 0.34f)
+                    : (timeSec < 1.60f ? 1f : (timeSec < 2.15f ? Mathf.SmoothStep(1f, 0.35f, (timeSec - 1.60f) / 0.55f) : 0f)));
+                dragonCageRimLight.intensity = 11f * rimT;
+                dragonCageRimLight.enabled = rimT > 0.001f;
             }
 
             // Subtle iron bar rattle while claw passes through bars
@@ -334,6 +375,11 @@ namespace ForgeTax.Workshop
             {
                 dragonClawRig.localPosition = _clawRestPos;
                 dragonClawRig.gameObject.SetActive(false);
+            }
+            if (dragonCageRimLight != null)
+            {
+                dragonCageRimLight.intensity = 0f;
+                dragonCageRimLight.enabled = false;
             }
             if (altarSwordMount != null)
             {

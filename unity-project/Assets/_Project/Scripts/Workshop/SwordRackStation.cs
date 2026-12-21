@@ -154,16 +154,26 @@ namespace ForgeTax.Workshop
         /// Plays the morning 3-sword delivery animation from the wall hatch into the sword rack.
         /// If angryThrow is true (after a missed tribute), swords are hurled out with spin, bounce, and dragon growl.
         /// </summary>
-        public void PlayMorningDelivery(bool angryThrow, WorkshopCameraRig cameraRig = null)
+        /// <summary>Slot indices animated by the current/last morning delivery (newly delivered swords only).</summary>
+        public int[] DeliveryAnimatedSlots => (int[])_deliverySlots.Clone();
+
+        private int[] _deliverySlots = new int[0];
+
+        /// <param name="newlyDeliveredSwordIds">
+        /// Ids of the swords delivered this morning. When non-null, ONLY rack slots holding those swords
+        /// fly out of the delivery chute; carryover swords from previous days stay resting in their slots.
+        /// Null (Day 1 start / restart) means every visible rack sword is freshly delivered.
+        /// </param>
+        public void PlayMorningDelivery(bool angryThrow, WorkshopCameraRig cameraRig = null, ICollection<int> newlyDeliveredSwordIds = null)
         {
             CaptureRestTransforms();
             _deliveryAngry = angryThrow;
             _deliveryCamRig = cameraRig;
             _deliveryTimer = 0f;
-            _deliveryCount = Mathf.Min(ForgeData.DailyMorningSwords, VisibleSwordCount);
+            BuildDeliverySlotList(newlyDeliveredSwordIds);
             for (int i = 0; i < _landSoundPlayed.Length; i++) _landSoundPlayed[i] = false;
 
-            if (_deliveryCount <= 0)
+            if (_deliverySlots.Length <= 0)
             {
                 _deliveryPlaying = false;
                 return;
@@ -200,11 +210,27 @@ namespace ForgeTax.Workshop
             }
         }
 
-        public void StepDeliveryForTest(float timeSec, bool angryThrow)
+        private void BuildDeliverySlotList(ICollection<int> newlyDeliveredSwordIds)
+        {
+            var list = new List<int>(MaxRackSlots);
+            if (slotRoots != null)
+            {
+                for (int i = 0; i < slotRoots.Length && i < _slotSwordIds.Length; i++)
+                {
+                    if (slotRoots[i] == null || !slotRoots[i].gameObject.activeSelf || _slotSwordIds[i] < 0) continue;
+                    if (newlyDeliveredSwordIds != null && !newlyDeliveredSwordIds.Contains(_slotSwordIds[i])) continue;
+                    list.Add(i);
+                }
+            }
+            _deliverySlots = list.ToArray();
+            _deliveryCount = _deliverySlots.Length;
+        }
+
+        public void StepDeliveryForTest(float timeSec, bool angryThrow, ICollection<int> newlyDeliveredSwordIds = null)
         {
             CaptureRestTransforms();
             _deliveryAngry = angryThrow;
-            _deliveryCount = Mathf.Min(ForgeData.DailyMorningSwords, VisibleSwordCount);
+            BuildDeliverySlotList(newlyDeliveredSwordIds);
             _deliveryPlaying = true;
             _deliveryTimer = timeSec;
             ApplyDeliveryPose(timeSec);
@@ -246,17 +272,19 @@ namespace ForgeTax.Workshop
                 ? transform.InverseTransformPoint(chuteExitPoint.position)
                 : new Vector3(0f, 1.92f, 0.08f);
 
-            for (int i = 0; i < _deliveryCount && i < slotRoots.Length; i++)
+            for (int k = 0; k < _deliverySlots.Length; k++)
             {
+                int i = _deliverySlots[k];
+                if (i < 0 || i >= slotRoots.Length) continue;
                 Transform sw = slotRoots[i];
                 if (sw == null || !sw.gameObject.activeSelf) continue;
 
-                float startT = 0.08f + i * stagger;
+                float startT = 0.08f + k * stagger;
                 float u = (t - startT) / flightDur;
 
                 if (u <= 0f)
                 {
-                    sw.localPosition = startLocal + new Vector3((i - 1) * 0.08f, 0.05f, 0.18f);
+                    sw.localPosition = startLocal + new Vector3((k - 1) * 0.08f, 0.05f, 0.18f);
                     sw.localRotation = _slotRestRot[i] * Quaternion.Euler(0f, 0f, -65f);
                 }
                 else if (u < 1f)
@@ -275,7 +303,7 @@ namespace ForgeTax.Workshop
 
                     if (_deliveryAngry)
                     {
-                        float spin = (1f - ease) * (i % 2 == 0 ? 420f : -380f);
+                        float spin = (1f - ease) * (k % 2 == 0 ? 420f : -380f);
                         sw.localRotation = _slotRestRot[i] * Quaternion.Euler(spin * 0.35f, spin * 0.25f, spin);
                     }
                     else
