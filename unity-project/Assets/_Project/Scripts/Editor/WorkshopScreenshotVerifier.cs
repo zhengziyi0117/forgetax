@@ -16,8 +16,7 @@ namespace ForgeTax.Editor
         private const string ScenePath = "Assets/_Project/Scenes/WorkshopMain.unity";
         private const int W = 1600;
         private const int H = 720;
-        private const string SpawnPath = "/workspace/forge-fix-round/v17_unity_spawn_1600x720.png";
-        private const string InspectPath = "/workspace/forge-fix-round/v17_unity_relic_inspect_1600x720.png";
+        private const string OutDir = "/workspace/forge-fix-round";
 
         [MenuItem("ForgeTax/Verify Joystick + Capture 1600x720 (20:9) Game Views")]
         public static void VerifyAndCapture1600x720()
@@ -44,7 +43,7 @@ namespace ForgeTax.Editor
             hudCanvas.planeDistance = 0.5f;
             Canvas.ForceUpdateCanvases();
 
-            // ---------- 1. Joystick 4-direction symmetry (overlay math, as at runtime) ----------
+            // ---------- 1. Joystick 4-direction symmetry & floating snap check ----------
             RectTransform bg = joy.background != null ? joy.background : joy.GetComponent<RectTransform>();
             hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
             hudCanvas.worldCamera = null;
@@ -70,112 +69,113 @@ namespace ForgeTax.Editor
             Vector2 vRight = Sample(oCenter + new Vector2(oHalfW * 0.85f, 0f));
             Vector2 vUp = Sample(oCenter + new Vector2(0f, oHalfH * 0.85f));
             Vector2 vDown = Sample(oCenter + new Vector2(0f, -oHalfH * 0.85f));
-            Debug.Log($"[Verify][Joystick] pivot={bg.pivot} restAnchoredPos={bg.anchoredPosition} overlayCenter={oCenter} half=({oHalfW:F1},{oHalfH:F1})");
-            Debug.Log($"[Verify][Joystick] center=({vCenter.x:F3},{vCenter.y:F3}) left=({vLeft.x:F3},{vLeft.y:F3}) right=({vRight.x:F3},{vRight.y:F3}) up=({vUp.x:F3},{vUp.y:F3}) down=({vDown.x:F3},{vDown.y:F3})");
+            Debug.Log($"[Verify][Joystick] pivot={bg.pivot} restAnchoredPos={bg.anchoredPosition} center={vCenter} L={vLeft} R={vRight} U={vUp} D={vDown}");
             if (vCenter.magnitude > 0.05f || vLeft.x > -0.9f || vRight.x < 0.9f || vUp.y < 0.9f || vDown.y > -0.9f)
                 throw new Exception($"[Verify][Joystick] FAILED symmetry! center={vCenter} left={vLeft} right={vRight} up={vUp} down={vDown}");
             Debug.Log("[Verify][Joystick] PASS: 4-direction symmetric (-1..+1) output verified!");
 
-            // Floating: press in the left zone away from the ring, ring snaps to touch, drag right -> +1, release -> returns to rest
             Vector2 restPos = bg.anchoredPosition;
-            RectTransform zone = joy.floatZone;
-            if (zone != null)
-            {
-                zone.GetWorldCorners(corners);
-                Debug.Log($"[Verify][FloatZone] screen rect min={corners[0]} max={corners[2]}");
-            }
             Vector2 floatTouch = new Vector2(oCenter.x + oHalfW * 2.2f, oCenter.y + oHalfH * 1.3f);
             joy.ResetStick();
             joy.BeginFloating(2, floatTouch, null);
             bg.GetWorldCorners(corners);
             Vector2 snapped = (corners[0] + corners[2]) * 0.5f;
-            Vector2 fRight = Vector2.zero;
             joy.ExternalDrag(2, snapped + new Vector2(oHalfW * 0.85f, 0f));
-            fRight = joy.Value;
-            Vector2 fDown = Vector2.zero;
+            Vector2 fRight = joy.Value;
             joy.ExternalDrag(2, snapped + new Vector2(0f, -oHalfH * 0.85f));
-            fDown = joy.Value;
-            bool zoneHit = joy.ContainsScreenPoint(floatTouch);
+            Vector2 fDown = joy.Value;
             joy.ExternalPointerUp(2);
-            Debug.Log($"[Verify][Floating] touch={floatTouch} snappedCenter={snapped} zoneContains={zoneHit} dragRight=({fRight.x:F3},{fRight.y:F3}) dragDown=({fDown.x:F3},{fDown.y:F3}) afterReleasePos={bg.anchoredPosition} rest={restPos} floating={joy.IsFloating}");
             if ((snapped - floatTouch).magnitude > 3f || fRight.x < 0.9f || fDown.y > -0.9f || (bg.anchoredPosition - restPos).magnitude > 0.5f)
                 throw new Exception("[Verify][Floating] FAILED floating joystick snap/return check");
             Debug.Log("[Verify][Floating] PASS: floating snap-to-touch, symmetric drag, return-to-rest verified!");
 
-            // ---------- 2. Day-1 state ----------
+            // ---------- 2. Populate live Day-1 state ----------
             ForgeEngine engine = new ForgeEngine();
             engine.StartNewRun();
             var starterTable = UnityEngine.Object.FindObjectOfType<StarterRelicTableStation>(true);
             var wallProb = UnityEngine.Object.FindObjectOfType<DiegeticWallProbBoard>(true);
             var calBoard = UnityEngine.Object.FindObjectOfType<DiegeticCalendarBoard>(true);
-            var anvilVis = UnityEngine.Object.FindObjectOfType<AnvilSwordVisual>(true);
+            var vendStation = UnityEngine.Object.FindObjectOfType<VendingMachineStation>(true);
+            var dragonStation = UnityEngine.Object.FindObjectOfType<DragonAltarStation>(true);
             var hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>(true);
 
             if (starterTable != null) starterTable.Refresh(engine);
             if (wallProb != null) wallProb.Refresh(engine);
             if (calBoard != null) calBoard.Refresh(engine);
-            if (anvilVis != null) { var sw = engine.GetSelectedSword(); anvilVis.UpdateSwordAppearance(sw, engine.IsFrenzyActiveOn(sw)); }
+            if (vendStation != null) vendStation.Refresh(engine);
+            if (dragonStation != null) dragonStation.Refresh(engine);
             if (hud != null)
             {
                 hud.Refresh(engine, WorkshopStation.AnvilAndProbBoard);
-                hud.SetContextualTarget(null, null, engine);
-                if (hud.bottomActionBarRect != null) hud.bottomActionBarRect.gameObject.SetActive(false);
+                if (hud.relicInspectCard != null) hud.relicInspectCard.SetActive(false);
             }
-            if (starterTable != null)
+
+            if (starterTable != null && starterTable.floatingCrystals != null)
             {
-                for (int i = 0; i < 3; i++)
+                for (int i = 0; i < starterTable.floatingCrystals.Length; i++)
                 {
                     string id = starterTable.GetRelicIdForSlot(i);
-                    string nm = starterTable.nameTexts != null && starterTable.nameTexts[i] != null ? starterTable.nameTexts[i].text : "?";
-                    Transform anchor = starterTable.floatingCrystals != null ? starterTable.floatingCrystals[i] : null;
-                    int kids = anchor != null ? anchor.childCount : -1;
-                    string kidName = kids > 0 ? anchor.GetChild(0).name : "-";
-                    int rends = anchor != null ? anchor.GetComponentsInChildren<Renderer>().Length : 0;
-                    Debug.Log($"[Verify][Relic] slot={i} id={id} meshKey={StarterRelicTableStation.GetRelicMeshKey(id)} plaque='{nm}' children={kids} firstChild={kidName} renderers={rends}");
+                    Transform tr = starterTable.floatingCrystals[i];
+                    int kids = tr != null ? tr.childCount : 0;
+                    string kidName = kids > 0 ? tr.GetChild(0).name : "none";
+                    int rends = tr != null ? tr.GetComponentsInChildren<Renderer>(true).Length : 0;
+                    Debug.Log($"[Verify][Relic] slot={i} id={id} meshKey={StarterRelicTableStation.GetRelicMeshKey(id)} children={kids} firstChild={kidName} renderers={rends}");
                 }
             }
 
+            // Switch HUD canvas to ScreenSpaceCamera so mainCam.Render() composites HUD cleanly into 1600x720 RT
             hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
             hudCanvas.worldCamera = mainCam;
             hudCanvas.planeDistance = 0.5f;
             Canvas.ForceUpdateCanvases();
-            DynamicGI.UpdateEnvironment();
 
-            // ---------- Screenshot 1: spawn view ----------
-            Capture(mainCam, rt, SpawnPath);
-
-            // ---------- Screenshot 2: aim at starter relic pedestal 0 ----------
             Transform rig = mainCam.transform.parent != null ? mainCam.transform.parent : mainCam.transform;
             Vector3 savedRigPos = rig.position;
             Quaternion savedRigRot = rig.rotation;
             Quaternion savedCamLocal = mainCam.transform.localRotation;
 
-            WorkshopInteractable target = null;
-            if (starterTable != null && starterTable.interactables != null && starterTable.interactables.Length > 0) target = starterTable.interactables[0];
-            if (target != null)
+            void Shoot(Vector3 pos, Vector3 lookAt, string filename, bool showRelicCard = false)
             {
-                Vector3 aimPoint = target.transform.position + new Vector3(0f, 0.42f, 0f);
-                // Stand a bit closer & face the pedestal so the center ray hits it.
-                Vector3 dir = aimPoint - rig.position; dir.y = 0f;
-                Vector3 standPos = aimPoint - dir.normalized * 1.9f;
-                standPos.y = rig.position.y;
-                rig.position = standPos;
-                Vector3 look = aimPoint - mainCam.transform.position;
-                rig.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);
+                rig.position = pos;
+                Vector3 dir = (lookAt - pos).normalized;
+                rig.rotation = Quaternion.LookRotation(dir, Vector3.up);
                 mainCam.transform.localRotation = Quaternion.identity;
-
-                // Real contextual raycast from screen center
-                Ray ray = mainCam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-                WorkshopInteractable aimed = null;
-                if (Physics.Raycast(ray, out RaycastHit hit, 6f)) aimed = hit.collider.GetComponentInParent<WorkshopInteractable>();
-                Debug.Log($"[Verify][Inspect] rig={rig.position} aimed={(aimed != null ? aimed.kind.ToString() + "#" + aimed.slotIndex : "none")} target={target.kind}#{target.slotIndex}");
-                if (hud != null) hud.SetContextualTarget(aimed ?? target, target, engine);
+                if (hud != null)
+                {
+                    if (showRelicCard && starterTable != null && starterTable.interactables != null && starterTable.interactables.Length > 1 && starterTable.interactables[1] != null)
+                    {
+                        hud.SetContextualTarget(starterTable.interactables[1], starterTable.interactables[1], engine);
+                    }
+                    else
+                    {
+                        hud.SetContextualTarget(null, null, engine);
+                        if (hud.relicInspectCard != null) hud.relicInspectCard.SetActive(false);
+                    }
+                }
                 Canvas.ForceUpdateCanvases();
-                if (hud != null && hud.relicInspectCard != null)
-                    Debug.Log($"[Verify][Inspect] cardActive={hud.relicInspectCard.activeSelf} name='{hud.relicInspectNameText?.text}' desc='{hud.relicInspectDescText?.text}'");
+                Capture(mainCam, rt, Path.Combine(OutDir, filename));
             }
-            Capture(mainCam, rt, InspectPath);
 
+            // Shot 1: Anvil Forging Station (Spawn POV facing North +Z — Calendar + ProbBoard + Anvil + Sword + Hammer + Arched Door edge)
+            Canvas.ForceUpdateCanvases();
+            Capture(mainCam, rt, Path.Combine(OutDir, "v18_01_anvil_1600x720.png"));
+
+            // Shot 2: Arched Wooden Door + Stone Arch Furnace (facing NE, matching ref_02_furnace.jpg)
+            Shoot(new Vector3(0.55f, 1.66f, 0.85f), new Vector3(2.35f, 1.42f, 3.45f), "v18_02_furnace_1600x720.png");
+
+            // Shot 3: Relic Vending Machine on South Wall (with Dragon Cage & 3 red marks peeking left, matching ref_03_vending.jpg)
+            Shoot(new Vector3(-1.15f, 1.66f, -0.35f), new Vector3(-1.35f, 1.48f, -3.55f), "v18_03_vending_1600x720.png");
+
+            // Shot 4: West Wall 2-Tier 8-Slot Wooden Relic Shelf + 抽签表 + sculpted 3D relics + 2D inspect card (matching ref_04_relic.jpg)
+            Shoot(new Vector3(-1.25f, 1.66f, 1.35f), new Vector3(-3.72f, 1.56f, 1.35f), "v18_04_relic_1600x720.png", true);
+
+            // Shot 5: East Wall Ghost Merchant + Furnace on left + SE Dragon Bell corner on right (matching ref_05_ghost_merchant.jpg)
+            Shoot(new Vector3(0.35f, 1.66f, -0.65f), new Vector3(3.45f, 1.40f, -0.75f), "v18_05_ghost_merchant_1600x720.png");
+
+            // Shot 6: South Wall Dragon Cage / Tribute Window + Gold Bell left + 3 Red Marks + Vending edge right (matching ref_06_dragon_tribute.jpg)
+            Shoot(new Vector3(1.55f, 1.66f, -0.75f), new Vector3(1.45f, 1.52f, -3.72f), "v18_06_dragon_tribute_1600x720.png");
+
+            // Restore camera rig & canvas
             rig.position = savedRigPos;
             rig.rotation = savedRigRot;
             mainCam.transform.localRotation = savedCamLocal;

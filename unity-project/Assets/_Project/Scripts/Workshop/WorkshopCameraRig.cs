@@ -21,8 +21,8 @@ namespace ForgeTax.Workshop
     public sealed class WorkshopCameraRig : MonoBehaviour
     {
         [Header("First-Person Spawn & Movement")]
-        [SerializeField] private Vector3 _spawnPosition = new Vector3(0.05f, 1.66f, -0.88f);
-        [SerializeField] private float _spawnYaw = 2f;
+        [SerializeField] private Vector3 _spawnPosition = new Vector3(-0.62f, 1.66f, 0.22f);
+        [SerializeField] private float _spawnYaw = 0f;
         [SerializeField] private float _spawnPitch = 5f;
         [SerializeField] private float _moveSpeed = 2.65f;
         [SerializeField] private float _lookSensitivity = 0.22f;
@@ -30,26 +30,26 @@ namespace ForgeTax.Workshop
         [SerializeField] private float _maxPitch = 45f;
 
         [Header("Workshop Walkable Bounds")]
-        [SerializeField] private float _minX = -2.55f;
-        [SerializeField] private float _maxX = 2.25f;
-        [SerializeField] private float _minZ = -2.05f;
-        [SerializeField] private float _maxZ = 2.55f;
+        [SerializeField] private float _minX = -2.45f;
+        [SerializeField] private float _maxX = 2.35f;
+        [SerializeField] private float _minZ = -1.70f;
+        [SerializeField] private float _maxZ = 1.60f;
 
         [Header("FOV & Feel")]
         [SerializeField] private float _baseFov = 54f;
         [SerializeField] private float _frenzyFov = 58f;
         [SerializeField] private float _fovSmoothSpeed = 7f;
 
-        // Station anchor points in world XZ for proximity/look context detection
+        // Station anchor points in world XZ (1:1 Steam ForgeTax room topology)
         private static readonly Vector2[] StationAnchorsXZ = new Vector2[]
         {
-            new Vector2(0.0f, 2.0f),   // AnvilAndProbBoard (North)
-            new Vector2(-3.3f, -0.7f), // FurnaceAndCalendar (West)
-            new Vector2(0.0f, -3.2f),  // DragonAltarAndBell (South)
-            new Vector2(3.2f, -0.4f)   // VendingAndGhost (East)
+            new Vector2(-0.74f, 2.48f),  // AnvilAndProbBoard (North)
+            new Vector2(3.48f, 1.85f),   // Furnace (East-North)
+            new Vector2(1.55f, -3.72f),  // DragonAltarAndBell (South-East)
+            new Vector2(-1.68f, -3.55f)  // VendingMachine (South-West)
         };
 
-        private static readonly float[] QuickFocusYaws = new float[] { 0f, -90f, 180f, 90f };
+        private static readonly float[] QuickFocusYaws = new float[] { 0f, 90f, 180f, -155f };
 
         private Camera _cam;
         private WorkshopStation _currentStation = WorkshopStation.AnvilAndProbBoard;
@@ -194,10 +194,8 @@ namespace ForgeTax.Workshop
             pos.x = Mathf.Clamp(pos.x, _minX, _maxX);
             pos.z = Mathf.Clamp(pos.z, _minZ, _maxZ);
 
-            // Soft push-out from Anvil footprint around (0.0, 2.0)
-            pos = PushOutFromBox(pos, new Vector2(0.0f, 2.0f), new Vector2(0.95f, 0.65f));
-            // Soft push-out from Starter Relic Table footprint around (1.75, 2.05)
-            pos = PushOutFromBox(pos, new Vector2(1.75f, 2.05f), new Vector2(0.95f, 0.65f));
+            // Soft push-out from Anvil footprint on North Wall (-0.74, 2.48)
+            pos = PushOutFromBox(pos, new Vector2(-0.74f, 2.48f), new Vector2(1.00f, 0.65f));
             return pos;
         }
 
