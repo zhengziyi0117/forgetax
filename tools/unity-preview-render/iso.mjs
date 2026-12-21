@@ -6,7 +6,7 @@ renderer.setSize(640,640); renderer.setPixelRatio(1);
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x1a1a1e);
 const camera = new THREE.PerspectiveCamera(35,1,0.05,50);
-camera.position.set(0.8, 0.9, 2.2); camera.lookAt(0.15,0.15,0);
+camera.position.set(1.15, 1.35, 1.55); camera.lookAt(0.15, 0.08, 0); // 3/4 top so silhouette width reads
 scene.add(new THREE.AmbientLight(0xffffff, 0.55));
 const L = new THREE.DirectionalLight(0xffffff, 1.1); L.position.set(2,3,2); scene.add(L);
 const L2 = new THREE.DirectionalLight(0xffccaa, 0.5); L2.position.set(-2,1,1); scene.add(L2);
@@ -64,6 +64,7 @@ sword.position.sub(center);
 const s = 1.6 / Math.max(size.x, size.y, size.z);
 sword.scale.setScalar(s);
 scene.add(sword);
-const grid=new THREE.GridHelper(3,12,0x444444,0x333333); grid.position.y=-0.7; scene.add(grid);
+sword.rotation.x = 0.55; // 3/4 top — broad face readable
+const grid=new THREE.GridHelper(3,12,0x444444,0x333333); grid.position.y=-0.55; scene.add(grid);
 renderer.render(scene,camera);
 window.__RENDER_DONE=true;

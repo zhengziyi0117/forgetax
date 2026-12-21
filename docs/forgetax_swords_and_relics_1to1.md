@@ -45,3 +45,9 @@ worn_whetstone、inspection_stamp、sealing_stone、echo_hammer、sleeping_ember
 - /workspace/unity-preview-v2-swordform.png — 棺盖巨剑 +12
 - /workspace/unity-preview-v2-dragon.png — 龙眼 / 售卖机
 - （附加）/workspace/unity-preview-v2-coral.png — 珊瑚祭坛剑 +21 彩虹大成功光效
+
+
+## 遗物与核心数值核对（2026-12-21 审计）
+
+完整逐遗物表与票堆模型说明见工作区 \`/workspace/forgetax_audit/relic_audit.md\`（只读审查）与 \`docs/forgetax_data.md\`。
+本文件自 \`0a3f63e\` 起即为 47 行短笔记；git 历史中无更长版本可恢复。核心修复已落入 \`ForgeEngine\`/\`ForgeData\`（贡额表、大成功倍率、票堆稀释、商店过滤等）。

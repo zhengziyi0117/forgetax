@@ -85,9 +85,11 @@ namespace ForgeTax.Editor
             CreatePrimitive("Anvil_Top", PrimitiveType.Cube, anvilPh.transform, new Vector3(0, 0.85f, 0), new Vector3(1.15f, 0.32f, 0.48f), matIron);
 
             // Sword centered on anvil face (anvil at z=2); placeholder until form mesh swap
-            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(0.12f, 1.22f, 2.0f), out GameObject swordPh, stationAnvil.transform);
-            GameObject bladeObj = CreatePrimitive("SwordBlade", PrimitiveType.Cube, swordPh.transform, new Vector3(0.15f, 0.03f, 0f), new Vector3(1.05f, 0.05f, 0.14f), matBlade);
-            CreatePrimitive("SwordGuard", PrimitiveType.Cube, swordPh.transform, new Vector3(-0.38f, 0.03f, 0f), new Vector3(0.08f, 0.07f, 0.36f), matBrass);
+            GameObject swordRoot = CreateAnchorRoot("Sword", new Vector3(0.22f, 1.22f, 2.0f), out GameObject swordPh, stationAnvil.transform);
+            // Mild tip; OBJ meshes are flat Y-thick so workshop camera sees the broad face
+            swordPh.transform.localEulerAngles = new Vector3(22f, 0f, 0f);
+            GameObject bladeObj = CreatePrimitive("SwordBlade", PrimitiveType.Cube, swordPh.transform, new Vector3(0.15f, 0.03f, 0f), new Vector3(1.05f, 0.05f, 0.22f), matBlade);
+            CreatePrimitive("SwordGuard", PrimitiveType.Cube, swordPh.transform, new Vector3(-0.38f, 0.03f, 0f), new Vector3(0.08f, 0.07f, 0.42f), matBrass);
             CreatePrimitive("SwordHandle", PrimitiveType.Cylinder, swordPh.transform, new Vector3(-0.55f, 0.03f, 0f), new Vector3(0.06f, 0.16f, 0.06f), matWood, new Vector3(0, 0, 90));
 
             // Hammer rests clear of blade tip (right/up, no intersection at rest)
@@ -98,7 +100,7 @@ namespace ForgeTax.Editor
             // Spark particle system over anvil
             GameObject sparkObj = new GameObject("AnvilSparks");
             sparkObj.transform.SetParent(stationAnvil.transform, false);
-            sparkObj.transform.position = new Vector3(0f, 1.12f, 2.0f);
+            sparkObj.transform.position = new Vector3(0f, 1.22f, 2.0f);
             ParticleSystem sparks = sparkObj.AddComponent<ParticleSystem>();
             var mainPs = sparks.main;
             mainPs.playOnAwake = false;
@@ -146,7 +148,7 @@ namespace ForgeTax.Editor
             }
 
             // Single Glowing Red Vertical-Slit Dragon Eye
-            GameObject eyeBall = CreatePrimitive("DragonEye_Glow", PrimitiveType.Sphere, barsPh.transform, new Vector3(0f, 2.25f, -0.42f), new Vector3(0.55f, 0.34f, 0.12f), matDragonRed);
+            GameObject eyeBall = CreatePrimitive("DragonEye_Glow", PrimitiveType.Sphere, barsPh.transform, new Vector3(0f, 2.25f, -0.42f), new Vector3(0.55f, 0.34f, 0.22f), matDragonRed);
             GameObject pupil = CreatePrimitive("DragonEye_SlitPupil", PrimitiveType.Cube, eyeBall.transform, new Vector3(0f, 0f, 0.55f), new Vector3(0.22f, 0.85f, 0.25f), matPitchBlack);
             Light dragonEyeLight = CreateLight("DragonEye_RedLight", LightType.Point, new Vector3(0f, 2.25f, -2.9f), Vector3.zero, new Color(1f, 0.08f, 0.05f), 2.5f, 6.5f, stationDragon.transform);
 
@@ -335,7 +337,7 @@ namespace ForgeTax.Editor
                 bg.color = new Color(0.92f, 0.88f, 0.80f);
                 cal.dayCellBackgrounds[i] = bg;
 
-                Text txt = AddText(cell.transform, "Label", (i + 1).ToString(), font, 22, TextAnchor.MiddleCenter, new Color(0.14f, 0.12f, 0.10f), Vector2.zero, new Vector2(98, 78));
+                Text txt = AddText(cell.transform, "Label", (i + 1).ToString(), font, 22, TextAnchor.MiddleCenter, new Color(0.14f, 0.22f, 0.10f), Vector2.zero, new Vector2(98, 78));
                 cal.dayCellTexts[i] = txt;
             }
             return cal;
@@ -360,7 +362,7 @@ namespace ForgeTax.Editor
         {
             VendingMachineStation st = stationRoot.AddComponent<VendingMachineStation>();
             GameObject canvasObj = CreateWorldCanvas("VendingDisplay_Canvas", stationRoot.transform, new Vector3(2.62f, 1.65f, 0.55f), new Vector3(0f, 90f, 0f), new Vector2(620, 560), 0.0026f);
-            AddPanelBg(canvasObj.transform, new Color(0.07f, 0.10f, 0.12f, 0.95f));
+            AddPanelBg(canvasObj.transform, new Color(0.07f, 0.10f, 0.22f, 0.95f));
 
             AddText(canvasObj.transform, "Header", "遗物售卖机（仅收实体剑 · 不收金币）", font, 22, TextAnchor.MiddleCenter, new Color(0.55f, 0.88f, 1f), new Vector2(0, 238), new Vector2(580, 42));
             st.swordCoinCounterText = AddText(canvasObj.transform, "CoinCounter", "00", font, 46, TextAnchor.MiddleCenter, new Color(0.32f, 1f, 0.45f), new Vector2(-190, 165), new Vector2(150, 74));
@@ -452,7 +454,7 @@ namespace ForgeTax.Editor
             // Modal 4: Day 24 Dragon Boss
             hud.bossPanel = CreateModalBox(canvasObj.transform, "DragonBossModal", "第 24 天 · 巨龙终局战", font, new Vector2(680, 290));
             hud.bossStatusText = AddText(hud.bossPanel.transform, "BossStatus", "", font, 21, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.72f), new Vector2(0, 25), new Vector2(620, 96));
-            hud.bossSlashButton = CreateButton(hud.bossPanel.transform, "BossSlashBtn", "挥剑斩龙 [Space]", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-145, -78), new Vector2(250, 56), new Color(0.75f, 0.22f, 0.12f, 0.96f), out _);
+            hud.bossSlashButton = CreateButton(hud.bossPanel.transform, "BossSlashBtn", "挥剑斩龙 [Space]", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-145, -78), new Vector2(250, 56), new Color(0.75f, 0.22f, 0.22f, 0.96f), out _);
             hud.bossUltButton = CreateButton(hud.bossPanel.transform, "BossUltBtn", "+30 终极弑龙斩 (×3)", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(145, -78), new Vector2(250, 56), new Color(0.86f, 0.65f, 0.10f, 0.96f), out _);
             hud.bossPanel.SetActive(false);
 

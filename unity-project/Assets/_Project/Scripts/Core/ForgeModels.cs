@@ -212,6 +212,10 @@ namespace ForgeTax.Core
         public bool FirstStrikeDone;
         public bool BoundIdolTriggered;
         public int DopamineStacks;
+        public int DawnInheritBreakLevels;
+        public int BoundIdolMask;
+        public int StrikesResolved;
+        public bool SkipNextEternalSeedHold;
         public int EchoPending;
         public long PeakValue;
         public bool OnAltar;
@@ -270,6 +274,10 @@ namespace ForgeTax.Core
                 FirstStrikeDone = FirstStrikeDone,
                 BoundIdolTriggered = BoundIdolTriggered,
                 DopamineStacks = DopamineStacks,
+                DawnInheritBreakLevels = DawnInheritBreakLevels,
+                BoundIdolMask = BoundIdolMask,
+                StrikesResolved = StrikesResolved,
+                SkipNextEternalSeedHold = SkipNextEternalSeedHold,
                 EchoPending = EchoPending,
                 PeakValue = PeakValue,
                 OnAltar = OnAltar,
@@ -287,6 +295,7 @@ namespace ForgeTax.Core
     {
         public string RelicId;
         public bool Bought;
+        public int DisplayedFateOutcome;
     }
 
     [Serializable]
@@ -317,6 +326,7 @@ namespace ForgeTax.Core
     public sealed class GhostMerchantState
     {
         public bool Active;
+        public int DisplaySlots = 4;
         public Dictionary<string, int> Stock = new Dictionary<string, int>();
     }
 
@@ -362,6 +372,7 @@ namespace ForgeTax.Core
 
         public int PendingInheritLevel;
         public int PendingInheritPips;
+        public int PendingDawnBreakLevels;
         public bool PendingHungryMolar;
         public FrenzyState Frenzy = new FrenzyState();
     }
@@ -418,13 +429,16 @@ namespace ForgeTax.Core
         public double RoyalChangeCredit;
         public int TaxTallyCredits;
         public int ChrysalisDaysLeft;
-        public bool TwoFacedAltarBreak; // alternates
+        public bool TwoFacedAltarBreak; // alternates: true=Break, false=Great
+        public bool PendingTwoFacedForce;
         public int CrystalBallCharges;
+        public int CrystalBallReveal = -1;
         public int SplitTwinMirrorCount;
         public double LastRelicValueBonus;
         public int SmithWillLeft = 2;
         public int PendingInheritLevel;
         public int PendingInheritPips;
+        public int PendingDawnBreakLevels;
         public bool PendingHungryMolar;
         public bool TwinMoldUsedToday;
         public bool MirrorAnvilUsedRun;

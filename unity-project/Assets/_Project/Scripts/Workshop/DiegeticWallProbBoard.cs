@@ -39,8 +39,9 @@ namespace ForgeTax.Workshop
                 else
                 {
                     long val = engine.GetSwordValue(sw);
-                    string tier = ForgeData.GetSwordTierTitle(sw.Level);
-                    headerText.text = $"+{sw.Level} {tier}   |   {ForgeData.FormatGold(val)} G";
+                    var form = sw.GetCurrentForm();
+                    string formName = form != null && !string.IsNullOrEmpty(form.NameZh) ? form.NameZh : (form != null ? form.NameEn : ForgeData.GetSwordTierTitle(sw.Level));
+                    headerText.text = $"{formName}  +{sw.Level}   |   {ForgeData.FormatGold(val)} G";
                 }
             }
 

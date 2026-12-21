@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace ForgeTax.Core
 {
-    public enum SwordSource : byte { Delivered = 0, Merchant = 1 }
+    public enum SwordSource : byte { Delivered = 0, Merchant = 1, Dragon = 2, Chrysalis = 3 }
     public enum DeliveryLane : byte { CitadelHoly = 0, SawDragon = 1, RuneSplit = 2, None = 255 }
     public enum SwordFamily : byte
     {

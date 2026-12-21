@@ -13,6 +13,8 @@ namespace ForgeTax.Core
         public const int BaseSwordValue = 320;
         public const double BaseValueMult = 1.5;
         public const double GreatSuccessMult = 2.5;
+        /// <summary>Per-level value growth; Great stores excess GreatSuccessMult / Growth^levelGain.</summary>
+        public const double ValueGrowth = 1.5;
         public const int MaxRelicSlots = 8;
         public const int MaxDragonRage = 3;
         public const int ContractDays = 24;
@@ -22,7 +24,7 @@ namespace ForgeTax.Core
         public const int DailyMorningSwords = 3;
         public const int DragonBossMaxHp = 4000;
         public const int PlayerBossMaxHp = 1000;
-        public const int GlassHourglassGreatLevels = 3; // Configurable: 3 per relic list (5 per frenzy guide)
+        public const int GlassHourglassGreatLevels = 5; // Frenzy great = +5 total levels (guide verified)
         public const string WeChatAppId = "wx8e52128359dceac9";
         public const string GameTitle = "铁匠造剑铺";
 
@@ -73,28 +75,28 @@ namespace ForgeTax.Core
         {
             1800,    // Day 1
             2100,    // Day 2
-            2600,    // Day 3 (Ghost Merchant)
-            3400,    // Day 4
-            4600,    // Day 5
-            6400,    // Day 6 (Ghost Merchant)
-            9200,    // Day 7
+            2600,    // Day 3
+            3350,    // Day 4
+            4350,    // Day 5
+            5700,    // Day 6
+            8700,    // Day 7
             13200,   // Day 8
-            24000,   // Day 9 (Ghost Merchant)
-            39000,   // Day 10
-            64000,   // Day 11
-            98000,   // Day 12 (Ghost Merchant)
-            148000,  // Day 13
-            215000,  // Day 14
-            300000,  // Day 15 (Ghost Merchant)
+            21000,   // Day 9
+            32000,   // Day 10
+            49000,   // Day 11
+            75000,   // Day 12
+            115000,  // Day 13
+            175000,  // Day 14
+            265000,  // Day 15
             400000,  // Day 16
-            550000,  // Day 17
-            750000,  // Day 18 (Ghost Merchant)
-            1000000, // Day 19
-            1300000, // Day 20
-            1700000, // Day 21 (Ghost Merchant)
-            2250000, // Day 22
-            3000000, // Day 23
-            4000000  // Day 24 (Ghost Merchant + Dragon Boss Finale)
+            580000,  // Day 17
+            800000,  // Day 18
+            1100000, // Day 19
+            1450000, // Day 20
+            1900000, // Day 21
+            2450000, // Day 22
+            3150000, // Day 23
+            4000000  // Day 24
         };
 
         /// <summary>
@@ -269,14 +271,8 @@ namespace ForgeTax.Core
                 "On purchase, permanently…", "On purchase, permanently remove 1 base ticket of the displayed result for this run. Consumed immediately; takes no relic slot."),
             new RelicDef("dopamine_syringe", "多巴胺注射器", RelicArchetype.Deck, RelicRarity.Legendary, 4, 16, true, "多",
                 "Only Break and Great tic…", "Only Break and Great tickets remain during Frenzy. Frenzy's innate protection from Break is lost. Each uninterrupted strike: speed +5%, Break chance -5%. Each stacks up to 50%. Pausing resets both."),
-            new RelicDef("twin_mold", "双剑铸模", RelicArchetype.Duplicate, RelicRarity.Rare, 3, 2, false, "模",
-                "每日一次复制锤击", "【扩展】每日一次：下一次成功/大成功额外再结算一次同结果等级。"),
-            new RelicDef("mirror_anvil", "镜面铁砧", RelicArchetype.Duplicate, RelicRarity.Legendary, 4, 8, false, "镜",
-                "每局一次完美复刻", "【扩展】每局一次：完整复制当前剑（同等级/倍率/附加值）到剑架；若满位改为获得 50% 金币。")
         };
 
-        /// <summary>Day 1 starter relic pool (all 1-sword-coin Day-2-unlocked original relics).</summary>
-        /// <summary>Day 1 starter 3-pick-1 pool (verified original fixed 8).</summary>
         public static readonly string[] StarterPoolIds = new string[]
         {
             "bent_nail",
@@ -333,6 +329,15 @@ namespace ForgeTax.Core
             return GhostItemMap.TryGetValue(id, out var def) ? def : null;
         }
 
+        public static readonly double[] BreakCurve = new double[] { 0, 0.018, 0.059, 0.129, 0.248, 0.297, 0.347, 0.383, 0.418, 0.443, 0.467, 0.491, 0.505, 0.519, 0.532, 0.545, 0.558, 0.576, 0.594, 0.612, 0.63, 0.639, 0.648, 0.657, 0.666, 0.675, 0.684, 0.693, 0.702, 0.711, 0.72, 0.721820821492, 0.723634347243, 0.725440547198, 0.727239392142, 0.729030853696, 0.730814904317, 0.732591517293, 0.734360666741, 0.736122327604, 0.737876475648, 0.739623087456, 0.741362140428, 0.743093612775, 0.744817483516, 0.746533732472, 0.748242340267, 0.749943288317, 0.751636558829, 0.753322134799, 0.755, 0.756472843627, 0.757939671825, 0.759400474972, 0.760855243902, 0.762303969911, 0.763746644749, 0.765183260617, 0.766613810167, 0.768038286498, 0.769456683151, 0.770868994108, 0.772275213787, 0.773675337043, 0.775069359159, 0.776457275848, 0.777839083245, 0.779214777909, 0.780584356814, 0.781947817351, 0.783305157319, 0.784656374928, 0.786001468789, 0.787340437916, 0.788673281718, 0.79, 0.791267456313, 0.79252927187, 0.7937854475, 0.795035984356, 0.796280883909, 0.797520147946, 0.798753778566, 0.799981778178, 0.801204149499, 0.802420895547, 0.803632019644, 0.804837525406, 0.806037416745, 0.807231697865, 0.808420373257, 0.809603447697, 0.810780926244, 0.811952814235, 0.813119117282, 0.81427984127, 0.815434992355, 0.816584576957, 0.81772860176, 0.818867073708, 0.82, 0.821057710371, 0.822110553791, 0.823158536805, 0.824201666146, 0.825239948737, 0.826273391682, 0.827302002269, 0.828325787967, 0.829344756423, 0.830358915457, 0.831368273066, 0.832372837414, 0.833372616836, 0.834367619834, 0.835357855073, 0.836343331381, 0.837324057744, 0.838300043306, 0.839271297368, 0.840237829382, 0.841199648952, 0.842156765828, 0.84310918991, 0.844056931239, 0.845, 0.845934310656, 0.846864010101, 0.847789108793, 0.84870961732, 0.849625546399, 0.850536906874, 0.851443709712, 0.852345966004, 0.853243686962, 0.854136883914, 0.855025568306, 0.855909751698, 0.856789445762, 0.85766466228, 0.858535413143, 0.859401710348, 0.860263565994, 0.861120992286, 0.861974001526, 0.862822606115, 0.863666818553, 0.86450665143, 0.865342117432, 0.866173229334, 0.867, 0.867763643359, 0.868523567026, 0.869279781489, 0.870032297298, 0.87078112506, 0.871526275442, 0.872267759167, 0.873005587013, 0.873739769815, 0.874470318457, 0.875197243877, 0.875920557064, 0.876640269057, 0.87735639094, 0.878068933848, 0.878777908961, 0.879483327501, 0.880185200737, 0.880883539979, 0.881578356579, 0.882269661928, 0.882957467457, 0.883641784636, 0.88432262497, 0.885, 0.885635857412, 0.886268650856, 0.886898390107, 0.887525084962, 0.888148745243, 0.888769380796, 0.889387001489, 0.890001617213, 0.890613237879, 0.891221873421, 0.89182753379, 0.892430228958, 0.893029968914, 0.893626763665, 0.894220623236, 0.894811557666, 0.895399577011, 0.895984691343, 0.896566910746, 0.897146245317, 0.897722705168, 0.898296300423, 0.898867041214, 0.899434937688, 0.9, 0.900165893752, 0.900331542774, 0.900496947325, 0.900662107666, 0.900827024058, 0.900991696759, 0.90115612603, 0.901320312132, 0.901484255325, 0.901647955869, 0.901811414024, 0.901974630052, 0.902137604212, 0.902300336765, 0.902462827972, 0.902625078093, 0.90278708739, 0.902948856123, 0.903110384552, 0.903271672939, 0.903432721544, 0.903593530629, 0.903754100454, 0.90391443128, 0.904074523369, 0.904234376982, 0.904393992379, 0.904553369822, 0.904712509571, 0.904871411889, 0.905030077036, 0.905188505274, 0.905346696863, 0.905504652066, 0.905662371144, 0.905819854357, 0.905977101967, 0.906134114236, 0.906290891425, 0.906447433795, 0.906603741609, 0.906759815126, 0.90691565461, 0.90707126032, 0.90722663252, 0.907381771469, 0.90753667743, 0.907691350665, 0.907845791434, 0.908, 0.908144944192, 0.908289683091, 0.908434216916, 0.908578545886, 0.908722670218, 0.90886659013, 0.909010305841, 0.909153817568, 0.90929712553, 0.909440229945, 0.90958313103, 0.909725829005, 0.909868324086, 0.910010616493, 0.910152706443, 0.910294594154, 0.910436279844, 0.910577763732, 0.910719046034, 0.91086012697, 0.911001006758, 0.911141685614, 0.911282163758, 0.911422441407, 0.911562518779, 0.911702396092, 0.911842073564, 0.911981551412, 0.912120829855, 0.91225990911, 0.912398789395, 0.912537470928, 0.912675953927, 0.912814238609, 0.912952325192, 0.913090213894, 0.913227904932, 0.913365398524, 0.913502694887, 0.91363979424, 0.913776696799, 0.913913402782, 0.914049912406, 0.91418622589, 0.91432234345, 0.914458265303, 0.914593991668, 0.914729522761, 0.914864858799 };
+
+        public static double GetBaseBreakRate(int level)
+        {
+            int lv = Math.Max(0, level);
+            if (lv < BreakCurve.Length) return BreakCurve[lv];
+            return BreakCurve[BreakCurve.Length - 1];
+        }
+
         public static TicketRow GetBaseTickets(int level)
         {
             int lv = Math.Max(0, level);
@@ -341,14 +346,62 @@ namespace ForgeTax.Core
                 return BaseTicketTable[lv];
             }
 
-            // Endless mode extrapolation above +30 (capped at 82% shatter)
-            int shatter = Math.Min(820, 720 + (lv - 30) * 8);
-            int rem = 1000 - shatter;
-            int damage = (rem * 3) / 21;
-            int maintain = (rem * 5) / 21;
-            int success = (rem * 11) / 21;
-            int great = rem - damage - maintain - success;
-            return new TicketRow(shatter, damage, maintain, success, great);
+            // Endless: break curve from grades.json (82% at +100, continues past)
+            double p = GetBaseBreakRate(lv);
+            return AllocateTicketsFromWeights(9, 3, 5, 11, 2, p);
+        }
+
+        /// <summary>Ticket-pile model: breakWeight = breakTickets*(21/9)*p/(1-p); allocate 1000 by largest remainder.</summary>
+        public static TicketRow AllocateTicketsFromWeights(int breakTickets, int wDamage, int wMaintain, int wSuccess, int wGreat, double p)
+        {
+            if (p <= 0.0 || breakTickets <= 0)
+            {
+                return AllocateNonBreak(wDamage, wMaintain, wSuccess, wGreat);
+            }
+            if (p >= 0.999)
+            {
+                return new TicketRow(1000, 0, 0, 0, 0);
+            }
+            double breakWeight = breakTickets * (21.0 / 9.0) * (p / (1.0 - p));
+            return AllocateByLargestRemainder(new double[] { breakWeight, wDamage, wMaintain, wSuccess, wGreat });
+        }
+
+        private static TicketRow AllocateNonBreak(int wDamage, int wMaintain, int wSuccess, int wGreat)
+        {
+            int sum = wDamage + wMaintain + wSuccess + wGreat;
+            if (sum <= 0) return ZeroShatterTickets;
+            return AllocateByLargestRemainder(new double[] { 0, wDamage, wMaintain, wSuccess, wGreat });
+        }
+
+        private static TicketRow AllocateByLargestRemainder(double[] weights)
+        {
+            double total = 0;
+            for (int i = 0; i < weights.Length; i++) total += Math.Max(0, weights[i]);
+            if (total <= 0) return ZeroShatterTickets;
+            int[] floors = new int[weights.Length];
+            double[] frac = new double[weights.Length];
+            int used = 0;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                double exact = 1000.0 * Math.Max(0, weights[i]) / total;
+                floors[i] = (int)Math.Floor(exact);
+                frac[i] = exact - floors[i];
+                used += floors[i];
+            }
+            int rem = 1000 - used;
+            // assign remaining by largest fractional part; ties by lower index
+            while (rem > 0)
+            {
+                int best = 0;
+                for (int i = 1; i < frac.Length; i++)
+                {
+                    if (frac[i] > frac[best] + 1e-12) best = i;
+                }
+                floors[best]++;
+                frac[best] = -1; // consumed
+                rem--;
+            }
+            return new TicketRow(floors[0], floors[1], floors[2], floors[3], floors[4]);
         }
 
         public static long GetTributeTarget(int day)

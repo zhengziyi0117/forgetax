@@ -172,12 +172,23 @@ class Builder:
         self.bm.to_mesh(self.mesh)
         self.bm.free()
         self.mesh.update()
-        # normals
         bm2 = bmesh.new()
         bm2.from_mesh(self.mesh)
         bmesh.ops.recalc_face_normals(bm2, faces=bm2.faces)
+        # Soften boxy edges so batch forms read less like voxels
+        try:
+            edges = [e for e in bm2.edges if not e.is_boundary]
+            if edges:
+                bmesh.ops.bevel(bm2, geom=edges[: min(len(edges), 4000)], offset=0.006, segments=2, affect='EDGES')
+        except Exception:
+            pass
         bm2.to_mesh(self.mesh)
         bm2.free()
+        for p in self.mesh.polygons:
+            p.use_smooth = True
+        if hasattr(self.mesh, "use_auto_smooth"):
+            self.mesh.use_auto_smooth = True
+            self.mesh.auto_smooth_angle = math.radians(40)
         return self.obj
 
 def hilt(b, x_guard=-0.38, guard_w=0.24, guard_t=0.045, grip_len=0.24, grip_r=0.032,

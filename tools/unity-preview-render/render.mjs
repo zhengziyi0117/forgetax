@@ -191,8 +191,9 @@ scene.add(new THREE.HemisphereLight(0xffcf9a, 0x261a16, 1.1));
 if (view === 'anvil') {
   // === VIEW 1: ANVIL FORGING STATION (matches Steam ForgeTax ft-2!) ===
   // High angled view so sword broad face (XZ) reads like Steam ft-2 / ft-5
-  camera.position.set(0.10, 2.15, 1.95);
-  camera.lookAt(0.12, 1.30, 0.08);
+  // ForgeTax ft-2 framing: eye-level/slightly high, wall + calendar + board + anvil lower half
+  camera.position.set(0.05, 1.78, 2.20);
+  camera.lookAt(0.05, 1.32, -0.15);
 
   const keyLight = new THREE.PointLight(0xffa458, 5.2, 8.5, 1.5);
   keyLight.position.set(-0.9, 2.35, 1.3);
@@ -246,33 +247,26 @@ if (view === 'anvil') {
   const sc2 = new THREE.Vector3(); sb2.getCenter(sc2);
   const smin = sb2.min;
   swordObj.position.set(anvilCenterX - sc2.x, anvilTopY - smin.y, 0.02 - sc2.z);
-  swordObj.rotation.set(0.55, 0.0, 0.0);
+  // Slight tip only — meshes authored flat (Y=thick); camera height shows the broad face
+  swordObj.rotation.set(0.38, 0.0, 0.0); // tip so broad face (XZ) reads vs edge
   if (params.get('rainbow') === '1') {
-    // Soft rainbow glow — keep material colors readable (coral/ivory must still show)
-    swordObj.traverse(o => {
-      if (o.isMesh && o.material) {
-        const m = o.material.clone();
-        m.emissive = new THREE.Color(0xff88cc);
-        m.emissiveIntensity = 0.55;
-        o.material = m;
-      }
-    });
-    const rainbow = new THREE.PointLight(0xff88ee, 2.2, 4.0, 1.4);
-    rainbow.position.set(0.25, 1.65, 0.55);
+    // Soft rainbow rim lights only — do NOT tint base materials (ivory/coral must stay readable)
+    const rainbow = new THREE.PointLight(0xff88ee, 1.1, 3.5, 1.5);
+    rainbow.position.set(0.35, 1.75, 0.65);
     scene.add(rainbow);
-    const rainbow2 = new THREE.PointLight(0x66ffcc, 1.8, 4.0, 1.4);
-    rainbow2.position.set(-0.25, 1.55, 0.55);
+    const rainbow2 = new THREE.PointLight(0x66ffcc, 0.9, 3.5, 1.5);
+    rainbow2.position.set(-0.35, 1.65, 0.55);
     scene.add(rainbow2);
-    const rainbow3 = new THREE.PointLight(0xffee66, 1.4, 3.5, 1.5);
-    rainbow3.position.set(0.5, 1.7, 0.2);
+    const rainbow3 = new THREE.PointLight(0xffee66, 0.7, 3.0, 1.6);
+    rainbow3.position.set(0.55, 1.8, 0.15);
     scene.add(rainbow3);
   }
   scene.add(swordObj);
 
   // Hammer rests to the RIGHT of the anvil, raised so it does not clip the blade tip
-  hammerObj.position.set(1.85, 1.85, 0.55);
+  hammerObj.position.set(1.05, 1.38, 0.55);
   hammerObj.rotation.set(0.25, -0.55, -1.05);
-  hammerObj.scale.setScalar(0.95);
+  hammerObj.scale.setScalar(0.82);
   scene.add(hammerObj);
 
   furnaceObj.position.set(-2.85, 0.0, -0.85);
@@ -281,16 +275,16 @@ if (view === 'anvil') {
 
   // Wall-mounted Probability Blackboard (exact Steam ForgeTax ft-2 layout in Chinese!)
   const boardTex = makeCanvasTex(1024, 540, (ctx, w, h) => {
-    ctx.fillStyle = '#181412';
+    ctx.fillStyle = '#5a3d28';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#473c35';
+    ctx.strokeStyle = '#2a1810';
     ctx.lineWidth = 8;
     ctx.strokeRect(4, 4, w - 8, h - 8);
 
     // Header: Sword Name + Level
     ctx.fillStyle = '#f5f0e8';
     ctx.font = 'bold 54px sans-serif';
-    const formLabel = (params.get('label') || '百炼钢剑 · 寒光名剑');
+    const formLabel = (params.get('label') || '还算好用的铁剑');
     const formLevel = (params.get('level') || '+12');
     ctx.fillText(formLabel, 46, 86);
     ctx.textAlign = 'right';
@@ -306,10 +300,22 @@ if (view === 'anvil') {
     ctx.font = 'bold 30px sans-serif';
     ctx.fillText('大成功 +2  ·  ×2.5 永久倍率', 46, 198);
 
+    // Level-based tickets/value (ForgeTax base table)
+    const TICKETS = {
+      6:  [347,93,156,342,62, 3645],
+      12: [505,71,118,259,47, 41519],
+      21: [639,52,86,189,34, 1596123],
+    };
+    const lvNum = parseInt(String(formLevel).replace(/[^0-9]/g,''), 10) || 12;
+    const row = TICKETS[lvNum] || TICKETS[12];
+    const sum = row[0]+row[1]+row[2]+row[3]+row[4];
+    const pct = (n) => ((1000*n/sum)/10).toFixed(1) + '%';
+    const valStr = row[5].toLocaleString('en-US') + ' G';
+
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 72px sans-serif';
-    ctx.fillText('92,264 G', w - 46, 182);
+    ctx.fillText(valStr, w - 46, 182);
 
     // 10-pip Frenzy charge bar
     ctx.fillStyle = '#b8afa4';
@@ -320,13 +326,12 @@ if (view === 'anvil') {
       ctx.fillRect(w - 46 - (10 - i) * 34 + 6, 240, 26, 18);
     }
 
-    // 5 Probability Columns (exact +12 row from BaseTicketTable: 50.5 / 7.1 / 11.8 / 25.9 / 4.7)
     const cols = [
-      { label: '破坏', pct: '50.5%', color: '#ff5c5c', bar: '#e84848', w: 0.505 },
-      { label: '损伤', pct: '7.1%',  color: '#ffa94d', bar: '#f08c2b', w: 0.071 },
-      { label: '维持', pct: '11.8%', color: '#9be27a', bar: '#6cc955', w: 0.118 },
-      { label: '成功', pct: '25.9%', color: '#78d2ff', bar: '#47b8f5', w: 0.259 },
-      { label: '大成功', pct: '4.7%', color: '#f28cff', bar: '#e066ff', w: 0.047 },
+      { label: '破坏', pct: pct(row[0]), color: '#ff5c5c', bar: '#e84848', w: row[0]/sum },
+      { label: '损伤', pct: pct(row[1]), color: '#ffa94d', bar: '#f08c2b', w: row[1]/sum },
+      { label: '维持', pct: pct(row[2]), color: '#9be27a', bar: '#6cc955', w: row[2]/sum },
+      { label: '成功', pct: pct(row[3]), color: '#78d2ff', bar: '#47b8f5', w: row[3]/sum },
+      { label: '大成功', pct: pct(row[4]), color: '#f28cff', bar: '#e066ff', w: row[4]/sum },
     ];
     ctx.textAlign = 'center';
     const colW = (w - 92) / 5;
@@ -355,9 +360,9 @@ if (view === 'anvil') {
 
   const boardMesh = new THREE.Mesh(
     new THREE.BoxGeometry(1.48, 0.88, 0.05),
-    [mats.metal, mats.metal, mats.metal, mats.metal, new THREE.MeshBasicMaterial({ map: boardTex }), mats.metal]
+    [mats.oak, mats.oak, mats.oak, mats.oak, new THREE.MeshBasicMaterial({ map: boardTex }), mats.dark_wood]
   );
-  boardMesh.position.set(0.55, 1.95, -1.05);
+  boardMesh.position.set(0.42, 1.92, -1.05);
   scene.add(boardMesh);
 
   // Pinned 24-Day Paper Wall Calendar (left of board, matching ft-2!)
@@ -404,9 +409,32 @@ if (view === 'anvil') {
     new THREE.MeshStandardMaterial({ map: calTex, roughness: 0.9 })
   );
   // Fully left of the probability board so day columns 6/12/18/24 stay readable (ft-2 framing).
-  calMesh.position.set(-1.35, 2.20, -1.25);
+  calMesh.position.set(-1.78, 2.12, -1.42);
   calMesh.rotation.z = 0.03;
   scene.add(calMesh);
+
+  // Bottom-left diegetic gold counter (ft-2)
+  const goldTex = makeCanvasTex(512, 160, (ctx, w, h) => {
+    ctx.fillStyle = '#2a1c10';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#c9a227';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, w-8, h-8);
+    ctx.fillStyle = '#e8c84a';
+    ctx.font = 'bold 36px sans-serif';
+    ctx.fillText('持有金币', 28, 58);
+    ctx.fillStyle = '#fff6c8';
+    ctx.font = 'bold 64px sans-serif';
+    ctx.fillText('12,480 G', 28, 125);
+  });
+  const goldMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.55, 0.18, 0.04),
+    [mats.dark_wood, mats.dark_wood, mats.dark_wood, mats.dark_wood, new THREE.MeshBasicMaterial({ map: goldTex }), mats.dark_wood]
+  );
+  goldMesh.position.set(-1.15, 0.72, 0.85);
+  goldMesh.rotation.x = -0.55;
+  scene.add(goldMesh);
+
 
 } else {
   // === VIEW 2: DRAGON ALTAR BARS + RELIC VENDING MACHINE + GHOST MERCHANT (matches ft-1 + ft-3 + ft-4!) ===
