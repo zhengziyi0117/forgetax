@@ -64,12 +64,50 @@ const mats = {
     color: new THREE.Color(0x52565e), roughness: 0.52, metalness: 0.58, normalScale: new THREE.Vector2(0.9, 0.9)
   }),
   blade: new THREE.MeshStandardMaterial({
-    map: metalDiff, normalMap: metalNor, roughnessMap: metalRough,
-    color: new THREE.Color(0xc8d2e0), roughness: 0.28, metalness: 0.65, normalScale: new THREE.Vector2(0.35, 0.35)
+    color: new THREE.Color(0xd0d8e4), roughness: 0.28, metalness: 0.72
   }),
   brass: new THREE.MeshStandardMaterial({
     color: new THREE.Color(0xd9a844), roughness: 0.26, metalness: 0.68
   }),
+  iron: new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0x7a8088), roughness: 0.42, metalness: 0.7
+  }),
+  steel: new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xb8c0cc), roughness: 0.32, metalness: 0.75
+  }),
+  dark_iron: new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0x2a2c32), roughness: 0.48, metalness: 0.7
+  }),
+  rust: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x8c4824), roughness: 0.62, metalness: 0.45 }),
+  silver: new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xe8eef8), roughness: 0.18, metalness: 0.88
+  }),
+  oak: new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0xc49a5a), roughness: 0.78, metalness: 0.02
+  }),
+  dark_wood: new THREE.MeshStandardMaterial({
+    map: woodDiff, normalMap: woodNor, roughnessMap: woodRough,
+    color: new THREE.Color(0x3a2414), roughness: 0.88, metalness: 0.02
+  }),
+  grip: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x47301c), roughness: 0.8, metalness: 0.0 }),
+  wrap_red: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x8c2018), roughness: 0.7, metalness: 0.0 }),
+  gold: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xf2c238), roughness: 0.22, metalness: 0.92 }),
+  stone: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x808084), roughness: 0.9, metalness: 0.05 }),
+  coral: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xe03848), roughness: 0.55, metalness: 0.05 }),
+  ivory: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xede3cc), roughness: 0.42, metalness: 0.05 }),
+  teal: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x1f7a8c), roughness: 0.32, metalness: 0.45 }),
+  cyan: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x40e6fa), emissive: new THREE.Color(0x1aa0b8), emissiveIntensity: 0.6, roughness: 0.28, metalness: 0.2 }),
+  green: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x388433), roughness: 0.7, metalness: 0.0 }),
+  kelp: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x296629), roughness: 0.78, metalness: 0.0 }),
+  pink: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xd96b8c), roughness: 0.5, metalness: 0.05 }),
+  fish: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x6b8cad), roughness: 0.38, metalness: 0.4 }),
+  orange: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xe07a1e), roughness: 0.5, metalness: 0.05 }),
+  crystal: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x4dc7fa), emissive: new THREE.Color(0x2080c0), emissiveIntensity: 0.7, roughness: 0.15, metalness: 0.15 }),
+  navy: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x1a244f), roughness: 0.4, metalness: 0.45 }),
+  banner_blue: new THREE.MeshStandardMaterial({ color: new THREE.Color(0x2e52b8), roughness: 0.6, metalness: 0.05 }),
+  roof_red: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xb82919), roughness: 0.7, metalness: 0.0 }),
+  bone: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xe6dbc0), roughness: 0.55, metalness: 0.05 }),
+  yellow: new THREE.MeshStandardMaterial({ color: new THREE.Color(0xf2c726), roughness: 0.4, metalness: 0.2 }),
   ember: new THREE.MeshStandardMaterial({
     color: new THREE.Color(0xff4a0a), emissive: new THREE.Color(0xff3800), emissiveIntensity: 3.0, roughness: 0.6
   }),
@@ -152,8 +190,9 @@ scene.add(new THREE.HemisphereLight(0xffcf9a, 0x261a16, 1.1));
 
 if (view === 'anvil') {
   // === VIEW 1: ANVIL FORGING STATION (matches Steam ForgeTax ft-2!) ===
-  camera.position.set(0.05, 1.72, 2.15);
-  camera.lookAt(0.0, 1.38, -0.45);
+  // High angled view so sword broad face (XZ) reads like Steam ft-2 / ft-5
+  camera.position.set(0.10, 2.15, 1.95);
+  camera.lookAt(0.12, 1.30, 0.08);
 
   const keyLight = new THREE.PointLight(0xffa458, 5.2, 8.5, 1.5);
   keyLight.position.set(-0.9, 2.35, 1.3);
@@ -177,7 +216,7 @@ if (view === 'anvil') {
     : ('/Models/Swords/' + swordForm + '.obj');
   const [anvilObj, swordObj, hammerObj, furnaceObj] = await Promise.all([
     loadOBJ('/Models/Anvil.obj'),
-    loadOBJ(swordPath, { blade: mats.blade, metal: mats.blade }),
+    loadOBJ(swordPath),
     loadOBJ('/Models/Hammer.obj'),
     loadOBJ('/Models/Furnace.obj')
   ]);
@@ -186,31 +225,54 @@ if (view === 'anvil') {
   anvilObj.scale.setScalar(1.08);
   scene.add(anvilObj);
 
-  swordObj.position.set(-0.08, 1.26, 0.06);
-  swordObj.rotation.set(0.18, 0.0, 0.0);
-  swordObj.scale.setScalar(1.06);
+  // Center sword on anvil face (anvil top ~ y=1.15 after scale; face center x~0.12)
+  // Measure sword bounds and place so it sits ON the anvil, readable, no hammer intersection.
+  swordObj.updateMatrixWorld(true);
+  const sb = new THREE.Box3().setFromObject(swordObj);
+  const ssize = new THREE.Vector3(); sb.getSize(ssize);
+  const scenter = new THREE.Vector3(); sb.getCenter(scenter);
+  const anvilTopY = 1.22;
+  const anvilCenterX = 0.12;
+  // Scale large forms relative to anvil (~1.6 wide face); keep small forms readable
+  let sScale = 1.0;
+  if (ssize.x > 1.7) sScale = 1.55 / ssize.x;
+  else if (ssize.x < 1.0) sScale = 1.05;
+  // Tall forms (citadel/tree) shrink a bit so they don't explode the frame
+  if (ssize.y > 0.55) sScale = Math.min(sScale, 0.55 / ssize.y * 0.9);
+  swordObj.scale.setScalar(sScale);
+  swordObj.position.set(0, 0, 0);
+  swordObj.updateMatrixWorld(true);
+  const sb2 = new THREE.Box3().setFromObject(swordObj);
+  const sc2 = new THREE.Vector3(); sb2.getCenter(sc2);
+  const smin = sb2.min;
+  swordObj.position.set(anvilCenterX - sc2.x, anvilTopY - smin.y, 0.02 - sc2.z);
+  swordObj.rotation.set(0.55, 0.0, 0.0);
   if (params.get('rainbow') === '1') {
+    // Soft rainbow glow — keep material colors readable (coral/ivory must still show)
     swordObj.traverse(o => {
       if (o.isMesh && o.material) {
         const m = o.material.clone();
-        m.emissive = new THREE.Color(0xff66cc);
-        m.emissiveIntensity = 1.8;
-        m.color = new THREE.Color(0xaaffee);
+        m.emissive = new THREE.Color(0xff88cc);
+        m.emissiveIntensity = 0.55;
         o.material = m;
       }
     });
-    const rainbow = new THREE.PointLight(0xff88ee, 4.5, 4.0, 1.4);
-    rainbow.position.set(0.2, 1.55, 0.4);
+    const rainbow = new THREE.PointLight(0xff88ee, 2.2, 4.0, 1.4);
+    rainbow.position.set(0.25, 1.65, 0.55);
     scene.add(rainbow);
-    const rainbow2 = new THREE.PointLight(0x66ffcc, 3.5, 4.0, 1.4);
-    rainbow2.position.set(-0.3, 1.4, 0.5);
+    const rainbow2 = new THREE.PointLight(0x66ffcc, 1.8, 4.0, 1.4);
+    rainbow2.position.set(-0.25, 1.55, 0.55);
     scene.add(rainbow2);
+    const rainbow3 = new THREE.PointLight(0xffee66, 1.4, 3.5, 1.5);
+    rainbow3.position.set(0.5, 1.7, 0.2);
+    scene.add(rainbow3);
   }
   scene.add(swordObj);
 
-  hammerObj.position.set(0.84, 1.28, 0.24);
-  hammerObj.rotation.set(0.08, -0.22, -0.52);
-  hammerObj.scale.setScalar(1.12);
+  // Hammer rests to the RIGHT of the anvil, raised so it does not clip the blade tip
+  hammerObj.position.set(1.85, 1.85, 0.55);
+  hammerObj.rotation.set(0.25, -0.55, -1.05);
+  hammerObj.scale.setScalar(0.95);
   scene.add(hammerObj);
 
   furnaceObj.position.set(-2.85, 0.0, -0.85);
@@ -295,7 +357,7 @@ if (view === 'anvil') {
     new THREE.BoxGeometry(1.48, 0.88, 0.05),
     [mats.metal, mats.metal, mats.metal, mats.metal, new THREE.MeshBasicMaterial({ map: boardTex }), mats.metal]
   );
-  boardMesh.position.set(0.42, 1.92, -1.05);
+  boardMesh.position.set(0.55, 1.95, -1.05);
   scene.add(boardMesh);
 
   // Pinned 24-Day Paper Wall Calendar (left of board, matching ft-2!)
@@ -342,7 +404,7 @@ if (view === 'anvil') {
     new THREE.MeshStandardMaterial({ map: calTex, roughness: 0.9 })
   );
   // Fully left of the probability board so day columns 6/12/18/24 stay readable (ft-2 framing).
-  calMesh.position.set(-1.78, 2.12, -1.42);
+  calMesh.position.set(-1.35, 2.20, -1.25);
   calMesh.rotation.z = 0.03;
   scene.add(calMesh);
 

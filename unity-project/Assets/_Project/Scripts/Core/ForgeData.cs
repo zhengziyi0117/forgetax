@@ -276,18 +276,17 @@ namespace ForgeTax.Core
         };
 
         /// <summary>Day 1 starter relic pool (all 1-sword-coin Day-2-unlocked original relics).</summary>
+        /// <summary>Day 1 starter 3-pick-1 pool (verified original fixed 8).</summary>
         public static readonly string[] StarterPoolIds = new string[]
         {
-            "patched_apron",
-            "cracked_crown",
-            "black_knot",
-            "iron_comb",
-            "undertakers_chalice",
-            "broken_holy_sword",
-            "hungry_molar",
-            "double_knot",
             "bent_nail",
-            "golden_nail"
+            "worn_whetstone",
+            "iron_comb",
+            "black_knot",
+            "golden_nail",
+            "sealing_stone",
+            "undertakers_chalice",
+            "thorn_weight"
         };
 
         public static readonly GhostItemDef[] GhostItems = new GhostItemDef[]

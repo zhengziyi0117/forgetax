@@ -195,6 +195,24 @@ namespace ForgeTax.Core
         public bool PhoenixAshUsed;
         public bool UnyieldingUsed;
         public bool HungryMolarBuff;
+        public bool BlindDieGreatBoost;
+        public bool ClosedThirdEyeBoost;
+        public bool HeavyPaperweightBoost;
+        public int ScorchedStacks;
+        public int ConsecutiveGreats;
+        public int ConsecutiveHolds;
+        public int ConsecutiveSame;
+        public StrikeOutcome LastOutcome = StrikeOutcome.Maintain;
+        public int LittleWindBellStored;
+        public int SealingStoneHoldCount;
+        public int BronzeCogSuccesses;
+        public int CeaselessSuccesses;
+        public int EternalSeedHolds;
+        public int EternalSeedShields;
+        public bool FirstStrikeDone;
+        public bool BoundIdolTriggered;
+        public int DopamineStacks;
+        public int EchoPending;
         public long PeakValue;
         public bool OnAltar;
         public bool Inherited;
@@ -235,6 +253,24 @@ namespace ForgeTax.Core
                 PhoenixAshUsed = PhoenixAshUsed,
                 UnyieldingUsed = UnyieldingUsed,
                 HungryMolarBuff = HungryMolarBuff,
+                BlindDieGreatBoost = BlindDieGreatBoost,
+                ClosedThirdEyeBoost = ClosedThirdEyeBoost,
+                HeavyPaperweightBoost = HeavyPaperweightBoost,
+                ScorchedStacks = ScorchedStacks,
+                ConsecutiveGreats = ConsecutiveGreats,
+                ConsecutiveHolds = ConsecutiveHolds,
+                ConsecutiveSame = ConsecutiveSame,
+                LastOutcome = LastOutcome,
+                LittleWindBellStored = LittleWindBellStored,
+                SealingStoneHoldCount = SealingStoneHoldCount,
+                BronzeCogSuccesses = BronzeCogSuccesses,
+                CeaselessSuccesses = CeaselessSuccesses,
+                EternalSeedHolds = EternalSeedHolds,
+                EternalSeedShields = EternalSeedShields,
+                FirstStrikeDone = FirstStrikeDone,
+                BoundIdolTriggered = BoundIdolTriggered,
+                DopamineStacks = DopamineStacks,
+                EchoPending = EchoPending,
                 PeakValue = PeakValue,
                 OnAltar = OnAltar,
                 Inherited = Inherited,
@@ -323,6 +359,7 @@ namespace ForgeTax.Core
         public int GiantSpineShields;
         public bool WireSheathUsedToday;
         public int TwinCountToday;
+
         public int PendingInheritLevel;
         public int PendingInheritPips;
         public bool PendingHungryMolar;
@@ -366,6 +403,25 @@ namespace ForgeTax.Core
         public int GiantSpineShields;
         public bool WireSheathUsedToday;
         public int TwinCountToday;
+        public int WornVoucherRerollsLeft;
+        public int CollectorsHookUsedToday;
+        public int ExtraSwordsTomorrow;
+        public int UndertakerLedgerExtra;
+        public bool DragonsPardonUsed;
+        public int OssuaryTicketDestroy;
+        public int OssuaryTicketDamage;
+        public int OssuaryTicketMaintain;
+        public int OssuaryTicketSuccess;
+        public int OssuaryTicketGreat;
+        public int FateKnifeRemoved; // 0 none, 1-5 outcome
+        public int MerchantExtraOffers;
+        public double RoyalChangeCredit;
+        public int TaxTallyCredits;
+        public int ChrysalisDaysLeft;
+        public bool TwoFacedAltarBreak; // alternates
+        public int CrystalBallCharges;
+        public int SplitTwinMirrorCount;
+        public double LastRelicValueBonus;
         public int SmithWillLeft = 2;
         public int PendingInheritLevel;
         public int PendingInheritPips;

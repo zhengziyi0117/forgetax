@@ -429,6 +429,39 @@ namespace ForgeTax.Core.Tests
             }
             Check(original == 81, "81 original relics");
             Check(extras == 2, "2 duplication extras");
+
+
+            // Starter pool 1:1 (verified 8)
+            Check(ForgeData.StarterPoolIds.Length == 8, "Starter pool size 8");
+            var starterSet = new HashSet<string>(ForgeData.StarterPoolIds);
+            foreach (var id in new[] { "bent_nail", "worn_whetstone", "iron_comb", "black_knot", "golden_nail", "sealing_stone", "undertakers_chalice", "thorn_weight" })
+                Check(starterSet.Contains(id), "Starter contains " + id);
+            {
+                var eng0 = new ForgeEngine(new SystemRng(42));
+                eng0.StartNewRun();
+                Check(eng0.State.StarterRelicChoices.Count == 3, "Starter deals 3 choices");
+                foreach (var c in eng0.State.StarterRelicChoices)
+                    Check(starterSet.Contains(c), "Starter choice in pool: " + c);
+            }
+
+            // Unlock days
+            Check(ForgeData.GetRelic("cracked_crown").UnlockDay == 8, "裂冠 unlock day 8");
+            Check(ForgeData.GetRelic("glass_hourglass").UnlockDay == 8, "玻璃沙漏 unlock day 8");
+            Check(ForgeData.GetRelic("perfect_mana_core").UnlockDay == 16, "完美魔力核 unlock day 16");
+
+            // worn_whetstone / thorn / sealing present + ticket path runs
+            {
+                var eng = MakeEngine(7);
+                eng.State.Relics.Add("worn_whetstone");
+                var sw = eng.GetSelectedSword();
+                sw.PreheatLeft = 0;
+                var tickets = eng.GetEffectiveTickets(sw);
+                Check(tickets.Total == 1000, "worn_whetstone tickets still sum 1000");
+            }
+            Check(ForgeData.GetRelic("sealing_stone") != null, "sealing_stone present");
+            Check(ForgeData.GetRelic("thorn_weight") != null, "thorn_weight present");
+            Check(SwordForms.FormCount == 78, "78 sword forms");
+
             Check(ForgeData.GetRelic("worn_whetstone") != null, "worn_whetstone added");
             Check(ForgeData.GetRelic("worn_whetstone").Name == "磨损的砥石", "worn_whetstone ZH");
             Check(ForgeData.GetRelic("dopamine_syringe") != null, "dopamine_syringe added");
