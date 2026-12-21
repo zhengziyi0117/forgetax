@@ -84,7 +84,8 @@ namespace ForgeTax.Core
             float m = 1f;
             if (HasRelic("worn_grip")) m *= 1.15f;
             if (sw != null && IsFrenzyActiveOn(sw) && HasRelic("possessed_bellows")) m *= 1.25f;
-            if (sw != null && IsFrenzyActiveOn(sw) && HasRelic("dopamine_syringe")) m *= (1f + Math.Min(0.50f, sw.DopamineStacks * 0.05f));
+            // 多巴胺注射器: +5% speed per uninterrupted strike, only outside Frenzy
+            if (sw != null && !IsFrenzyActiveOn(sw) && HasRelic("dopamine_syringe")) m *= (1f + Math.Min(0.50f, sw.DopamineStacks * 0.05f));
             return m;
         }
 
@@ -108,10 +109,6 @@ namespace ForgeTax.Core
             double v = baseVal * gMult * vMult;
             if (HasRelic("iron_signet")) v *= 1.25;
             if (HasRelic("dragon_signet") && sword.Level >= 12) v *= 1.5;
-            if (HasRelic("split_twin_mirror") && State.LastRelicValueBonus > 0 && State.SplitTwinMirrorCount >= 2)
-            {
-                v *= (1.0 + State.LastRelicValueBonus);
-            }
             return Math.Max(1L, (long)Math.Round(v));
         }
 
@@ -147,6 +144,17 @@ namespace ForgeTax.Core
             return sword != null && State.Frenzy.Active && State.Frenzy.SwordId == sword.Id;
         }
 
+        /// <summary>
+        /// 流浪幽灵的账簿: number of Ghost Merchant display slots for the current visit.
+        /// 4 by default, 6 from the visit after the ledger is owned (set when the merchant arrives).
+        /// The UI must show at most this many offers. Returns 4 when the merchant is not visiting.
+        /// </summary>
+        public int GetGhostMerchantDisplaySlots()
+        {
+            int slots = State.GhostMerchant.DisplaySlots;
+            return slots > 0 ? slots : 4;
+        }
+
         public int GetRerollCost()
         {
             return 150 + State.RerollsToday * 100;
@@ -168,6 +176,7 @@ namespace ForgeTax.Core
             int inheritPips = 0;
             bool inherited = false;
             bool hungryBuff = false;
+            int dawnBreakLevels = 0;
 
             if (lv == 0 && (State.PendingInheritLevel > 0 || State.PendingInheritPips > 0))
             {
@@ -176,7 +185,12 @@ namespace ForgeTax.Core
                 State.PendingInheritLevel = 0;
                 State.PendingInheritPips = 0;
                 inherited = true;
-                if (State.PendingDawnBreakLevels > 0) { /* applied below after sword exists */ }
+                if (State.PendingDawnBreakLevels > 0)
+                {
+                    // 重获黎明的圣剑: inheriting sword keeps the broken sword's level for its -1.5%/level break reduction
+                    dawnBreakLevels = State.PendingDawnBreakLevels;
+                    State.PendingDawnBreakLevels = 0;
+                }
             }
             if (lv == 0 && State.PendingHungryMolar)
             {
@@ -214,6 +228,7 @@ namespace ForgeTax.Core
                 FrenzyPips = inheritPips,
                 HungryMolarBuff = hungryBuff,
                 Inherited = inherited,
+                DawnInheritBreakLevels = dawnBreakLevels,
                 Source = src,
                 Lane = ln,
                 FamilyBranch = branch & 1,
@@ -366,7 +381,10 @@ namespace ForgeTax.Core
             State.ShopRelics.Clear();
             for (int i = 0; i < ids.Count; i++)
             {
-                State.ShopRelics.Add(new ShopRelicSlot { RelicId = ids[i], Bought = false });
+                var shopSlot = new ShopRelicSlot { RelicId = ids[i], Bought = false };
+                // 削命之刃: each knife shows one result in the shop (which one is rolled when it is stocked)
+                if (ids[i] == "fate_carving_knife") shopSlot.DisplayedFateOutcome = 1 + _rng.NextInt(5);
+                State.ShopRelics.Add(shopSlot);
             }
         }
 
@@ -479,7 +497,7 @@ namespace ForgeTax.Core
                 if (HasRelic("lifetime_contract") && (sw.Source == SwordSource.Dragon || sw.Source == SwordSource.Chrysalis))
                     mult *= 0.80;
                 // 多巴胺叠层：每层破坏 −5%，上限 50%
-                if (HasRelic("dopamine_syringe") && sw.DopamineStacks > 0)
+                if (HasRelic("dopamine_syringe") && !inFrenzy && sw.DopamineStacks > 0)
                     mult *= (1.0 - Math.Min(0.50, sw.DopamineStacks * 0.05));
                 // 重获黎明的圣剑：继承剑破坏按碎剑等级每级 −1.5%，上限 50%
                 if (HasRelic("dawn_restored_holy_sword") && sw.DawnInheritBreakLevels > 0)
@@ -530,15 +548,23 @@ namespace ForgeTax.Core
 
         // -------------------- Preheat & Strike & Frenzy --------------------
 
+        /// <summary>Flat gold value bonus the most recent relic gave on the strike being resolved (for 裂开的双镜).</summary>
+        private double _strikeFlatRelicBonus;
+
+        /// <summary>
+        /// 多巴胺注射器: call when the player lets go of the hammer (or otherwise pauses hammering).
+        /// Resets the uninterrupted-strike stacks (speed and break reduction) on every sword.
+        /// </summary>
+        public ActionResult ReleaseHammer()
+        {
+            for (int i = 0; i < State.Swords.Count; i++) State.Swords[i].DopamineStacks = 0;
+            return ActionResult.Success("停手：多巴胺叠层已重置");
+        }
+
         private void ApplyRelicAfterOutcome(Sword sw, StrikeOutcome outcome, bool inFrenzy, bool isFirstStrikeOnSword, StrikeResult result)
         {
             if (outcome == sw.LastOutcome) sw.ConsecutiveSame++;
             else sw.ConsecutiveSame = 1;
-            if (HasRelic("split_twin_mirror"))
-            {
-                if (sw.ConsecutiveSame >= 2) { State.SplitTwinMirrorCount = 2; if (State.LastRelicValueBonus <= 0) State.LastRelicValueBonus = 0.15; }
-                else State.SplitTwinMirrorCount = 0;
-            }
 
             if (outcome == StrikeOutcome.Maintain)
             {
@@ -606,7 +632,7 @@ namespace ForgeTax.Core
 
                 if (HasRelic("scorched_charm") && !inFrenzy && outcome == StrikeOutcome.Success)
                     sw.ScorchedStacks = System.Math.Min(5, sw.ScorchedStacks + 1);
-                if (HasRelic("inspection_stamp")) sw.FlatBonusValue += 180;
+                if (HasRelic("inspection_stamp")) { sw.FlatBonusValue += 180; _strikeFlatRelicBonus = 180; }
                 if (HasRelic("echo_hammer") && _rng.NextDouble() < 0.30)
                 {
                     sw.Level += 1; LockFamilyIfReady(sw); sw.NotePeakLevel();
@@ -641,8 +667,6 @@ namespace ForgeTax.Core
                     sw.Level += 3; LockFamilyIfReady(sw); sw.NotePeakLevel();
                     result.RelicTriggered = AppendTrigger(result.RelicTriggered, "初次烙印：+3 级");
                 }
-                if (HasRelic("dopamine_syringe"))
-                    sw.DopamineStacks = System.Math.Min(10, sw.DopamineStacks + 1);
             }
 
             if (outcome == StrikeOutcome.Success || outcome == StrikeOutcome.GreatSuccess || outcome == StrikeOutcome.Maintain || outcome == StrikeOutcome.Damage)
@@ -650,7 +674,7 @@ namespace ForgeTax.Core
                 if (HasRelic("charcoal_pouch") && isFirstStrikeOnSword) { sw.BaseValue += 150; }
                 // iron_signet: shelf bonus in GetSwordValue
                 if (HasRelic("wax_effigy") && sw.ConsecutiveSame >= 2 && (sw.ConsecutiveSame % 2 == 0))
-                    sw.FlatBonusValue += 300;
+                    { sw.FlatBonusValue += 300; _strikeFlatRelicBonus = 300; }
                 if (HasRelic("bound_idol") && sw.Level >= 4 && (sw.Level % 4 == 0))
                 {
                     int thr = sw.Level / 4;
@@ -665,10 +689,17 @@ namespace ForgeTax.Core
 // dragon_signet: shelf bonus in GetSwordValue only
             }
 
-            if (HasRelic("dopamine_syringe") && outcome != StrikeOutcome.Destroy
-                && outcome != StrikeOutcome.Success && outcome != StrikeOutcome.GreatSuccess)
+            // 多巴胺注射器: outside Frenzy, each uninterrupted strike +1 stack (max 10 = 50%);
+            // stacks carry into Frenzy but give no bonus there; letting go of the hammer resets (ReleaseHammer).
+            if (HasRelic("dopamine_syringe") && !inFrenzy && outcome != StrikeOutcome.Destroy)
                 sw.DopamineStacks = System.Math.Min(10, sw.DopamineStacks + 1);
-            // dopamine stacks persist until shatter/day; -5% break/stack in tickets
+            // 裂开的双镜: on every 2nd identical result in a row (2nd, 4th, ...), repeat the last FLAT value bonus
+            // another relic gave on this strike. Nothing else paid out -> does nothing.
+            if (HasRelic("split_twin_mirror") && sw.ConsecutiveSame >= 2 && sw.ConsecutiveSame % 2 == 0 && _strikeFlatRelicBonus > 0)
+            {
+                sw.FlatBonusValue += _strikeFlatRelicBonus;
+                result.RelicTriggered = AppendTrigger(result.RelicTriggered, "裂开的双镜：重复 +" + ((long)Math.Round(_strikeFlatRelicBonus)) + " G");
+            }
             sw.LastOutcome = outcome;
             sw.FirstStrikeDone = true;
             long pv = GetSwordValue(sw);
@@ -773,6 +804,7 @@ namespace ForgeTax.Core
             }
 
             var snapshot = CaptureStrikeSnapshot();
+            _strikeFlatRelicBonus = 0;
             int reqPips = GetFrenzyRequiredPips();
             bool frenzyJustStarted = false;
 
@@ -940,6 +972,7 @@ namespace ForgeTax.Core
                     if (HasRelic("cracked_crown") && valBefore > valAfter)
                     {
                         sw.FlatBonusValue += (valBefore - valAfter) * 0.5;
+                        _strikeFlatRelicBonus = (valBefore - valAfter) * 0.5;
                     }
                 }
 
@@ -947,6 +980,7 @@ namespace ForgeTax.Core
                 if (HasRelic("patched_apron"))
                 {
                     sw.FlatBonusValue += 300.0;
+                    _strikeFlatRelicBonus = 300.0;
                 }
 
                 // 败王玉玺: store +1 level for next Great Success (unlimited)
@@ -1155,7 +1189,7 @@ namespace ForgeTax.Core
             if (HasRelic("undertakers_ledger") && sword.PeakLevel >= 7 && State.UndertakerLedgerExtra < 3) State.UndertakerLedgerExtra++;
             if (HasRelic("ossuary_kings_scabbard") && sword.PeakLevel >= 7) {
                 var prev = sword.LastOutcome;
-                if (sword.StrikesResolved > 1)
+                if (sword.StrikesResolved >= 1)
                 {
                     if (prev == StrikeOutcome.Destroy) State.OssuaryTicketDestroy++;
                     else if (prev == StrikeOutcome.Damage) State.OssuaryTicketDamage++;
@@ -1481,8 +1515,7 @@ namespace ForgeTax.Core
             {
                 if (HasRelic("dragons_pardon") && !State.DragonsPardonUsed)
                 {
-                    State.DragonsPardonUsed = true;
-                    State.Relics.Remove("dragons_pardon");
+                    TryConsumeDragonsPardon(); // rage 3 -> 2 ("lower Rage by 1")
                     State.DragonRage = ForgeData.MaxDragonRage - 1;
                 }
                 else
@@ -1743,6 +1776,50 @@ namespace ForgeTax.Core
             };
         }
 
+        /// <summary>
+        /// Advances the Day 24 dragon fight clock (dragon attacks, 120 s timer).
+        /// The Workshop must call this every frame while State.Boss.Active (UI follow-up).
+        /// </summary>
+        public void TickDragonBoss(float dt)
+        {
+            if (!State.Boss.Active || State.Boss.Victory || State.Boss.Defeat) return;
+            TickBoss(dt);
+        }
+
+        /// <summary>
+        /// 巨龙赦免状: "Prevent death once, lower Rage by 1, then vanish" — also covers the dragon fight.
+        /// Returns true if a held, unused pardon absorbed the death.
+        /// </summary>
+        private bool TryConsumeDragonsPardon()
+        {
+            if (!HasRelic("dragons_pardon") || State.DragonsPardonUsed) return false;
+            State.DragonsPardonUsed = true;
+            State.Relics.Remove("dragons_pardon");
+            State.DragonRage = Math.Max(0, State.DragonRage - 1);
+            return true;
+        }
+
+        /// <summary>Boss defeat: pardon restarts the fight (rematch with the same sword, full HP and timer); otherwise game over.</summary>
+        private void ResolveBossDefeat()
+        {
+            var b = State.Boss;
+            if (TryConsumeDragonsPardon())
+            {
+                b.Active = true;
+                b.Defeat = false;
+                b.PlayerHp = b.PlayerMaxHp;
+                b.TimeLeft = 120f;
+                b.DragonAtkTimer = 2.8f;
+                State.GameOver = false;
+                State.Phase = GamePhase.DragonBoss;
+                return;
+            }
+            b.Active = false;
+            b.Defeat = true;
+            State.GameOver = true;
+            State.Phase = GamePhase.GameOver;
+        }
+
         private void TickBoss(float dt)
         {
             var b = State.Boss;
@@ -1751,10 +1828,7 @@ namespace ForgeTax.Core
             b.TimeLeft -= dt;
             if (b.TimeLeft <= 0f)
             {
-                b.Active = false;
-                b.Defeat = true;
-                State.GameOver = true;
-                State.Phase = GamePhase.GameOver;
+                ResolveBossDefeat();
                 return;
             }
 
@@ -1772,10 +1846,7 @@ namespace ForgeTax.Core
                 b.PlayerHp = Math.Max(0, b.PlayerHp - dragonDmg);
                 if (b.PlayerHp <= 0)
                 {
-                    b.Active = false;
-                    b.Defeat = true;
-                    State.GameOver = true;
-                    State.Phase = GamePhase.GameOver;
+                    ResolveBossDefeat();
                 }
             }
         }

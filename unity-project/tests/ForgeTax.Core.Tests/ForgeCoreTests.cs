@@ -548,6 +548,216 @@ namespace ForgeTax.Core.Tests
                 Check(eng.State.VendingSwordCoins == before + 2, "AUDIT collectors_hook first=2 coins got "+eng.State.VendingSwordCoins);
             }
 
+
+            // ================= relic_hooks round (leftovers after 7e4ca74) =================
+            // H1 流浪幽灵的账簿: display slots 4 -> 6 from the NEXT visit
+            {
+                var eng = MakeEngine();
+                eng.State.Day = 2;
+                eng.State.Relics.Add("wandering_ghosts_ledger");
+                Check(eng.GetGhostMerchantDisplaySlots() == 4, "HOOK ledger: slots stay 4 before next visit");
+                eng.State.Day = 3; // simulate arrival handled by day advance below
+                eng.State.Day = 2;
+                // advance day 2 -> 3 through a passed tribute
+                eng.State.Gold = 0;
+                foreach (var s in eng.State.Swords) { s.Level = 10; s.OnAltar = true; }
+                var bell = eng.RingTributeBell();
+                Check(bell.Passed && eng.State.Day == 3 && eng.State.GhostMerchant.Active, "HOOK ledger: day 3 merchant arrived");
+                Check(eng.GetGhostMerchantDisplaySlots() == 6, "HOOK ledger: 6 display slots from next visit, got " + eng.GetGhostMerchantDisplaySlots());
+
+                var eng2 = MakeEngine();
+                foreach (var s in eng2.State.Swords) { s.Level = 10; s.OnAltar = true; }
+                eng2.RingTributeBell();
+                foreach (var s in eng2.State.Swords) { s.Level = 10; s.OnAltar = true; }
+                eng2.RingTributeBell();
+                Check(eng2.State.Day == 3 && eng2.GetGhostMerchantDisplaySlots() == 4, "HOOK no ledger: 4 display slots");
+            }
+
+            // H2 裂开的双镜
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("split_twin_mirror");
+                eng.State.Relics.Add("inspection_stamp");
+                var sw = eng.GetSelectedSword();
+                sw.PreheatLeft = 50;
+                eng.StrikeSword(forcedRoll: 500);
+                Check(sw.FlatBonusValue == 180, "HOOK mirror: 1st success stamp +180, got " + sw.FlatBonusValue);
+                eng.StrikeSword(forcedRoll: 500);
+                Check(sw.FlatBonusValue == 540, "HOOK mirror: 2nd identical success repeats stamp +180 (180+180+180), got " + sw.FlatBonusValue);
+                eng.StrikeSword(forcedRoll: 500);
+                Check(sw.FlatBonusValue == 720, "HOOK mirror: 3rd identical does not trigger, got " + sw.FlatBonusValue);
+                eng.StrikeSword(forcedRoll: 500);
+                Check(sw.FlatBonusValue == 1080, "HOOK mirror: 4th identical triggers again, got " + sw.FlatBonusValue);
+                long v1 = eng.GetSwordValue(sw);
+                long v2 = eng.GetSwordValue(sw);
+                Check(v1 == v2, "HOOK mirror: value read is stable (no getter side effect)");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("split_twin_mirror");
+                var sw = eng.GetSelectedSword();
+                sw.PreheatLeft = 50;
+                eng.StrikeSword(forcedRoll: 500);
+                eng.StrikeSword(forcedRoll: 500);
+                Check(sw.FlatBonusValue == 0 && eng.GetSwordValue(sw) == 720, "HOOK mirror: nothing else paid out -> does nothing (no default 15%), val " + eng.GetSwordValue(sw));
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("split_twin_mirror");
+                eng.State.Relics.Add("cold_teacup");
+                var sw = eng.GetSelectedSword();
+                sw.PreheatLeft = 50;
+                eng.StrikeSword(forcedRoll: 300); // Maintain
+                eng.StrikeSword(forcedRoll: 300); // Maintain
+                Check(sw.FlatBonusValue == 0 && Math.Abs(sw.ValueMult - 1.08 * 1.08) < 1e-9, "HOOK mirror: multiplier bonus (cold teacup) is not repeated as flat");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("split_twin_mirror");
+                eng.State.Relics.Add("patched_apron");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 5; sw.PreheatLeft = 50;
+                var r1 = eng.StrikeSword(forcedRoll: 70);
+                var r2 = eng.StrikeSword(forcedRoll: 70);
+                Check(r1.Outcome == StrikeOutcome.Damage && r2.Outcome == StrikeOutcome.Damage, "HOOK mirror: damage rolls");
+                Check(sw.FlatBonusValue == 900, "HOOK mirror: 2nd identical damage repeats apron +300, got " + sw.FlatBonusValue);
+            }
+
+            // H3 巨龙赦免状: boss defeat path
+            {
+                var eng = MakeEngine();
+                eng.StartDragonBoss();
+                eng.State.Relics.Add("dragons_pardon");
+                eng.State.DragonRage = 2;
+                eng.State.Boss.PlayerHp = 1;
+                eng.TickDragonBoss(3.0f); // dragon hits for 85 -> player HP 0
+                Check(!eng.State.GameOver && eng.State.Boss.Active && !eng.State.Boss.Defeat, "HOOK pardon: boss death absorbed, fight continues");
+                Check(!eng.HasRelic("dragons_pardon") && eng.State.DragonsPardonUsed, "HOOK pardon: disappears after use");
+                Check(eng.State.DragonRage == 1, "HOOK pardon: lowers rage by 1, got " + eng.State.DragonRage);
+                Check(eng.State.Boss.PlayerHp == eng.State.Boss.PlayerMaxHp, "HOOK pardon: rematch with full HP");
+                eng.State.Boss.PlayerHp = 1;
+                eng.TickDragonBoss(3.0f);
+                Check(eng.State.GameOver && eng.State.Boss.Defeat, "HOOK pardon: second boss death is game over (once only)");
+            }
+            {
+                var eng = MakeEngine();
+                eng.StartDragonBoss();
+                eng.State.Relics.Add("dragons_pardon");
+                eng.TickDragonBoss(121f); // timeout
+                Check(!eng.State.GameOver && eng.State.Boss.Active && eng.State.Boss.TimeLeft > 100f, "HOOK pardon: boss timeout absorbed, timer restarted");
+                Check(!eng.HasRelic("dragons_pardon"), "HOOK pardon: timeout use removes relic");
+            }
+            {
+                var eng = MakeEngine();
+                eng.StartDragonBoss();
+                eng.TickDragonBoss(121f);
+                Check(eng.State.GameOver && eng.State.Boss.Defeat, "HOOK boss timeout without pardon: game over");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("dragons_pardon");
+                eng.State.DragonRage = 2;
+                for (int k = 0; k < 3 && !eng.State.GameOver && eng.HasRelic("dragons_pardon"); k++)
+                {
+                    foreach (var s in eng.State.Swords) s.OnAltar = false;
+                    eng.RingTributeBell();
+                }
+                Check(eng.State.DragonRage == 2 && !eng.State.GameOver && !eng.HasRelic("dragons_pardon"), "HOOK pardon: tribute 3rd warning saved, rage 2, relic gone; rage=" + eng.State.DragonRage);
+            }
+
+            // H4 重获黎明的圣剑: spawn path applies inherited -1.5%/level
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("dawn_restored_holy_sword");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 20;
+                eng.State.Swords.RemoveAll(s => s.Id != sw.Id);
+                eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(eng.State.Swords.Count == 0 && eng.State.PendingDawnBreakLevels == 20, "HOOK dawn: pending break levels 20 after shatter");
+                var n = eng.SpawnNewSword(0);
+                Check(n.Level == 14 && n.Inherited && n.DawnInheritBreakLevels == 20, "HOOK dawn: spawned inheritor carries 20 levels, got " + n.DawnInheritBreakLevels);
+                Check(eng.State.PendingDawnBreakLevels == 0, "HOOK dawn: pending cleared");
+                var plain = MakeEngine();
+                var ps = plain.GetSelectedSword(); ps.Level = 14;
+                int baseBreak = plain.GetEffectiveTickets(ps).Destroy;
+                int got = eng.GetEffectiveTickets(n).Destroy;
+                Check(Math.Abs(got - baseBreak * 0.70) <= 1.5, "HOOK dawn: +20 break -> -30% break on inheritor, got " + got + " base " + baseBreak);
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("dawn_restored_holy_sword");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 20;
+                eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                bool found = false;
+                foreach (var s in eng.State.Swords) if (s.Inherited) { found = true; Check(s.DawnInheritBreakLevels == 20, "HOOK dawn: existing unhammered inheritor carries 20"); }
+                Check(found, "HOOK dawn: existing path inheritor found");
+            }
+
+            // H5 多巴胺注射器
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("dopamine_syringe");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 15; sw.PreheatLeft = 50;
+                for (int i = 0; i < 10; i++) eng.StrikeSword(forcedRoll: 300); // Maintain
+                Check(sw.DopamineStacks == 10, "HOOK dopamine: stacks cap at 10, got " + sw.DopamineStacks);
+                sw.PreheatLeft = 0;
+                int br = eng.GetEffectiveTickets(sw).Destroy;
+                Check(Math.Abs(br - 273) <= 3, "HOOK dopamine: +15 after 10 uninterrupted ~27.3% break, got " + br);
+                Check(Math.Abs(eng.GetForgeSpeedMult(sw) - 1.5f) < 1e-4, "HOOK dopamine: +50% speed outside frenzy, got " + eng.GetForgeSpeedMult(sw));
+                eng.ReleaseHammer();
+                Check(sw.DopamineStacks == 0, "HOOK dopamine: letting go resets stacks");
+                Check(eng.GetEffectiveTickets(sw).Destroy == 545, "HOOK dopamine: break back to 54.5% after release, got " + eng.GetEffectiveTickets(sw).Destroy);
+                Check(Math.Abs(eng.GetForgeSpeedMult(sw) - 1.0f) < 1e-4, "HOOK dopamine: speed back to 1 after release");
+            }
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("dopamine_syringe");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 15; sw.PreheatLeft = 50;
+                for (int i = 0; i < 4; i++) eng.StrikeSword(forcedRoll: 300);
+                eng.State.Frenzy.Active = true; eng.State.Frenzy.SwordId = sw.Id; eng.State.Frenzy.TimeLeft = 4f;
+                eng.StrikeSword(forcedRoll: 999);
+                Check(sw.DopamineStacks == 4, "HOOK dopamine: frenzy strikes do not add stacks, got " + sw.DopamineStacks);
+                Check(Math.Abs(eng.GetForgeSpeedMult(sw) - 1.0f) < 1e-4, "HOOK dopamine: no speed bonus during frenzy");
+            }
+
+            // H6 骨灰王之鞘: break on the 2nd strike records the previous result
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("ossuary_kings_scabbard");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 10; sw.PreheatLeft = 5;
+                eng.StrikeSword(forcedRoll: 999);
+                sw.PreheatLeft = 0;
+                eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(eng.State.OssuaryTicketGreat == 1, "HOOK ossuary: previous Great recorded when broken on 2nd strike, got " + eng.State.OssuaryTicketGreat);
+            }
+
+            // H7 削命之刃: shop slot carries a displayed result
+            {
+                bool seen = false; bool varied = false; int first = 0;
+                for (int seed = 1; seed < 400 && !(seen && varied); seed++)
+                {
+                    var eng = MakeEngine(seed);
+                    eng.State.Day = 12;
+                    eng.State.VendingSwordCoins = 0;
+                    eng.RerollRelics(true);
+                    foreach (var slot in eng.State.ShopRelics)
+                    {
+                        if (slot.RelicId == "fate_carving_knife")
+                        {
+                            Check(slot.DisplayedFateOutcome >= 1 && slot.DisplayedFateOutcome <= 5, "HOOK fate knife: displayed result 1..5");
+                            if (!seen) { first = slot.DisplayedFateOutcome; seen = true; }
+                            else if (slot.DisplayedFateOutcome != first) varied = true;
+                        }
+                    }
+                }
+                Check(seen, "HOOK fate knife: appeared in shop samples");
+                Check(varied, "HOOK fate knife: displayed result varies");
+            }
+
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
         }
