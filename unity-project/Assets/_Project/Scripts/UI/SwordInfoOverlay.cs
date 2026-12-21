@@ -32,7 +32,7 @@ namespace ForgeTax.UI
 
         /// <summary>
         /// Optional Track A hook for FloorSword / SwordInspectResolver without compile coupling.
-        /// When non-null and returns a value, that result wins over the built-in 1f049a0 resolver.
+        /// When non-null, the overlay delegates completely to this resolver (null = not aiming at a sword).
         /// </summary>
         public static Func<ForgeGameController, WorkshopInteractable, SwordOverlayInfo?> ExternalAimedResolver;
 
@@ -40,9 +40,11 @@ namespace ForgeTax.UI
 
         private const float AimedCardWidth = 360f;
         private const float AimedCardHeight = 96f;
-        private const float AimedCardOffsetY = -48f;
+        /// <summary>Top edge of aim card sits below AimPromptPill (~[-57,-23]) and reticle.</summary>
+        private const float AimedCardOffsetY = -66f;
         private const float FadeOutDuration = 0.1f;
         private const float PhoneAspectThreshold = 1.9f;
+        private const int MinBodyFontSize = 22;
 
         private Canvas _canvas;
         private RectTransform _canvasRt;
@@ -69,6 +71,11 @@ namespace ForgeTax.UI
 
         private ForgeGameController _controller;
         private readonly StringBuilder _sb = new StringBuilder(256);
+
+        // Cache keys to skip redundant string allocations when nothing changed.
+        private string _lastAimedKey = string.Empty;
+        private string _lastHeldKey = string.Empty;
+        private string _lastHintArrow = string.Empty;
 
         public static SwordInfoOverlay EnsureOn(MinimalHudController hud)
         {
@@ -115,7 +122,11 @@ namespace ForgeTax.UI
             if (_hintRoot == null) return;
             _hintWorldPos = worldPos;
             _hintTimer = Mathf.Max(0.15f, duration);
-            if (_hintLabel != null) _hintLabel.text = text ?? string.Empty;
+            if (_hintLabel != null)
+            {
+                string label = text ?? string.Empty;
+                if (_hintLabel.text != label) _hintLabel.text = label;
+            }
             _hintRoot.SetActive(true);
             LayoutDirectionHint();
         }
@@ -187,10 +198,11 @@ namespace ForgeTax.UI
             Font font = ForgeFontProvider.GetFont();
             int bodySize = ResolveBodyFontSize();
             int valueSize = bodySize + 4;
+            int metaSize = Mathf.Max(MinBodyFontSize, bodySize);
 
-            // Aimed card (~360×96, 48px below reticle center)
+            // Aimed card: pivot top-center so top edge sits at y=-66 (clears reticle + AimPromptPill).
             _aimedRoot = CreatePanel("AimedSwordCard", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0f, AimedCardOffsetY), new Vector2(AimedCardWidth, AimedCardHeight));
+                new Vector2(0f, AimedCardOffsetY), new Vector2(AimedCardWidth, AimedCardHeight), new Vector2(0.5f, 1f));
             _aimedRt = _aimedRoot.GetComponent<RectTransform>();
             _aimedGroup = _aimedRoot.AddComponent<CanvasGroup>();
             _aimedGroup.blocksRaycasts = false;
@@ -206,31 +218,31 @@ namespace ForgeTax.UI
             _aimedLine2 = CreateLabel(_aimedRoot.transform, "ValueLine", font, valueSize, TextAnchor.MiddleLeft,
                 new Color(1f, 0.90f, 0.55f), new Vector2(-8f, 2f), new Vector2(340f, 32f));
             _aimedLine2.fontStyle = FontStyle.Bold;
-            _aimedLine3 = CreateLabel(_aimedRoot.transform, "MetaLine", font, Mathf.Max(18, bodySize - 2), TextAnchor.MiddleLeft,
+            _aimedLine3 = CreateLabel(_aimedRoot.transform, "MetaLine", font, metaSize, TextAnchor.MiddleLeft,
                 new Color(0.82f, 0.78f, 0.70f), new Vector2(-8f, -28f), new Vector2(340f, 26f));
             _aimedRoot.SetActive(false);
             _aimedAlpha = 0f;
 
             // Persistent held-sword card (top-left under status / clear of joystick)
             _heldRoot = CreatePanel("HeldSwordCard", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(24f, -96f), new Vector2(340f, 44f));
+                new Vector2(24f, -96f), new Vector2(340f, 44f), new Vector2(0f, 1f));
             Image heldBg = _heldRoot.AddComponent<Image>();
             heldBg.color = new Color(0.10f, 0.08f, 0.06f, 0.78f);
             heldBg.raycastTarget = false;
-            _heldText = CreateLabel(_heldRoot.transform, "HeldText", font, Mathf.Max(18, bodySize - 2), TextAnchor.MiddleLeft,
+            _heldText = CreateLabel(_heldRoot.transform, "HeldText", font, metaSize, TextAnchor.MiddleLeft,
                 new Color(0.98f, 0.93f, 0.82f), Vector2.zero, new Vector2(320f, 36f));
             _heldRoot.SetActive(false);
 
-            // Direction hint (edge arrow + label)
+            // Direction hint (edge arrow + label) — arrows use glyphs present in ForgeChinese.otf
             _hintRoot = CreatePanel("DirectionHint", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(220f, 56f));
+                Vector2.zero, new Vector2(220f, 56f), new Vector2(0.5f, 0.5f));
             _hintRt = _hintRoot.GetComponent<RectTransform>();
             Image hintBg = _hintRoot.AddComponent<Image>();
             hintBg.color = new Color(0.08f, 0.07f, 0.05f, 0.72f);
             hintBg.raycastTarget = false;
             _hintArrow = CreateLabel(_hintRoot.transform, "HintArrow", font, 28, TextAnchor.MiddleLeft,
                 new Color(1f, 0.84f, 0.40f), new Vector2(-70f, 0f), new Vector2(40f, 40f));
-            _hintLabel = CreateLabel(_hintRoot.transform, "HintLabel", font, Mathf.Max(18, bodySize - 2), TextAnchor.MiddleLeft,
+            _hintLabel = CreateLabel(_hintRoot.transform, "HintLabel", font, metaSize, TextAnchor.MiddleLeft,
                 new Color(0.98f, 0.94f, 0.86f), new Vector2(10f, 0f), new Vector2(160f, 40f));
             _hintRoot.SetActive(false);
         }
@@ -238,19 +250,17 @@ namespace ForgeTax.UI
         private static int ResolveBodyFontSize()
         {
             float aspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 16f / 9f;
-            return aspect >= PhoneAspectThreshold ? 22 : 20;
+            return aspect >= PhoneAspectThreshold ? 22 : MinBodyFontSize;
         }
 
-        private static GameObject CreatePanel(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 anchoredPos, Vector2 size)
+        private static GameObject CreatePanel(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 anchoredPos, Vector2 size, Vector2 pivot)
         {
             GameObject go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.anchorMin = anchorMin;
             rt.anchorMax = anchorMax;
-            bool topLeft = Mathf.Approximately(anchorMin.x, 0f) && Mathf.Approximately(anchorMax.x, 0f)
-                           && Mathf.Approximately(anchorMin.y, 1f) && Mathf.Approximately(anchorMax.y, 1f);
-            rt.pivot = topLeft ? new Vector2(0f, 1f) : new Vector2(0.5f, 0.5f);
+            rt.pivot = pivot;
             rt.anchoredPosition = anchoredPos;
             rt.sizeDelta = size;
             return go;
@@ -263,6 +273,7 @@ namespace ForgeTax.UI
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0.5f, 0.5f);
             rt.anchorMax = new Vector2(0.5f, 0.5f);
+            // Keep center pivot so caller positions match layout math.
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = pos;
             rt.sizeDelta = sizeDelta;
@@ -274,8 +285,6 @@ namespace ForgeTax.UI
             text.horizontalOverflow = HorizontalWrapMode.Overflow;
             text.verticalOverflow = VerticalWrapMode.Truncate;
             text.raycastTarget = false;
-            if (anchor == TextAnchor.MiddleLeft) rt.pivot = new Vector2(0f, 0.5f);
-            else if (anchor == TextAnchor.MiddleRight) rt.pivot = new Vector2(1f, 0.5f);
             return text;
         }
 
@@ -283,53 +292,44 @@ namespace ForgeTax.UI
         {
             if (controller == null || controller.Engine == null) return null;
 
+            // When Track A plugs in a resolver, delegate completely (null = not aiming at a sword).
             if (ExternalAimedResolver != null)
             {
                 try
                 {
-                    SwordOverlayInfo? external = ExternalAimedResolver(controller, aimed);
-                    if (external.HasValue) return external;
+                    return ExternalAimedResolver(controller, aimed);
                 }
                 catch
                 {
-                    // Fall through to built-in resolver.
+                    return null;
                 }
             }
 
             ForgeEngine engine = controller.Engine;
             SwordCarryLocation loc = controller.SwordLocation;
 
-            if (aimed != null)
-            {
-                if (aimed.kind == InteractableKind.SwordRack)
-                {
-                    int swordId = -1;
-                    if (controller.swordRackStation != null)
-                        swordId = controller.swordRackStation.GetSwordIdAtSlot(aimed.slotIndex);
-                    Sword rackSword = FindSwordById(engine, swordId);
-                    if (rackSword == null && loc == SwordCarryLocation.OnSwordRack)
-                        rackSword = engine.GetSelectedSword();
-                    if (rackSword != null)
-                        return BuildSwordInfo(engine, rackSword, ForgeUiText.LocWestSwordRack);
-                }
-                else if (aimed.kind == InteractableKind.Anvil && loc == SwordCarryLocation.OnAnvil)
-                {
-                    Sword anvilSword = engine.GetSelectedSword();
-                    if (anvilSword != null && !anvilSword.OnAltar)
-                        return BuildSwordInfo(engine, anvilSword, ForgeUiText.LocAnvil);
-                }
-                else if (aimed.kind == InteractableKind.DragonAltar || aimed.kind == InteractableKind.TributeBell)
-                {
-                    SwordOverlayInfo? altar = BuildAltarSummary(engine);
-                    if (altar.HasValue) return altar;
-                }
-            }
+            if (aimed == null) return null;
 
-            if (loc == SwordCarryLocation.InPlayerHand)
+            if (aimed.kind == InteractableKind.SwordRack)
             {
-                Sword held = engine.GetSelectedSword();
-                if (held != null && !held.OnAltar)
-                    return BuildSwordInfo(engine, held, ForgeUiText.LocInHand);
+                int swordId = -1;
+                if (controller.swordRackStation != null)
+                    swordId = controller.swordRackStation.GetSwordIdAtSlot(aimed.slotIndex);
+                Sword rackSword = FindSwordById(engine, swordId);
+                if (rackSword == null && loc == SwordCarryLocation.OnSwordRack)
+                    rackSword = engine.GetSelectedSword();
+                if (rackSword != null)
+                    return BuildSwordInfo(engine, rackSword, ForgeUiText.LocWestSwordRack);
+            }
+            else if (aimed.kind == InteractableKind.Anvil && loc == SwordCarryLocation.OnAnvil)
+            {
+                Sword anvilSword = engine.GetSelectedSword();
+                if (anvilSword != null && !anvilSword.OnAltar)
+                    return BuildSwordInfo(engine, anvilSword, ForgeUiText.LocAnvil);
+            }
+            else if (aimed.kind == InteractableKind.DragonAltar || aimed.kind == InteractableKind.TributeBell)
+            {
+                return BuildAltarSummary(engine);
             }
 
             return null;
@@ -421,34 +421,47 @@ namespace ForgeTax.UI
         private void ShowAimed(SwordOverlayInfo info)
         {
             if (_aimedRoot == null) return;
+
+            string key = BuildAimedCacheKey(info);
+            bool contentChanged = key != _lastAimedKey;
+            _lastAimedKey = key;
+
             _aimedVisible = true;
             _aimedAlpha = 1f;
-            _aimedRoot.SetActive(true);
+            if (!_aimedRoot.activeSelf) _aimedRoot.SetActive(true);
             ApplyAimedAlpha();
 
-            if (info.IsAltarSummary)
+            if (contentChanged)
             {
-                if (_aimedLine1Left != null)
-                    _aimedLine1Left.text = $"贡台 {info.AltarSwordCount} 把";
-                if (_aimedLine1Right != null)
-                    _aimedLine1Right.text = string.Empty;
-                if (_aimedLine2 != null)
-                    _aimedLine2.text = $"合计 {ForgeUiText.FormatGoldWithUnit(info.AltarTotalValue)} / 今日贡额 {ForgeUiText.FormatGoldWithUnit(info.DailyQuota)}";
-                if (_aimedLine3 != null)
-                    _aimedLine3.text = string.IsNullOrEmpty(info.AltarDetailLines)
+                if (info.IsAltarSummary)
+                {
+                    SetTextIfChanged(_aimedLine1Left, $"贡台 {info.AltarSwordCount} 把");
+                    SetTextIfChanged(_aimedLine1Right, string.Empty);
+                    SetTextIfChanged(_aimedLine2, $"合计 {ForgeUiText.FormatGoldWithUnit(info.AltarTotalValue)} / 今日贡额 {ForgeUiText.FormatGoldWithUnit(info.DailyQuota)}");
+                    SetTextIfChanged(_aimedLine3, string.IsNullOrEmpty(info.AltarDetailLines)
                         ? ForgeUiText.LocAltar
-                        : CompactAltarDetails(info.AltarDetailLines);
-            }
-            else
-            {
-                if (_aimedLine1Left != null) _aimedLine1Left.text = info.Name ?? ForgeUiText.SwordFallbackName;
-                if (_aimedLine1Right != null) _aimedLine1Right.text = $"+{info.Level}";
-                if (_aimedLine2 != null) _aimedLine2.text = $"价值 {ForgeUiText.FormatGoldWithUnit(info.Value)}";
-                if (_aimedLine3 != null) _aimedLine3.text = BuildMetaLine(info);
+                        : CompactAltarDetails(info.AltarDetailLines));
+                }
+                else
+                {
+                    SetTextIfChanged(_aimedLine1Left, info.Name ?? ForgeUiText.SwordFallbackName);
+                    SetTextIfChanged(_aimedLine1Right, $"+{info.Level}");
+                    SetTextIfChanged(_aimedLine2, $"价值 {ForgeUiText.FormatGoldWithUnit(info.Value)}");
+                    SetTextIfChanged(_aimedLine3, BuildMetaLine(info));
+                }
             }
 
             if (_aimedRt != null)
                 _aimedRt.anchoredPosition = new Vector2(0f, AimedCardOffsetY);
+        }
+
+        private static string BuildAimedCacheKey(SwordOverlayInfo info)
+        {
+            if (info.IsAltarSummary)
+            {
+                return "A|" + info.AltarSwordCount + "|" + info.AltarTotalValue + "|" + info.DailyQuota + "|" + (info.AltarDetailLines ?? string.Empty);
+            }
+            return "S|" + info.SwordId + "|" + (info.Name ?? string.Empty) + "|" + info.Level + "|" + info.Value + "|" + info.PreheatLeft + "|" + (info.LocationLabel ?? string.Empty);
         }
 
         private static string CompactAltarDetails(string details)
@@ -458,7 +471,7 @@ namespace ForgeTax.UI
             if (nl < 0) return details;
             // Keep first two lines so the 96px card stays readable.
             int nl2 = details.IndexOf('\n', nl + 1);
-            return nl2 < 0 ? details.Replace('\n', ' · ') : details.Substring(0, nl2).Replace('\n', ' · ');
+            return nl2 < 0 ? details.Replace("\n", " · ") : details.Substring(0, nl2).Replace("\n", " · ");
         }
 
         private static string BuildMetaLine(SwordOverlayInfo info)
@@ -477,12 +490,14 @@ namespace ForgeTax.UI
         private void BeginAimedFadeOut()
         {
             _aimedVisible = false;
+            _lastAimedKey = string.Empty;
         }
 
         private void HideAimedImmediate()
         {
             _aimedVisible = false;
             _aimedAlpha = 0f;
+            _lastAimedKey = string.Empty;
             ApplyAimedAlpha();
             if (_aimedRoot != null) _aimedRoot.SetActive(false);
         }
@@ -495,21 +510,35 @@ namespace ForgeTax.UI
         private void ShowHeld(SwordOverlayInfo info)
         {
             if (_heldRoot == null || _heldText == null) return;
-            _sb.Length = 0;
-            _sb.Append(info.Name ?? ForgeUiText.SwordFallbackName)
-                .Append(" +").Append(info.Level)
-                .Append(" · 价值 ").Append(ForgeUiText.FormatGoldWithUnit(info.Value));
-            if (info.Preheated && info.PreheatLeft > 0)
-                _sb.Append("  ·  预热 剩 ").Append(info.PreheatLeft).Append(" 锤");
-            _heldText.text = _sb.ToString();
+
+            string key = "H|" + info.SwordId + "|" + (info.Name ?? string.Empty) + "|" + info.Level + "|" + info.Value + "|" + info.PreheatLeft;
+            if (key != _lastHeldKey)
+            {
+                _lastHeldKey = key;
+                _sb.Length = 0;
+                _sb.Append(info.Name ?? ForgeUiText.SwordFallbackName)
+                    .Append(" +").Append(info.Level)
+                    .Append(" · 价值 ").Append(ForgeUiText.FormatGoldWithUnit(info.Value));
+                if (info.Preheated && info.PreheatLeft > 0)
+                    _sb.Append("  ·  预热 剩 ").Append(info.PreheatLeft).Append(" 锤");
+                _heldText.text = _sb.ToString();
+            }
+
             SetHeldVisible(true);
             LayoutHeldCard();
         }
 
         private void SetHeldVisible(bool visible)
         {
+            if (!visible) _lastHeldKey = string.Empty;
             if (_heldRoot != null && _heldRoot.activeSelf != visible)
                 _heldRoot.SetActive(visible);
+        }
+
+        private static void SetTextIfChanged(Text text, string value)
+        {
+            if (text == null) return;
+            if (text.text != value) text.text = value;
         }
 
         private void LayoutHeldCard()
@@ -563,10 +592,17 @@ namespace ForgeTax.UI
 
             if (_hintArrow != null)
             {
+                // Prefer →/← (present in ForgeChinese.otf) over missing filled triangles.
+                string arrow;
                 if (Mathf.Abs(nx) >= Mathf.Abs(ny))
-                    _hintArrow.text = nx >= 0f ? "►" : "◄";
+                    arrow = nx >= 0f ? "→" : "←";
                 else
-                    _hintArrow.text = ny >= 0f ? "▲" : "▼";
+                    arrow = ny >= 0f ? "▲" : "▼";
+                if (arrow != _lastHintArrow)
+                {
+                    _lastHintArrow = arrow;
+                    _hintArrow.text = arrow;
+                }
             }
         }
     }

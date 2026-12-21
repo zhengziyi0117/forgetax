@@ -286,6 +286,9 @@ namespace ForgeTax.UI
         public static bool AudioMuted { get; private set; }
         public static event Action<bool> OnAudioMutedChanged;
 
+        /// <summary>Track A: fired when the player taps the runtime 「丢到地上」 drop button.</summary>
+        public event Action DropRequested;
+
         public bool IsGhostModalOpen => _ghostModalOpen;
         public bool IsMenuModalOpen => _menuModalOpen;
         public bool IsCrosshairHoverActive => _crosshairHoverActive;
@@ -309,6 +312,10 @@ namespace ForgeTax.UI
         private StarterRelicTableStation _cachedStarterTable;
         private bool _starterTableLookupDone;
         private SwordInfoOverlay _swordInfoOverlay;
+        private Button _dropButton;
+        private Text _dropButtonLabel;
+        private RectTransform _dropButtonRect;
+        private bool _dropButtonVisible;
 
         private void Awake()
         {
@@ -322,6 +329,7 @@ namespace ForgeTax.UI
             {
                 crosshairRingSprite = Resources.Load<Sprite>("UI/JoystickRing");
             }
+            EnsureDropButton();
         }
 
         private void OnDestroy()
@@ -334,7 +342,57 @@ namespace ForgeTax.UI
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
             ForgeUiText.ApplySceneStaticTextOverrides();
             _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
+            EnsureDropButton();
             ApplySafeArea();
+        }
+
+        /// <summary>
+        /// Track A contract: show/hide the runtime 「丢到地上」 button (hidden by default).
+        /// </summary>
+        public void SetDropButtonVisible(bool visible)
+        {
+            _dropButtonVisible = visible;
+            EnsureDropButton();
+            if (_dropButton != null && _dropButton.gameObject.activeSelf != visible)
+                _dropButton.gameObject.SetActive(visible);
+        }
+
+        private void EnsureDropButton()
+        {
+            if (_dropButton != null) return;
+
+            GameObject go = new GameObject("DropToFloorBtn", typeof(RectTransform));
+            go.transform.SetParent(transform, false);
+            _dropButtonRect = go.GetComponent<RectTransform>();
+            _dropButtonRect.anchorMin = new Vector2(0f, 0f);
+            _dropButtonRect.anchorMax = new Vector2(0f, 0f);
+            _dropButtonRect.pivot = new Vector2(0f, 0f);
+            _dropButtonRect.anchoredPosition = new Vector2(24f, 220f);
+            _dropButtonRect.sizeDelta = new Vector2(168f, 52f);
+
+            Image bg = go.AddComponent<Image>();
+            bg.color = new Color(0.28f, 0.18f, 0.12f, 0.92f);
+            _dropButton = go.AddComponent<Button>();
+            _dropButton.targetGraphic = bg;
+            go.AddComponent<ButtonPressFeedback>();
+            _dropButton.onClick.AddListener(() => DropRequested?.Invoke());
+
+            GameObject labelGo = new GameObject("Label", typeof(RectTransform));
+            labelGo.transform.SetParent(go.transform, false);
+            RectTransform labelRt = labelGo.GetComponent<RectTransform>();
+            labelRt.anchorMin = Vector2.zero;
+            labelRt.anchorMax = Vector2.one;
+            labelRt.offsetMin = new Vector2(6f, 4f);
+            labelRt.offsetMax = new Vector2(-6f, -4f);
+            _dropButtonLabel = labelGo.AddComponent<Text>();
+            _dropButtonLabel.font = ForgeFontProvider.GetFont();
+            _dropButtonLabel.fontSize = 22;
+            _dropButtonLabel.alignment = TextAnchor.MiddleCenter;
+            _dropButtonLabel.color = new Color(0.98f, 0.92f, 0.78f, 1f);
+            _dropButtonLabel.raycastTarget = false;
+            _dropButtonLabel.text = ForgeUiText.DropToFloor;
+
+            go.SetActive(_dropButtonVisible);
         }
 
         public void Bind(ForgeGameController controller)
@@ -344,6 +402,7 @@ namespace ForgeTax.UI
             ForgeUiText.ApplySceneStaticTextOverrides();
             _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
             if (_swordInfoOverlay != null) _swordInfoOverlay.Bind(controller);
+            EnsureDropButton();
             ApplySafeArea();
 
             if (touchLookPad != null)
@@ -623,6 +682,12 @@ namespace ForgeTax.UI
                 bottomActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 22f + bottomInset);
             if (relicActionBarRect != null)
                 relicActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 104f + bottomInset);
+            if (_dropButtonRect != null)
+            {
+                // Sit above the floating joystick (left), clear of bottom-right action pills.
+                float joyClearance = (virtualJoystickRect != null) ? 210f : 175f;
+                _dropButtonRect.anchoredPosition = new Vector2(24f + leftInset, joyClearance + bottomInset);
+            }
         }
 
         /// <summary>

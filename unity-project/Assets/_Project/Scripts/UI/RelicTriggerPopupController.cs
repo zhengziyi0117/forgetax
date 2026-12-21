@@ -147,7 +147,7 @@ namespace ForgeTax.UI
 
             if (pushed < MaxSlots && result.Outcome == StrikeOutcome.GreatSuccess)
             {
-                PushPopup("★", $"大成功 ×{ForgeData.GreatSuccessMult:0.0}", MultAccent);
+                PushPopup("★", ForgeUiText.GreatSuccessLabel, MultAccent);
             }
         }
 
