@@ -25,8 +25,8 @@ namespace ForgeTax.Workshop
         public List<string> formMeshIds = new List<string>();
 
         [Header("Sprite layout (anvil broad-face)")]
-        [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(82f, 90f, -8f);
-        [SerializeField] private float _spriteScale = 0.95f;
+        [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(72f, 90f, -8f); // more face-on toward camera
+        [SerializeField] private float _spriteScale = 1.02f;
 
         [Header("Hammer Animation")]
         [SerializeField] private float _hammerRestAngle = -38f;
@@ -82,8 +82,8 @@ namespace ForgeTax.Workshop
             if (_rainbowActive)
             {
                 float t = _rainbowTimer * 2.2f;
-                emissionColor = Color.HSVToRGB((t % 1f), 0.85f, 1f);
-                intensity = 3.8f;
+                emissionColor = Color.HSVToRGB((t % 1f), 0.92f, 1f);
+                intensity = 5.2f;
             }
             else if (frenzyActive)
             {
@@ -173,8 +173,10 @@ namespace ForgeTax.Workshop
                 {
                     swordRoot.localEulerAngles = _spriteLocalEuler;
                     float s = _spriteScale;
-                    if (form.Id.Contains("coffin") || form.Id.Contains("tombstone") || form.Id.Contains("yggdrasil") || form.Id.Contains("citadel") || form.Id.Contains("fortress"))
-                        s *= 1.05f;
+                    if (form.Id.Contains("coffin") || form.Id.Contains("tombstone") || form.Id.Contains("yggdrasil") || form.Id.Contains("citadel") || form.Id.Contains("fortress") || form.Id.Contains("gears_of_ruin") || form.Id.Contains("graveyard"))
+                        s *= 1.18f;
+                    else if (form.Id.Contains("coral") || form.Id.Contains("jaw") || form.Id.Contains("scythe") || form.Id.Contains("whale"))
+                        s *= 1.08f;
                     else if (form.Id.Contains("nail") || form.Id.Contains("branch") || form.Id.Contains("worn"))
                         s *= 0.92f;
                     swordRoot.localScale = Vector3.one * s;
