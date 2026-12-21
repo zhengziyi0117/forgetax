@@ -116,21 +116,23 @@ namespace ForgeTax.Editor
 
             AnvilSwordVisual anvilVisual = stationAnvil.AddComponent<AnvilSwordVisual>();
             anvilVisual.bladeRenderer = bladeObj.GetComponent<Renderer>();
+            anvilVisual.formMeshFilter = bladeObj.GetComponent<MeshFilter>();
+            anvilVisual.swordRoot = swordRoot.transform;
             anvilVisual.hammerPivot = hammerRoot.transform;
             anvilVisual.sparkParticles = sparks;
             anvilVisual.swordGlowLight = swordLight;
 
             // Diegetic Wall Probability Board behind Anvil
+            // Probability board centered-right on north wall; calendar fully left so columns 6/12/18/24 stay readable (ft-2 framing).
             DiegeticWallProbBoard wallProbBoard = BuildWallProbBoard(stationAnvil.transform, uiFont);
+            DiegeticCalendarBoard calendarBoard = BuildCalendarBoard(stationAnvil.transform, uiFont);
 
-            // 4. Station 1 (West -X): Furnace + 24-Day Wall Calendar
-            GameObject stationFurnace = new GameObject("Station1_FurnaceAndCalendar");
+            // 4. Station 1 (West -X): Furnace
+            GameObject stationFurnace = new GameObject("Station1_Furnace");
             GameObject furnaceRoot = CreateAnchorRoot("Furnace", new Vector3(-3.3f, 0f, -0.7f), out GameObject furnacePh, stationFurnace.transform);
             CreatePrimitive("Furnace_Body", PrimitiveType.Cube, furnacePh.transform, new Vector3(0, 1.25f, 0), new Vector3(1.4f, 2.5f, 1.6f), matStone);
             CreatePrimitive("Furnace_MouthEmbers", PrimitiveType.Cube, furnacePh.transform, new Vector3(0.62f, 0.95f, 0), new Vector3(0.25f, 0.7f, 0.9f), matFurnaceGlow);
             CreateLight("Furnace_WarmLight", LightType.Point, new Vector3(-2.1f, 1.15f, -0.7f), Vector3.zero, new Color(1f, 0.42f, 0.10f), 4.5f, 7.5f, stationFurnace.transform);
-
-            DiegeticCalendarBoard calendarBoard = BuildCalendarBoard(stationFurnace.transform, uiFont);
 
             // 5. Station 2 (South -Z): Pitch-Black Dragon Bars + Red Vertical-Slit Eye + 3 Claw Marks + Tribute Altar & Brass Bell
             GameObject stationDragon = new GameObject("Station2_DragonAltarAndBell");
@@ -280,7 +282,7 @@ namespace ForgeTax.Editor
 
         private static DiegeticWallProbBoard BuildWallProbBoard(Transform parent, Font font)
         {
-            GameObject canvasObj = CreateWorldCanvas("WallProbBoard_Canvas", parent, new Vector3(0f, 2.25f, 4.22f), Vector3.zero, new Vector2(820, 460), 0.0036f);
+            GameObject canvasObj = CreateWorldCanvas("WallProbBoard_Canvas", parent, new Vector3(0.55f, 2.28f, 4.22f), Vector3.zero, new Vector2(720, 420), 0.0032f);
             AddPanelBg(canvasObj.transform, new Color(0.06f, 0.06f, 0.08f, 0.94f));
 
             DiegeticWallProbBoard board = canvasObj.AddComponent<DiegeticWallProbBoard>();
@@ -310,7 +312,7 @@ namespace ForgeTax.Editor
 
         private static DiegeticCalendarBoard BuildCalendarBoard(Transform parent, Font font)
         {
-            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-4.22f, 2.05f, 1.35f), new Vector3(0f, -90f, 0f), new Vector2(760, 520), 0.0030f);
+            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-1.85f, 2.15f, 4.22f), Vector3.zero, new Vector2(620, 780), 0.0024f);
             AddPanelBg(canvasObj.transform, new Color(0.86f, 0.80f, 0.68f, 0.96f));
 
             DiegeticCalendarBoard cal = canvasObj.AddComponent<DiegeticCalendarBoard>();

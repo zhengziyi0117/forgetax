@@ -47,16 +47,16 @@ namespace ForgeTax.Core.Tests
             Check(ForgeData.GetBaseTickets(12).Destroy == 505, "+12 destroy is 50.5%");
             Check(ForgeData.GetBaseTickets(30).Destroy == 720, "+30 destroy is 72.0%");
 
-            // 2. Verify 24-day tribute curve & 26 relics (24 original + 2 duplication)
+            // 2. Verify 24-day tribute curve & 83 relics (81 original + 2 duplication)
             Check(ForgeData.DailyTributes.Length == 24, "24-day tribute table");
             Check(ForgeData.GetTributeTarget(1) == 1800, "Day 1 tribute = 1,800");
             Check(ForgeData.GetTributeTarget(8) == 13200, "Day 8 tribute = 13,200");
             Check(ForgeData.GetTributeTarget(16) == 400000, "Day 16 tribute = 400,000");
             Check(ForgeData.GetTributeTarget(24) == 4000000, "Day 24 tribute = 4,000,000");
-            Check(ForgeData.Relics.Length == 26, "26 total relics (24 original + 2 duplication)");
+            Check(ForgeData.Relics.Length == 83, "83 total relics (81 original + 2 duplication)");
             int origCount = 0;
             foreach (var r in ForgeData.Relics) if (r.IsOriginal) origCount++;
-            Check(origCount == 24, "Exactly 24 original Steam ForgeTax relics");
+            Check(origCount == 81, "Exactly 81 original Steam ForgeTax relics");
 
             // 3. Sword Value & Great Success x2.5 stacking
             {
@@ -377,6 +377,64 @@ namespace ForgeTax.Core.Tests
                 var eng2 = new ForgeEngine(new SystemRng(99));
                 Check(eng2.LoadFromJson(json) && eng2.State.Day == 25 && eng2.State.EndlessMode, "JSON Save/Load roundtrip preserves state");
             }
+
+
+            // ---- Sword forms 1:1 table ----
+            Check(SwordForms.FormCount == 78, "78 sword forms");
+            Check(SwordForms.Get("coffin_lid_greatsword") != null, "coffin lid form exists");
+            Check(SwordForms.Get("coffin_lid_greatsword").NameZh == "棺盖巨剑", "coffin lid ZH verified");
+            Check(SwordForms.Get("coral_altar_blade").NameZh == "珊瑚祭坛剑", "coral altar ZH");
+            Check(SwordForms.Get("excalibur").AppearanceId == 17, "excalibur appearance id");
+
+            var fBasic = SwordForms.Resolve(5, SwordFamily.Basic, SwordSource.Delivered, DeliveryLane.CitadelHoly, 0);
+            Check(fBasic.Id == "refined_sword", "peak+5 -> refined");
+            var fDoor = SwordForms.Resolve(12, SwordFamily.LaneCitadelHoly, SwordSource.Delivered, DeliveryLane.CitadelHoly, 0);
+            Check(fDoor.Id == "portable_iron_door", "lane citadel +12 -> portable iron door");
+            var fCit = SwordForms.Resolve(15, SwordFamily.Citadel, SwordSource.Delivered, DeliveryLane.CitadelHoly, 0);
+            Check(fCit.Family == SwordFamily.Citadel, "citadel family at +15");
+            var fHoly = SwordForms.Resolve(30, SwordFamily.Holy, SwordSource.Delivered, DeliveryLane.CitadelHoly, 1);
+            Check(fHoly.Id == "excalibur", "+30 holy -> excalibur");
+            var fFish = SwordForms.Resolve(21, SwordFamily.Fishblade, SwordSource.Merchant, DeliveryLane.None, 0);
+            Check(fFish.Id == "coral_altar_blade", "merchant fish +21 -> coral altar");
+            var fFun = SwordForms.Resolve(12, SwordFamily.Funerary, SwordSource.Merchant, DeliveryLane.None, 0);
+            Check(fFun.Id == "coffin_lid_greatsword", "merchant funerary +12 -> coffin lid");
+
+            {
+                var engLane = MakeEngine(99);
+                var lanes = new System.Collections.Generic.HashSet<DeliveryLane>();
+                foreach (var sw in engLane.State.Swords) lanes.Add(sw.Lane);
+                Check(lanes.Count == 3, "morning delivery covers 3 lanes");
+                Check(engLane.State.Swords.TrueForAll(s => s.Source == SwordSource.Delivered), "morning swords delivered");
+                Check(engLane.State.Swords.TrueForAll(s => s.PeakLevel == s.Level), "peak starts at level");
+            }
+
+            {
+                var engPeak = MakeEngine(7);
+                var swp = engPeak.State.Swords[0];
+                swp.Level = 12;
+                swp.PeakLevel = 12;
+                swp.Lane = DeliveryLane.CitadelHoly;
+                swp.FamilyBranch = 0;
+                swp.Family = SwordFamily.LaneCitadelHoly;
+                swp.Level = 10;
+                Check(swp.PeakLevel == 12, "peak level retained after damage");
+                var form = swp.GetCurrentForm();
+                Check(form.Id == "portable_iron_door", "visual still portable iron door after damage");
+            }
+
+            int original = 0, extras = 0;
+            foreach (var rr in ForgeData.Relics)
+            {
+                if (rr.IsOriginal) original++; else extras++;
+            }
+            Check(original == 81, "81 original relics");
+            Check(extras == 2, "2 duplication extras");
+            Check(ForgeData.GetRelic("worn_whetstone") != null, "worn_whetstone added");
+            Check(ForgeData.GetRelic("worn_whetstone").Name == "磨损的砥石", "worn_whetstone ZH");
+            Check(ForgeData.GetRelic("dopamine_syringe") != null, "dopamine_syringe added");
+            Check(ForgeData.GetRelic("dawn_restored_holy_sword") != null, "dawn restored fusion relic");
+            Check(ForgeData.GetRelic("twin_mold").IsOriginal == false, "twin_mold non-original");
+
 
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;

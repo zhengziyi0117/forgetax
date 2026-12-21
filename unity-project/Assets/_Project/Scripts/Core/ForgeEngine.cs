@@ -130,9 +130,11 @@ namespace ForgeTax.Core
 
         // -------------------- Sword Spawning --------------------
 
-        public Sword SpawnNewSword(int level = 0, int? baseValueOverride = null)
+        public Sword SpawnNewSword(int level = 0, int? baseValueOverride = null,
+            SwordSource? source = null, DeliveryLane? lane = null, int? familyBranch = null, SwordFamily? family = null)
         {
-            int baseVal = baseValueOverride ?? ForgeData.BaseSwordValue;
+            SwordSource src = source ?? SwordSource.Delivered;
+            int baseVal = baseValueOverride ?? SwordForms.BaseValueForSource(src);
             int lv = Math.Max(0, level);
             int inheritPips = 0;
             bool inherited = false;
@@ -152,18 +154,42 @@ namespace ForgeTax.Core
                 State.PendingHungryMolar = false;
             }
 
+            DeliveryLane ln = lane ?? DeliveryLane.CitadelHoly;
+            int branch = familyBranch ?? _rng.NextInt(2);
+            SwordFamily fam;
+            if (family.HasValue)
+            {
+                fam = family.Value;
+            }
+            else if (src == SwordSource.Merchant)
+            {
+                int roll = _rng.NextInt(3);
+                fam = roll == 0 ? SwordFamily.WorldTree : (roll == 1 ? SwordFamily.Fishblade : SwordFamily.Funerary);
+                ln = DeliveryLane.None;
+            }
+            else
+            {
+                fam = SwordFamily.Basic;
+            }
+
             var sword = new Sword
             {
                 Id = State.NextSwordId++,
                 Level = lv,
+                PeakLevel = lv,
                 BaseValue = baseVal,
                 FlatBonusValue = 0,
                 GreatMult = 1.0,
                 ValueMult = 1.0,
                 FrenzyPips = inheritPips,
                 HungryMolarBuff = hungryBuff,
-                Inherited = inherited
+                Inherited = inherited,
+                Source = src,
+                Lane = ln,
+                FamilyBranch = branch & 1,
+                Family = fam
             };
+            LockFamilyIfReady(sword);
             sword.PeakValue = GetSwordValue(sword);
             if (sword.Level > State.Stats.MaxSwordLevel) State.Stats.MaxSwordLevel = sword.Level;
             if (sword.PeakValue > State.Stats.MaxSwordValue) State.Stats.MaxSwordValue = sword.PeakValue;
@@ -176,11 +202,52 @@ namespace ForgeTax.Core
             return sword;
         }
 
+        /// <summary>At +15+, lock the permanent family from lane + branch (delivered) or keep merchant family.</summary>
+        private static void LockFamilyIfReady(Sword sword)
+        {
+            if (sword == null) return;
+            sword.NotePeakLevel();
+            if (sword.Source == SwordSource.Merchant)
+            {
+                if (sword.Family < SwordFamily.WorldTree) sword.Family = SwordFamily.WorldTree;
+                return;
+            }
+            if (sword.PeakLevel >= 15)
+            {
+                if (sword.Lane == DeliveryLane.CitadelHoly)
+                    sword.Family = sword.FamilyBranch == 0 ? SwordFamily.Citadel : SwordFamily.Holy;
+                else if (sword.Lane == DeliveryLane.SawDragon)
+                    sword.Family = sword.FamilyBranch == 0 ? SwordFamily.Sawblade : SwordFamily.Dragonfang;
+                else
+                    sword.Family = sword.FamilyBranch == 0 ? SwordFamily.Runeblade : SwordFamily.Splitblade;
+            }
+            else if (sword.PeakLevel >= 9)
+            {
+                if (sword.Lane == DeliveryLane.CitadelHoly) sword.Family = SwordFamily.LaneCitadelHoly;
+                else if (sword.Lane == DeliveryLane.SawDragon) sword.Family = SwordFamily.LaneSawDragon;
+                else sword.Family = SwordFamily.LaneRuneSplit;
+            }
+            else
+            {
+                sword.Family = SwordFamily.Basic;
+            }
+        }
+
         private void DeliverMorningSwords(int count)
         {
+            // Verified: each delivery of three always has one sword per lane (shuffled).
+            var lanes = new DeliveryLane[] { DeliveryLane.CitadelHoly, DeliveryLane.SawDragon, DeliveryLane.RuneSplit };
+            for (int i = lanes.Length - 1; i > 0; i--)
+            {
+                int j = _rng.NextInt(i + 1);
+                var tmp = lanes[i];
+                lanes[i] = lanes[j];
+                lanes[j] = tmp;
+            }
             for (int i = 0; i < count; i++)
             {
-                SpawnNewSword(0);
+                DeliveryLane lane = lanes[i % lanes.Length];
+                SpawnNewSword(0, null, SwordSource.Delivered, lane, _rng.NextInt(2), SwordFamily.Basic);
             }
         }
 
@@ -199,11 +266,13 @@ namespace ForgeTax.Core
                     if (State.PendingInheritLevel > 0 || State.PendingInheritPips > 0)
                     {
                         sw.Level = Math.Max(sw.Level, State.PendingInheritLevel);
+                        LockFamilyIfReady(sw);
                         sw.FrenzyPips = Math.Min(GetFrenzyRequiredPips(), sw.FrenzyPips + State.PendingInheritPips);
                         sw.Inherited = true;
                         State.PendingInheritLevel = 0;
                         State.PendingInheritPips = 0;
                         sw.PeakValue = Math.Max(sw.PeakValue, GetSwordValue(sw));
+                        LockFamilyIfReady(sw);
                         applied = true;
                     }
                     if (sw.Level == 0 && State.PendingHungryMolar && !sw.HungryMolarBuff)
@@ -655,6 +724,7 @@ namespace ForgeTax.Core
                     {
                         oathTriggered = true;
                         sw.Level += 1;
+                        LockFamilyIfReady(sw);
                         result.RelicTriggered = AppendTrigger(result.RelicTriggered, "不屈誓言：损伤反增 +1 级！");
                     }
                 }
@@ -708,6 +778,7 @@ namespace ForgeTax.Core
             else if (outcome == StrikeOutcome.Success)
             {
                 sw.Level += 1;
+                LockFamilyIfReady(sw);
                 sw.ConsecutiveSuccesses++;
                 // 双重绳结: every 2nd, 4th, 6th... consecutive Success/Great -> x1.15 value
                 if (HasRelic("double_knot") && sw.ConsecutiveSuccesses % 2 == 0)
@@ -731,6 +802,7 @@ namespace ForgeTax.Core
                 }
 
                 sw.Level += levelGain;
+                LockFamilyIfReady(sw);
                 sw.GreatMult *= ForgeData.GreatSuccessMult;
                 sw.ConsecutiveSuccesses++;
                 if (HasRelic("double_knot") && sw.ConsecutiveSuccesses % 2 == 0)
@@ -803,6 +875,7 @@ namespace ForgeTax.Core
 
             int copied = source.Level / 2;
             target.Level = copied;
+            LockFamilyIfReady(target);
             target.PeakValue = Math.Max(target.PeakValue, GetSwordValue(target));
             State.TwinMoldUsedToday = true;
             return ActionResult.Success("双剑铸模复制了 +" + copied + " 等级");
@@ -1222,11 +1295,12 @@ namespace ForgeTax.Core
 
             if (itemId == "iron_blank")
             {
-                SpawnNewSword(0);
+                // Ghost merchant sword lines: 2x base value, random WorldTree/Fishblade/Funerary.
+                SpawnNewSword(0, null, SwordSource.Merchant);
             }
             else if (itemId == "refined_blank")
             {
-                SpawnNewSword(3);
+                SpawnNewSword(3, null, SwordSource.Merchant);
             }
             else
             {
@@ -1453,6 +1527,11 @@ namespace ForgeTax.Core
                 sb.Append(",\"painBuff\":").Append((s.StoredGreatLevels > 0) ? "true" : "false");
                 sb.Append(",\"unyieldingUsed\":").Append(s.UnyieldingUsed ? "true" : "false");
                 sb.Append(",\"peakValue\":").Append(s.PeakValue);
+                sb.Append(",\"peakLevel\":").Append(s.PeakLevel);
+                sb.Append(",\"source\":").Append((int)s.Source);
+                sb.Append(",\"lane\":").Append((int)s.Lane);
+                sb.Append(",\"familyBranch\":").Append(s.FamilyBranch);
+                sb.Append(",\"family\":").Append((int)s.Family);
                 sb.Append(",\"onAltar\":").Append(s.OnAltar ? "true" : "false");
                 sb.Append(",\"inherited\":").Append(s.Inherited ? "true" : "false");
                 sb.Append('}');
@@ -1559,6 +1638,11 @@ namespace ForgeTax.Core
                                 StoredGreatLevels = GetInt(d, "storedGreatLevels", 0),
                                 UnyieldingUsed = GetBool(d, "unyieldingUsed", false),
                                 PeakValue = GetLong(d, "peakValue", ForgeData.BaseSwordValue),
+                                PeakLevel = GetInt(d, "peakLevel", GetInt(d, "level", 0)),
+                                Source = (SwordSource)GetInt(d, "source", 0),
+                                Lane = (DeliveryLane)GetInt(d, "lane", 0),
+                                FamilyBranch = GetInt(d, "familyBranch", 0),
+                                Family = (SwordFamily)GetInt(d, "family", 0),
                                 OnAltar = GetBool(d, "onAltar", false),
                                 Inherited = GetBool(d, "inherited", false)
                             });

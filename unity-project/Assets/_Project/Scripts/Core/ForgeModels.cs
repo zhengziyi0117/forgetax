@@ -179,6 +179,8 @@ namespace ForgeTax.Core
     {
         public int Id;
         public int Level;
+        /// <summary>Highest grade ever reached; drives visual form (Damage never lowers it).</summary>
+        public int PeakLevel;
         public int BaseValue;
         public double FlatBonusValue;
         public double GreatMult = 1.0;
@@ -196,6 +198,21 @@ namespace ForgeTax.Core
         public long PeakValue;
         public bool OnAltar;
         public bool Inherited;
+        public SwordSource Source = SwordSource.Delivered;
+        public DeliveryLane Lane = DeliveryLane.CitadelHoly;
+        /// <summary>0 or 1; with Lane picks the +15 family for delivered swords.</summary>
+        public int FamilyBranch;
+        public SwordFamily Family = SwordFamily.Basic;
+
+        public SwordFormDef GetCurrentForm()
+        {
+            return SwordForms.Resolve(Math.Max(PeakLevel, Level), Family, Source, Lane, FamilyBranch);
+        }
+
+        public void NotePeakLevel()
+        {
+            if (Level > PeakLevel) PeakLevel = Level;
+        }
 
         public Sword Clone()
         {
@@ -203,6 +220,7 @@ namespace ForgeTax.Core
             {
                 Id = Id,
                 Level = Level,
+                PeakLevel = PeakLevel,
                 BaseValue = BaseValue,
                 FlatBonusValue = FlatBonusValue,
                 GreatMult = GreatMult,
@@ -219,7 +237,11 @@ namespace ForgeTax.Core
                 HungryMolarBuff = HungryMolarBuff,
                 PeakValue = PeakValue,
                 OnAltar = OnAltar,
-                Inherited = Inherited
+                Inherited = Inherited,
+                Source = Source,
+                Lane = Lane,
+                FamilyBranch = FamilyBranch,
+                Family = Family
             };
         }
     }
