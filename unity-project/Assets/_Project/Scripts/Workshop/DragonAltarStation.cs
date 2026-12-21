@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using ForgeTax.Core;
@@ -22,16 +23,39 @@ namespace ForgeTax.Workshop
         public Text altarStatusText;
 
         private int _currentRage;
+        private int _lastAppliedRage = -1;
         private Material _eyeMat;
+        private Material _altarSwordMat;
+        private MaterialPropertyBlock _clawBlock;
         private SpriteRenderer _altarSwordRenderer;
         private string _altarSwordFormId;
+        private readonly Dictionary<string, Sprite> _altarSpriteCache = new Dictionary<string, Sprite>();
+
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         private void Awake()
         {
+            _clawBlock = new MaterialPropertyBlock();
             ApplyDragonEyeAngle();
             if (dragonEyeRenderer != null)
             {
                 _eyeMat = dragonEyeRenderer.material;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_eyeMat != null)
+            {
+                Destroy(_eyeMat);
+                _eyeMat = null;
+            }
+            if (_altarSwordMat != null)
+            {
+                Destroy(_altarSwordMat);
+                _altarSwordMat = null;
             }
         }
 
@@ -61,7 +85,11 @@ namespace ForgeTax.Workshop
                 _altarSwordRenderer = go.AddComponent<SpriteRenderer>();
                 _altarSwordRenderer.sortingOrder = 6;
                 Shader sh = Shader.Find("Sprites/Default");
-                if (sh != null) _altarSwordRenderer.sharedMaterial = new Material(sh);
+                if (sh != null)
+                {
+                    _altarSwordMat = new Material(sh);
+                    _altarSwordRenderer.sharedMaterial = _altarSwordMat;
+                }
             }
 
             bool show = visible && sword != null;
@@ -69,18 +97,23 @@ namespace ForgeTax.Workshop
             if (!show) return;
 
             var form = sword.GetCurrentForm();
-            string formId = form != null ? form.Id : "worn_iron_sword";
+            string formId = form != null ? form.Id : "worn_sword";
             if (_altarSwordFormId != formId || _altarSwordRenderer.sprite == null)
             {
-                Sprite spr = Resources.Load<Sprite>("Swords/" + formId);
-                if (spr == null)
+                Sprite spr;
+                if (!_altarSpriteCache.TryGetValue(formId, out spr) || spr == null)
                 {
-                    Texture2D tex = Resources.Load<Texture2D>("Swords/" + formId) ?? Resources.Load<Texture2D>("Swords/worn_iron_sword");
-                    if (tex != null)
+                    spr = Resources.Load<Sprite>("Swords/" + formId);
+                    if (spr == null)
                     {
-                        tex.filterMode = FilterMode.Bilinear;
-                        spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 256f);
+                        Texture2D tex = Resources.Load<Texture2D>("Swords/" + formId) ?? Resources.Load<Texture2D>("Swords/worn_sword");
+                        if (tex != null)
+                        {
+                            tex.filterMode = FilterMode.Bilinear;
+                            spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 256f);
+                        }
                     }
+                    if (spr != null) _altarSpriteCache[formId] = spr;
                 }
                 if (spr != null)
                 {
@@ -111,16 +144,27 @@ namespace ForgeTax.Workshop
                 altarStatusText.text = $"贡台剑值：{ForgeData.FormatGold(sum.TotalTribute)} G ({sum.AltarCount}把)\n{metStr}\n预计金币：+{ForgeData.FormatGold(sum.GoldReward)} G";
             }
 
-            if (clawMarkRenderers != null)
+            if (clawMarkRenderers != null && _lastAppliedRage != _currentRage)
             {
+                _lastAppliedRage = _currentRage;
+                if (_clawBlock == null) _clawBlock = new MaterialPropertyBlock();
                 for (int i = 0; i < clawMarkRenderers.Length; i++)
                 {
-                    if (clawMarkRenderers[i] == null) continue;
+                    Renderer r = clawMarkRenderers[i];
+                    if (r == null) continue;
                     bool lit = i < _currentRage;
-                    var mat = clawMarkRenderers[i].material;
-                    mat.color = lit ? new Color(0.92f, 0.16f, 0.12f, 1f) : new Color(0.58f, 0.12f, 0.10f, 1f);
-                    mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", lit ? new Color(1.0f, 0.14f, 0.08f) * 2.6f : new Color(0.45f, 0.06f, 0.04f) * 0.45f);
+                    Color baseCol = lit ? new Color(0.92f, 0.16f, 0.12f, 1f) : new Color(0.58f, 0.12f, 0.10f, 1f);
+                    Color emitCol = lit ? new Color(1.0f, 0.14f, 0.08f) * 2.6f : new Color(0.45f, 0.06f, 0.04f) * 0.45f;
+                    Material shared = r.sharedMaterial;
+                    if (shared != null && shared.HasProperty(EmissionColorId))
+                    {
+                        shared.EnableKeyword("_EMISSION");
+                    }
+                    r.GetPropertyBlock(_clawBlock);
+                    _clawBlock.SetColor(BaseColorId, baseCol);
+                    _clawBlock.SetColor(ColorId, baseCol);
+                    _clawBlock.SetColor(EmissionColorId, emitCol);
+                    r.SetPropertyBlock(_clawBlock);
                 }
             }
 

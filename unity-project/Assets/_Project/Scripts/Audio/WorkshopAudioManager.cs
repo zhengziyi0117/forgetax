@@ -44,6 +44,7 @@ namespace ForgeTax.Audio
         private AudioClip _bell;
         private AudioClip _relic;
         private AudioClip _uiClick;
+        private AudioClip _dragonGrowl;
 
         private bool _unlocked;
         private bool _loopsStarted;
@@ -138,7 +139,7 @@ namespace ForgeTax.Audio
         {
             // The HUD is the source of truth for the ☰ menu toggle once it exists in the scene;
             // otherwise fall back to the unified persisted key.
-            bool muted = FindObjectOfType<MinimalHudController>() != null
+            bool muted = MinimalHudController.Instance != null
                 ? MinimalHudController.AudioMuted
                 : ReadPersistedMute();
             if (_muted != muted)
@@ -289,6 +290,7 @@ namespace ForgeTax.Audio
         public void PlayBell() => PlayOneShot(_bell, 0.9f);
         public void PlayRelicPickup() => PlayOneShot(_relic, 0.8f);
         public void PlayUiClick() => PlayOneShot(_uiClick, 0.55f);
+        public void PlayDragonGrowl() => PlayOneShot(_dragonGrowl, 0.88f);
 
         private void BuildSources()
         {
@@ -328,6 +330,7 @@ namespace ForgeTax.Audio
             _bell = LoadClip("Audio/sfx_bell_tribute");
             _relic = LoadClip("Audio/sfx_relic_pickup");
             _uiClick = LoadClip("Audio/sfx_ui_click");
+            _dragonGrowl = LoadClip("Audio/sfx_dragon_growl");
 
             _bgmSource.clip = _bgm;
             _ambientSource.clip = _ambient;

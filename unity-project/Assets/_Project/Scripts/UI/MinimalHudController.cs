@@ -148,22 +148,35 @@ namespace ForgeTax.UI
             if (_captured) transform.localScale = _baseScale;
         }
 
+        private static bool _vibrateInitialized;
+        private static MethodInfo _vibrateMethod;
+        private static object[] _vibrateArgs;
+
         private static void TryVibrateShort()
         {
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
             try
             {
-                Type wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
-                if (wxType == null) return;
-                MethodInfo m = wxType.GetMethod("VibrateShort", BindingFlags.Public | BindingFlags.Static);
-                if (m == null) return;
-                var parms = m.GetParameters();
-                if (parms.Length == 1)
+                if (!_vibrateInitialized)
                 {
-                    object opt = Activator.CreateInstance(parms[0].ParameterType);
-                    FieldInfo tf = parms[0].ParameterType.GetField("type", BindingFlags.Public | BindingFlags.Instance);
-                    if (tf != null && tf.FieldType == typeof(string)) tf.SetValue(opt, "light");
-                    m.Invoke(null, new[] { opt });
+                    _vibrateInitialized = true;
+                    Type wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
+                    if (wxType == null) return;
+                    MethodInfo m = wxType.GetMethod("VibrateShort", BindingFlags.Public | BindingFlags.Static);
+                    if (m == null) return;
+                    var parms = m.GetParameters();
+                    if (parms.Length == 1)
+                    {
+                        object opt = Activator.CreateInstance(parms[0].ParameterType);
+                        FieldInfo tf = parms[0].ParameterType.GetField("type", BindingFlags.Public | BindingFlags.Instance);
+                        if (tf != null && tf.FieldType == typeof(string)) tf.SetValue(opt, "light");
+                        _vibrateMethod = m;
+                        _vibrateArgs = new[] { opt };
+                    }
+                }
+                if (_vibrateMethod != null)
+                {
+                    _vibrateMethod.Invoke(null, _vibrateArgs);
                 }
             }
             catch { /* Ignore haptic errors on unsupported devices */ }
@@ -266,6 +279,7 @@ namespace ForgeTax.UI
         public Button endRunRestartButton;
 
         private const string AudioMutedPrefsKey = "ForgeTax_AudioMuted";
+        public static MinimalHudController Instance { get; private set; }
         public static bool AudioMuted { get; private set; }
         public static event Action<bool> OnAudioMutedChanged;
 
@@ -289,9 +303,12 @@ namespace ForgeTax.UI
         private float _fadeDuration;
         private int _lastScreenW;
         private int _lastScreenH;
+        private StarterRelicTableStation _cachedStarterTable;
+        private bool _starterTableLookupDone;
 
         private void Awake()
         {
+            Instance = this;
             AudioMuted = PlayerPrefs.GetInt(AudioMutedPrefsKey, 0) == 1;
             if (crosshairDotSprite == null && crosshairImage != null)
             {
@@ -301,6 +318,11 @@ namespace ForgeTax.UI
             {
                 crosshairRingSprite = Resources.Load<Sprite>("UI/JoystickRing");
             }
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         private void Start()
@@ -759,7 +781,15 @@ namespace ForgeTax.UI
             RelicDef def = null;
             if (show)
             {
-                StarterRelicTableStation table = _controller != null && _controller.starterRelicTable != null ? _controller.starterRelicTable : UnityEngine.Object.FindObjectOfType<StarterRelicTableStation>(true);
+                StarterRelicTableStation table = _controller != null && _controller.starterRelicTable != null
+                    ? _controller.starterRelicTable
+                    : _cachedStarterTable;
+                if (table == null && !_starterTableLookupDone)
+                {
+                    _cachedStarterTable = UnityEngine.Object.FindObjectOfType<StarterRelicTableStation>(true);
+                    _starterTableLookupDone = true;
+                    table = _cachedStarterTable;
+                }
                 string id = table != null ? table.GetRelicIdForSlot(target.slotIndex) : null;
                 def = !string.IsNullOrEmpty(id) ? ForgeData.GetRelic(id) : null;
                 if (def == null) show = false;

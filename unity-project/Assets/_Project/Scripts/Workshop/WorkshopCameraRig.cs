@@ -69,6 +69,7 @@ namespace ForgeTax.Workshop
         public Vector3 SpawnPosition => _spawnPosition;
         public float Yaw => _yaw;
         public float Pitch => _pitch;
+        public float MoveInputMagnitude => _moveInput.magnitude;
         public Action<WorkshopStation> OnStationChanged;
 
         private void Awake()

@@ -60,52 +60,55 @@ Shader "ForgeTax/CoalGlow"
                 half _CharDarkness;
             CBUFFER_END
 
-            float Hash31(float3 p)
+            float Hash21(float2 p)
             {
-                p = frac(p * 0.1031);
-                p += dot(p, p.yzx + 33.33);
-                return frac((p.x + p.y) * p.z);
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
             }
 
-            float ValueNoise3(float3 p)
+            float ValueNoise2(float2 p)
             {
-                float3 i = floor(p);
-                float3 f = frac(p);
+                float2 i = floor(p);
+                float2 f = frac(p);
                 f = f * f * (3.0 - 2.0 * f);
-                float n000 = Hash31(i);
-                float n100 = Hash31(i + float3(1, 0, 0));
-                float n010 = Hash31(i + float3(0, 1, 0));
-                float n110 = Hash31(i + float3(1, 1, 0));
-                float n001 = Hash31(i + float3(0, 0, 1));
-                float n101 = Hash31(i + float3(1, 0, 1));
-                float n011 = Hash31(i + float3(0, 1, 1));
-                float n111 = Hash31(i + float3(1, 1, 1));
-                float nx00 = lerp(n000, n100, f.x);
-                float nx10 = lerp(n010, n110, f.x);
-                float nx01 = lerp(n001, n101, f.x);
-                float nx11 = lerp(n011, n111, f.x);
-                return lerp(lerp(nx00, nx10, f.y), lerp(nx01, nx11, f.y), f.z);
+                float n00 = Hash21(i);
+                float n10 = Hash21(i + float2(1.0, 0.0));
+                float n01 = Hash21(i + float2(0.0, 1.0));
+                float n11 = Hash21(i + float2(1.0, 1.0));
+                return lerp(lerp(n00, n10, f.x), lerp(n01, n11, f.x), f.y);
             }
 
-            // Worley F1/F2: chunk interior vs. gap between charcoal chunks.
-            float2 Worley(float3 p)
+            // Fast 2D 3x3 Worley using squared distances in-loop (9 neighbors, 2 sqrts total)
+            // Returns float3(f1, f2, nearestCellHash).
+            float3 Worley2D(float2 p)
             {
-                float3 i = floor(p);
-                float3 f = frac(p);
-                float f1 = 8.0;
-                float f2 = 8.0;
-                [unroll] for (int z = -1; z <= 1; z++)
+                float2 i = floor(p);
+                float2 f = frac(p);
+                float f1Sq = 8.0;
+                float f2Sq = 8.0;
+                float nearestHash = 0.5;
                 [unroll] for (int y = -1; y <= 1; y++)
                 [unroll] for (int x = -1; x <= 1; x++)
                 {
-                    float3 o = float3(x, y, z);
-                    float3 c = i + o;
-                    float3 jitter = float3(Hash31(c), Hash31(c + 17.1), Hash31(c + 41.7));
-                    float d = length(o + jitter - f);
-                    if (d < f1) { f2 = f1; f1 = d; }
-                    else if (d < f2) { f2 = d; }
+                    float2 o = float2(x, y);
+                    float2 c = i + o;
+                    float h = Hash21(c);
+                    float2 jitter = float2(h, Hash21(c + float2(17.1, 41.7)));
+                    float2 diff = o + jitter - f;
+                    float dSq = dot(diff, diff);
+                    if (dSq < f1Sq)
+                    {
+                        f2Sq = f1Sq;
+                        f1Sq = dSq;
+                        nearestHash = h;
+                    }
+                    else if (dSq < f2Sq)
+                    {
+                        f2Sq = dSq;
+                    }
                 }
-                return float2(f1, f2);
+                return float3(sqrt(f1Sq), sqrt(f2Sq), nearestHash);
             }
 
             Varyings vert(Attributes IN)
@@ -124,16 +127,15 @@ Shader "ForgeTax/CoalGlow"
             half4 frag(Varyings IN) : SV_Target
             {
                 float t = _Time.y * _FlickerSpeed;
-                // Object space keeps the pattern stable on each chunk; world space is fine for static furnace coals.
-                float3 p = IN.positionWS * _CellScale;
-                float2 w = Worley(p);
+                // Tilted 2D projection keeps charcoal chunks natural on horizontal & angled coal beds
+                float2 p = IN.positionWS.xz * _CellScale + IN.positionWS.y * (_CellScale * 0.55);
+                float3 w = Worley2D(p);
                 float gap = smoothstep(0.02, 0.16, w.y - w.x);          // 0 in gaps between chunks, 1 inside a chunk
-                float n = ValueNoise3(p * 2.3 + float3(t * 0.25, 0, t * 0.15));
+                float n = ValueNoise2(p * 2.3 + float2(t * 0.25, t * 0.15));
                 float flicker = lerp(1.0 - _FlickerAmount, 1.0 + _FlickerAmount, n);
 
-                // Per-chunk heat variation
-                float3 cellId = floor(p);
-                float heat = 0.55 + 0.45 * Hash31(cellId + floor(w.x * 0.0));
+                // Per-chunk heat variation from the nearest Worley cell hash
+                float heat = 0.55 + 0.45 * w.z;
                 float core = saturate(1.0 - w.x * 1.3);
                 core *= core;
 

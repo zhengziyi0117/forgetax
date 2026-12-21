@@ -361,7 +361,24 @@ def gen_sfx(rng: np.random.Generator) -> dict[str, np.ndarray]:
     tap += 0.35 * np.sin(2 * math.pi * 420 * t) * np.exp(-t * 55.0)
     clips["sfx_ui_click.wav"] = fade_edges(clamp(tap * 2.2), 2.0)
 
+    # deep dragon growl for failed tribute / boss entrance
+    clips["sfx_dragon_growl.wav"] = gen_dragon_growl(rng)
+
     return clips
+
+
+def gen_dragon_growl(rng: np.random.Generator) -> np.ndarray:
+    """Deep sub-bass rumble + gritty filtered harmonic roar (~0.70s)."""
+    n = int(0.70 * SR)
+    t = np.arange(n, dtype=np.float64) / SR
+    u = t / 0.70
+    env = np.sin(math.pi * u) ** 0.75
+    freq = 78.0 - 24.0 * u + 3.5 * np.sin(2 * math.pi * 19.0 * t)
+    phase = 2 * math.pi * np.cumsum(freq) / SR
+    sub = 0.62 * np.sin(phase) + 0.28 * np.sin(2.0 * phase) + 0.14 * np.sin(3.0 * phase)
+    grit = lowpass(noise(n, rng), 0.18) * (0.45 + 0.25 * np.sin(2 * math.pi * 27.0 * t))
+    growl = (sub + grit * 0.55) * env
+    return fade_edges(clamp(growl * 0.92), 12.0)
 
 
 # Stable GUIDs so re-running the generator does not churn Unity refs.
@@ -383,6 +400,7 @@ GUIDS = {
     "sfx_bell_tribute.wav": "8f1b43f5bmk5k7e99dil4i2j9k762bbc",
     "sfx_relic_pickup.wav": "902c5406cnl6l8faaejm5j3kal873ccd",
     "sfx_ui_click.wav": "a13d6517dom7m9gbbfkn6k4lbm984dde",
+    "sfx_dragon_growl.wav": "b24e7628e1a2b3c4d5e6f708192a3b4c",
 }
 
 # Unity meta GUIDs must be 32 hex chars — fix any non-hex from typos above.
@@ -555,6 +573,7 @@ def main() -> int:
         "sfx_bell_tribute.wav",
         "sfx_relic_pickup.wav",
         "sfx_ui_click.wav",
+        "sfx_dragon_growl.wav",
     ]
     for name in sfx_names:
         preferred.append(AUDIO_DIR / name)

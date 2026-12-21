@@ -23,8 +23,10 @@ namespace ForgeTax.Workshop
         private Transform _beaconDiamond;
         private Light _beaconLight;
         private Material _beaconMat;
+        private Mesh _beaconMesh;
         private Vector3 _beaconBasePos;
         private bool _beaconVisible;
+        private int _lastBeaconTickFrame = -1;
 
         public WorkshopInteractable HighlightedTarget => _hoveredTarget;
         public bool IsHighlightActive => _hoveredTarget != null && _highlightedRenderers.Count > 0;
@@ -43,6 +45,11 @@ namespace ForgeTax.Workshop
             {
                 Destroy(_beaconMat);
                 _beaconMat = null;
+            }
+            if (_beaconMesh != null)
+            {
+                Destroy(_beaconMesh);
+                _beaconMesh = null;
             }
         }
 
@@ -116,11 +123,13 @@ namespace ForgeTax.Workshop
             {
                 Renderer r = _highlightedRenderers[i];
                 if (r == null) continue;
-                _pulseBlock.Clear();
+                // Restore saved MaterialPropertyBlock first so unrelated per-renderer properties (e.g. BaseColor/heat) are preserved
+                r.SetPropertyBlock(_savedBlocks[i]);
+                r.GetPropertyBlock(_pulseBlock);
                 Material shared = r.sharedMaterial;
-                Color baseEmission = (shared != null && shared.HasProperty(EmissionColorId))
-                    ? shared.GetColor(EmissionColorId)
-                    : Color.black;
+                Color baseEmission = _savedBlocks[i].HasColor(EmissionColorId)
+                    ? _savedBlocks[i].GetColor(EmissionColorId)
+                    : ((shared != null && shared.HasProperty(EmissionColorId)) ? shared.GetColor(EmissionColorId) : Color.black);
                 _pulseBlock.SetColor(EmissionColorId, baseEmission + glow);
                 r.SetPropertyBlock(_pulseBlock);
             }
@@ -160,6 +169,9 @@ namespace ForgeTax.Workshop
 
         private void TickBeaconTransform()
         {
+            if (_lastBeaconTickFrame == Time.frameCount) return;
+            _lastBeaconTickFrame = Time.frameCount;
+
             float t = Time.unscaledTime;
             float bob = Mathf.Sin(t * 2.8f) * 0.085f;
             float pulse = 0.85f + 0.22f * Mathf.Sin(t * 3.6f);
@@ -185,13 +197,14 @@ namespace ForgeTax.Workshop
             GameObject diamond = new GameObject("BeaconDiamond");
             diamond.transform.SetParent(_beaconRoot.transform, false);
             MeshFilter mf = diamond.AddComponent<MeshFilter>();
-            mf.sharedMesh = BuildOctahedronMesh();
+            _beaconMesh = BuildOctahedronMesh();
+            mf.sharedMesh = _beaconMesh;
             MeshRenderer mr = diamond.AddComponent<MeshRenderer>();
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
 
             Shader sh = Shader.Find("Universal Render Pipeline/Unlit")
-                ?? Shader.Find("ForgeTax/ForgeWorkshopLit")
+                ?? Shader.Find("ForgeTax/WorkshopLit")
                 ?? Shader.Find("Standard");
             _beaconMat = new Material(sh);
             Color warmGold = new Color(1.0f, 0.82f, 0.32f, 1.0f);

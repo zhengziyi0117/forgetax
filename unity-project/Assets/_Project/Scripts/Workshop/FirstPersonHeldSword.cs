@@ -61,6 +61,15 @@ namespace ForgeTax.Workshop
             _visualRoot.gameObject.SetActive(false);
         }
 
+        private void OnDestroy()
+        {
+            if (_runtimeMat != null)
+            {
+                Destroy(_runtimeMat);
+                _runtimeMat = null;
+            }
+        }
+
         public void UpdateHeldSword(Sword sword, bool visible)
         {
             EnsureVisualRoot();
@@ -69,7 +78,7 @@ namespace ForgeTax.Workshop
             if (!_visible) return;
 
             var form = sword.GetCurrentForm();
-            string formId = form != null ? form.Id : "worn_iron_sword";
+            string formId = form != null ? form.Id : "worn_sword";
             if (_loadedFormId != formId || _spriteRenderer.sprite == null)
             {
                 Sprite spr = LoadSwordSprite(formId);
@@ -112,7 +121,7 @@ namespace ForgeTax.Workshop
             if (spr == null)
             {
                 Texture2D tex = Resources.Load<Texture2D>("Swords/" + formId);
-                if (tex == null) tex = Resources.Load<Texture2D>("Swords/worn_iron_sword");
+                if (tex == null) tex = Resources.Load<Texture2D>("Swords/worn_sword");
                 if (tex != null)
                 {
                     tex.filterMode = FilterMode.Bilinear;
@@ -130,9 +139,12 @@ namespace ForgeTax.Workshop
             float speedFactor = 0.25f;
             if (_cameraRig != null && Application.isPlaying)
             {
-                // Gentle walk bob scaled when moving
-                float h = Mathf.Abs(Input.GetAxisRaw("Horizontal")) + Mathf.Abs(Input.GetAxisRaw("Vertical"));
-                if (h > 0.05f) speedFactor = 1.0f;
+                // Gentle walk bob driven by both mobile virtual joystick and desktop keyboard input
+                float moveMag = _cameraRig.MoveInputMagnitude;
+#if UNITY_EDITOR || UNITY_STANDALONE
+                moveMag = Mathf.Max(moveMag, Mathf.Abs(Input.GetAxisRaw("Horizontal")) + Mathf.Abs(Input.GetAxisRaw("Vertical")));
+#endif
+                if (moveMag > 0.05f) speedFactor = Mathf.Lerp(0.25f, 1.0f, Mathf.Clamp01(moveMag));
             }
 
             _bobTime += Time.deltaTime * (2.2f + speedFactor * 4.5f);

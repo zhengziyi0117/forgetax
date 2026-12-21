@@ -27,7 +27,7 @@ Shader "ForgeTax/GhostTranslucent"
             #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -82,7 +82,7 @@ Shader "ForgeTax/GhostTranslucent"
                 #endif
                 lighting = max(lighting, half3(0.35h, 0.35h, 0.35h));
 
-                half fres = pow(1.0h - saturate(dot(Nf, V)), _RimPower);
+                half fres = pow(max(1.0h - saturate(dot(Nf, V)), 1e-4h), _RimPower);
                 half3 col = _BaseColor.rgb * lighting + _RimColor.rgb * fres * _RimStrength;
                 half alpha = saturate(_BaseColor.a + fres * _RimAlpha);
                 return half4(col, alpha);
