@@ -8,7 +8,11 @@ Shader "ForgeTax/WorkshopLit"
         _BumpScale("Normal Scale", Float) = 1.0
         _Metallic("Metallic", Range(0,1)) = 0.0
         _Smoothness("Smoothness", Range(0,1)) = 0.3
+        _RoughnessMap("Roughness Map", 2D) = "white" {}
+        _RoughnessMapStrength("Roughness Map Strength", Range(0,1)) = 0.0
         [HDR] _EmissionColor("Emission", Color) = (0,0,0,1)
+        _AmbientFloor("Ambient Floor", Range(0,0.2)) = 0.015
+        _SpecContrast("Spec Contrast", Range(0.5,2.5)) = 1.35
     }
     SubShader
     {
@@ -24,7 +28,9 @@ Shader "ForgeTax/WorkshopLit"
             #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
+            // WebGL2 / WeChat Mini Game safe additional-light path (pixel lights for moody spot pools)
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -50,15 +56,21 @@ Shader "ForgeTax/WorkshopLit"
             SAMPLER(sampler_BaseMap);
             TEXTURE2D(_BumpMap);
             SAMPLER(sampler_BumpMap);
+            TEXTURE2D(_RoughnessMap);
+            SAMPLER(sampler_RoughnessMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 float4 _BumpMap_ST;
+                float4 _RoughnessMap_ST;
                 half4 _BaseColor;
                 half4 _EmissionColor;
                 half _BumpScale;
                 half _Metallic;
                 half _Smoothness;
+                half _RoughnessMapStrength;
+                half _AmbientFloor;
+                half _SpecContrast;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
@@ -75,17 +87,25 @@ Shader "ForgeTax/WorkshopLit"
                 return OUT;
             }
 
+            // Moody forge lighting: diffuse + controlled metallic specular, with full URP attenuation
+            // (distance + spot cone) so overhead / station lights form rich pools while corners fall off.
             half3 EvalLight(Light l, half3 N, half3 V, half3 albedo, half metallic, half smoothness)
             {
                 half3 L = normalize(l.direction);
                 half ndl = saturate(dot(N, L));
                 half3 H = normalize(L + V);
                 half ndh = saturate(dot(N, H));
-                half specPow = exp2(2.0h + smoothness * 7.0h);
-                half spec = pow(ndh, specPow) * (0.08h + smoothness * 0.35h);
-                half3 diffuseCol = albedo * (1.0h - metallic * 0.65h);
-                half3 specCol = lerp(half3(0.06h, 0.06h, 0.06h), albedo, metallic);
-                return (diffuseCol * ndl + specCol * spec * ndl) * l.color * l.distanceAttenuation;
+                half atten = l.distanceAttenuation * l.shadowAttenuation;
+
+                // Sharper highlights on dark iron / brass; softer on stone / timber
+                half specPow = exp2(1.5h + smoothness * 9.0h);
+                half fresnel = pow(1.0h - saturate(dot(N, V)), 3.0h);
+                half spec = pow(ndh, specPow) * (0.04h + smoothness * 0.55h) * _SpecContrast;
+                spec *= lerp(1.0h, 1.0h + fresnel, metallic);
+
+                half3 diffuseCol = albedo * (1.0h - metallic * 0.85h);
+                half3 specCol = lerp(half3(0.04h, 0.04h, 0.04h), albedo, metallic);
+                return (diffuseCol * ndl + specCol * spec * ndl) * l.color * atten;
             }
 
             half4 frag(Varyings IN) : SV_Target
@@ -107,22 +127,35 @@ Shader "ForgeTax/WorkshopLit"
                 half4 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
                 half3 albedo = texCol.rgb * _BaseColor.rgb;
 
-                // Warm forge ambient fill (never crushes to black even without baked lightprobes)
-                half3 ambientSky = max(unity_AmbientSky.rgb, half3(0.26h, 0.22h, 0.19h));
-                half3 color = albedo * ambientSky;
+                half smoothness = _Smoothness;
+                if (_RoughnessMapStrength > 0.001h)
+                {
+                    half rough = SAMPLE_TEXTURE2D(_RoughnessMap, sampler_RoughnessMap, IN.uv).r;
+                    // roughness map is 0=smooth..1=rough; blend toward (1-rough)
+                    half mappedSmooth = 1.0h - rough;
+                    smoothness = lerp(_Smoothness, mappedSmooth, _RoughnessMapStrength);
+                }
+
+                // Moody ambient: respect RenderSettings.ambientLight (dark charcoal).
+                // Tiny floor only prevents absolute black crushing on unlit silhouettes.
+                half3 ambientSky = unity_AmbientSky.rgb;
+                half3 ambientEq = max(ambientSky, half3(_AmbientFloor, _AmbientFloor * 0.85h, _AmbientFloor * 0.75h));
+                half3 color = albedo * ambientEq * (1.0h - _Metallic * 0.35h);
 
                 Light mainLight = GetMainLight();
-                color += EvalLight(mainLight, N, V, albedo, _Metallic, _Smoothness);
+                color += EvalLight(mainLight, N, V, albedo, _Metallic, smoothness);
 
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint pixelLightCount = GetAdditionalLightsCount();
                 LIGHT_LOOP_BEGIN(pixelLightCount)
                     Light addLight = GetAdditionalLight(lightIndex, IN.positionWS);
-                    color += EvalLight(addLight, N, V, albedo, _Metallic, _Smoothness);
+                    color += EvalLight(addLight, N, V, albedo, _Metallic, smoothness);
                 LIGHT_LOOP_END
                 #endif
 
+                // Emissive for coals / dragon eye / relic cores (HDR-friendly)
                 color += _EmissionColor.rgb;
+
                 return half4(color, 1.0h);
             }
             ENDHLSL

@@ -1,0 +1,485 @@
+#if UNITY_EDITOR
+using System.IO;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace ForgeTax.Editor
+{
+    /// <summary>
+    /// Modular Steam ForgeTax art-style preset (stylized stone/wood/metal + moody spotlights).
+    /// Invoked from <see cref="WorkshopSceneBuilder"/> so lighting/material/model path changes
+    /// stay out of the giant scene builder merge surface.
+    ///
+    /// Wiring (exact call sites — see PR body):
+    ///  1. After NewScene: WorkshopArtStylePreset.ApplyMoodyAmbient();
+    ///  2. BindPbrMaps(..., WorkshopArtStylePreset.ResolveTexturePrefix("brick"), ...);
+    ///  3. After creating station lights: WorkshopArtStylePreset.RetuneNamedLights();
+    ///  4. TryAttachObjModel: path = WorkshopArtStylePreset.ResolveModelAssetPath(fileName);
+    ///  5. After AssignPerPartMaterials: WorkshopArtStylePreset.ApplyExtraPartMaterials(inst, ...);
+    ///  6. Optional: WorkshopArtStylePreset.UpgradeFurnaceCoalPlaceholder(furnacePh, matFurnaceGlow);
+    /// </summary>
+    public static class WorkshopArtStylePreset
+    {
+        public const string StylizedTexturesDir = "Assets/_Project/Textures/Stylized";
+        public const string StylizedModelsDir = "Assets/_Project/Models/Stylized";
+        public const string LegacyTexturesDir = "Assets/_Project/Textures";
+        public const string LegacyModelsDir = "Assets/_Project/Models";
+
+        // Dark charcoal / brown ambient matching Steam refs (ref_01..ref_06)
+        public static readonly Color AmbientCharcoal = new Color(0.055f, 0.042f, 0.036f);
+        public static readonly Color FogCharcoal = new Color(0.04f, 0.03f, 0.028f);
+
+        // Material base colors (darker / less washed than v18 brick photo look)
+        public static readonly Color WallStone = new Color(0.28f, 0.22f, 0.18f);
+        public static readonly Color FloorTile = new Color(0.22f, 0.22f, 0.24f);
+        public static readonly Color CeilingStone = new Color(0.16f, 0.14f, 0.13f);
+        public static readonly Color CastIron = new Color(0.12f, 0.13f, 0.15f);
+        public static readonly Color HammerIron = new Color(0.16f, 0.17f, 0.19f);
+        public static readonly Color RedCord = new Color(0.62f, 0.12f, 0.10f);
+        public static readonly Color PaleArchStone = new Color(0.62f, 0.58f, 0.52f);
+        public static readonly Color MatteIron = new Color(0.18f, 0.19f, 0.21f);
+        public static readonly Color DarkTimber = new Color(0.22f, 0.14f, 0.09f);
+        public static readonly Color Brass = new Color(0.86f, 0.68f, 0.28f);
+        public static readonly Color BladeSteel = new Color(0.72f, 0.75f, 0.80f);
+        public static readonly Color VendingBody = new Color(0.14f, 0.15f, 0.17f);
+        public static readonly Color SageInterior = new Color(0.18f, 0.26f, 0.20f);
+        public static readonly Color GhostCloak = new Color(0.55f, 0.68f, 0.78f);
+        public static readonly Color FurnaceEmber = new Color(0.95f, 0.28f, 0.05f);
+        public static readonly Color DragonEye = new Color(0.95f, 0.05f, 0.04f);
+
+        [MenuItem("ForgeTax/Art/Apply Moody Workshop Art Style Preset (Open Scene)", false, 40)]
+        public static void ApplyToOpenSceneMenu()
+        {
+            ApplyMoodyAmbient();
+            RetuneNamedLights();
+            RebindOpenSceneMaterialsToStylizedMaps();
+            Debug.Log("[ForgeTax] Applied WorkshopArtStylePreset to open scene (ambient + lights + stylized maps). Re-run Build Workshop Scene for full hero mesh swap.");
+        }
+
+        /// <summary>1) Moody dark-brown/charcoal ambient — corners fall into deep shadow.</summary>
+        public static void ApplyMoodyAmbient()
+        {
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = AmbientCharcoal;
+            RenderSettings.ambientIntensity = 1.0f;
+            RenderSettings.fog = false;
+            RenderSettings.fogColor = FogCharcoal;
+            RenderSettings.fogDensity = 0.001f;
+            DynamicGI.UpdateEnvironment();
+        }
+
+        /// <summary>
+        /// Map legacy BindPbrMaps prefixes (brick/slate/wood/metal) onto stylized sets
+        /// under Textures/Stylized/. Falls back to legacy folder if stylized albedo missing.
+        /// </summary>
+        public static string ResolveTexturePrefix(string legacyPrefix)
+        {
+            string stylized;
+            switch ((legacyPrefix ?? string.Empty).ToLowerInvariant())
+            {
+                case "brick":
+                    stylized = "stone_block";
+                    break;
+                case "slate":
+                    stylized = "dark_floor_tile";
+                    break;
+                case "wood":
+                    stylized = "dark_timber";
+                    break;
+                case "metal":
+                    stylized = "cast_iron";
+                    break;
+                case "carved":
+                case "pale_arch":
+                case "pale_arch_stone":
+                    stylized = "pale_arch_stone";
+                    break;
+                default:
+                    stylized = legacyPrefix;
+                    break;
+            }
+
+            string stylizedAlbedo = StylizedTexturesDir + "/" + stylized + "_albedo.jpg";
+            if (AssetDatabase.LoadAssetAtPath<Texture2D>(stylizedAlbedo) != null)
+                return stylized;
+
+            // Legacy fallback (brick_albedo.jpg etc. live in Textures/)
+            return legacyPrefix;
+        }
+
+        public static string ResolveTextureAssetPath(string prefix, string suffix)
+        {
+            string stylized = StylizedTexturesDir + "/" + prefix + "_" + suffix;
+            if (File.Exists(ToAbsolute(stylized)) || AssetDatabase.LoadAssetAtPath<Object>(stylized) != null)
+                return stylized;
+            return LegacyTexturesDir + "/" + prefix + "_" + suffix;
+        }
+
+        /// <summary>Prefer Models/Stylized/*.obj when present.</summary>
+        public static string ResolveModelAssetPath(string objFileName)
+        {
+            string stylized = StylizedModelsDir + "/" + objFileName;
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(stylized) != null || File.Exists(ToAbsolute(stylized)))
+                return stylized;
+            return LegacyModelsDir + "/" + objFileName;
+        }
+
+        /// <summary>
+        /// Apply Steam-matched base colors + bind stylized albedo/normal/roughness onto an existing material.
+        /// </summary>
+        public static void StyleMaterial(
+            Material mat,
+            Color baseColor,
+            string texturePrefix,
+            float metallic,
+            float smoothness,
+            Vector2 tiling,
+            float bumpScale = 1.15f,
+            float roughnessMapStrength = 0.55f,
+            Color? emission = null)
+        {
+            if (mat == null) return;
+            string prefix = ResolveTexturePrefix(texturePrefix);
+
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", bumpScale);
+            if (mat.HasProperty("_AmbientFloor")) mat.SetFloat("_AmbientFloor", 0.012f);
+            if (mat.HasProperty("_SpecContrast")) mat.SetFloat("_SpecContrast", metallic > 0.4f ? 1.55f : 1.2f);
+
+            Texture2D albedo = LoadTexture(ResolveTextureAssetPath(prefix, "albedo.jpg"), false);
+            Texture2D normal = LoadTexture(ResolveTextureAssetPath(prefix, "normal.jpg"), true);
+            Texture2D rough = LoadTexture(ResolveTextureAssetPath(prefix, "roughness.jpg"), false);
+
+            if (albedo != null)
+            {
+                if (mat.HasProperty("_BaseMap"))
+                {
+                    mat.SetTexture("_BaseMap", albedo);
+                    mat.SetTextureScale("_BaseMap", tiling);
+                }
+                if (mat.HasProperty("_MainTex"))
+                {
+                    mat.SetTexture("_MainTex", albedo);
+                    mat.SetTextureScale("_MainTex", tiling);
+                }
+            }
+            if (normal != null && mat.HasProperty("_BumpMap"))
+            {
+                mat.EnableKeyword("_NORMALMAP");
+                mat.SetTexture("_BumpMap", normal);
+            }
+            if (rough != null && mat.HasProperty("_RoughnessMap"))
+            {
+                mat.SetTexture("_RoughnessMap", rough);
+                if (mat.HasProperty("_RoughnessMapStrength"))
+                    mat.SetFloat("_RoughnessMapStrength", roughnessMapStrength);
+            }
+
+            if (emission.HasValue)
+            {
+                mat.EnableKeyword("_EMISSION");
+                if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", emission.Value);
+            }
+            else if (mat.HasProperty("_EmissionColor"))
+            {
+                mat.DisableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", Color.black);
+            }
+
+            EditorUtility.SetDirty(mat);
+        }
+
+        /// <summary>
+        /// Retune known workshop lights for focused warm pools (keeps GameObject names intact).
+        /// </summary>
+        public static void RetuneNamedLights()
+        {
+            Retune("Workshop_MainFillLight", intensity: 0.22f, color: new Color(1.0f, 0.82f, 0.68f), range: 30f);
+            Retune("Anvil_RimSpotLight", intensity: 9.5f, color: new Color(1f, 0.78f, 0.52f), range: 9f, spotAngle: 48f);
+            Retune("NorthWall_ForgeGlow", intensity: 2.6f, color: new Color(1.0f, 0.70f, 0.42f), range: 7.5f);
+            Retune("RelicShelf_WarmKeyLight", intensity: 3.8f, color: new Color(1.0f, 0.84f, 0.62f), range: 6.5f);
+            Retune("Sword_GlowLight", intensity: 1.1f, color: new Color(1f, 0.55f, 0.22f), range: 3.5f);
+            Retune("Furnace_WarmLight", intensity: 7.8f, color: new Color(1f, 0.42f, 0.12f), range: 7.5f);
+            Retune("DragonEye_RedLight", intensity: 3.2f, color: new Color(1f, 0.08f, 0.04f), range: 4.8f);
+            Retune("Vending_WarmShowcaseLight", intensity: 5.0f, color: new Color(1.0f, 0.90f, 0.68f), range: 5.5f);
+            Retune("Ghost_EerieLight", intensity: 2.0f, color: new Color(0.40f, 0.72f, 1f), range: 4.5f);
+
+            // Soften any leftover directional fill so spot/point pools dominate.
+            var fill = GameObject.Find("Workshop_MainFillLight");
+            if (fill != null)
+            {
+                var light = fill.GetComponent<Light>();
+                if (light != null)
+                {
+                    light.type = LightType.Directional;
+                    light.shadows = LightShadows.None;
+                    light.intensity = 0.22f;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Replace the flat Furnace_MouthEmbers half-oval/cube with multi-chunk coal spheres
+        /// (placeholder only — stylized Furnace.obj also ships a coals submesh).
+        /// </summary>
+        public static void UpgradeFurnaceCoalPlaceholder(Transform furnacePlaceholder, Material emberMat)
+        {
+            if (furnacePlaceholder == null || emberMat == null) return;
+
+            Transform old = furnacePlaceholder.Find("Furnace_MouthEmbers");
+            if (old != null)
+            {
+                // Keep object name for any gameplay probes; hide the flat blob visual.
+                var mr = old.GetComponent<MeshRenderer>();
+                if (mr != null) mr.enabled = false;
+                var mf = old.GetComponent<MeshFilter>();
+                if (mf != null) mf.sharedMesh = null;
+            }
+
+            Transform existing = furnacePlaceholder.Find("Furnace_CoalBed");
+            if (existing != null) Object.DestroyImmediate(existing.gameObject);
+
+            GameObject bed = new GameObject("Furnace_CoalBed");
+            bed.transform.SetParent(furnacePlaceholder, false);
+            bed.transform.localPosition = new Vector3(0.55f, 0.78f, 0f);
+
+            // Deterministic chunk pile (dark + glowing mix via same emissive mat; scale variation reads as heat)
+            Vector3[] offsets =
+            {
+                new Vector3(0.00f, 0.00f, 0.00f), new Vector3(0.12f, 0.02f, 0.08f), new Vector3(-0.10f, 0.01f, 0.10f),
+                new Vector3(0.08f, 0.04f, -0.10f), new Vector3(-0.14f, 0.03f, -0.06f), new Vector3(0.18f, 0.00f, -0.02f),
+                new Vector3(-0.04f, 0.06f, 0.02f), new Vector3(0.04f, 0.05f, 0.14f), new Vector3(-0.18f, 0.02f, 0.04f),
+                new Vector3(0.14f, 0.03f, 0.14f), new Vector3(0.00f, 0.08f, -0.08f), new Vector3(-0.08f, 0.07f, -0.12f)
+            };
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                GameObject chunk = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                chunk.name = "CoalChunk_" + i;
+                chunk.transform.SetParent(bed.transform, false);
+                chunk.transform.localPosition = offsets[i];
+                float s = 0.10f + (i % 3) * 0.025f;
+                chunk.transform.localScale = new Vector3(s, s * 0.85f, s);
+                Object.DestroyImmediate(chunk.GetComponent<Collider>());
+                var r = chunk.GetComponent<MeshRenderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = emberMat;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Extra per-part material routing for stylized meshes (red cord, sage bay, pitch void, glass flasks).
+        /// Call after WorkshopSceneBuilder.AssignPerPartMaterials.
+        /// </summary>
+        public static void ApplyExtraPartMaterials(
+            GameObject modelRoot,
+            string stationName,
+            Material matRedCord,
+            Material matSage,
+            Material matPitchBlack,
+            Material matGlass,
+            Material matPaleArch,
+            Material matDarkTimber)
+        {
+            if (modelRoot == null) return;
+            foreach (var mr in modelRoot.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                string part = mr.gameObject.name.ToLowerInvariant();
+                Material chosen = null;
+                if (part.Contains("grip_ring") || part.Contains("red_cord") || part.Contains("cord"))
+                    chosen = matRedCord != null ? matRedCord : mr.sharedMaterial;
+                else if (part.Contains("bay_interior") || part.Contains("sage"))
+                    chosen = matSage;
+                else if (part.Contains("hood_void") || part.Contains("counter_plate") || part.Contains("pitch") || part.Contains("coaster"))
+                    chosen = matPitchBlack;
+                else if (part.Contains("flask") || part.Contains("glass"))
+                    chosen = matGlass != null ? matGlass : mr.sharedMaterial;
+                else if (part.Contains("door_arch") || part.Contains("arch_stone") || part.Contains("carved"))
+                    chosen = matPaleArch;
+                else if (part.Contains("door_plank") || part.Contains("shelf_wood") || (part.Contains("pack") && !part.Contains("sword") && stationName == "GhostMerchant"))
+                    chosen = matDarkTimber;
+                // lantern / pack_sword keep materials assigned by AssignPerPartMaterials (brass / metal)
+
+                if (chosen != null)
+                    mr.sharedMaterial = chosen;
+            }
+        }
+
+        /// <summary>
+        /// Create / refresh the red-cord hammer grip material used by stylized Hammer.obj grip_rings.
+        /// </summary>
+        public static Material EnsureRedCordMaterial(string materialsDir)
+        {
+            string path = materialsDir + "/Mat_HammerRedCord.mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+            bool isNew = mat == null;
+            if (isNew) mat = new Material(shader);
+            else if (shader != null) mat.shader = shader;
+
+            StyleMaterial(mat, RedCord, "wood", 0.02f, 0.28f, new Vector2(2.5f, 2.5f), 1.0f, 0.35f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", RedCord);
+
+            if (isNew) AssetDatabase.CreateAsset(mat, path);
+            else EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static void ApplyDefaultPaletteToBuilderMaterials(
+            Material matDarkForgeStone,
+            Material matFloorStone,
+            Material matCeilingStone,
+            Material matAnvilIron,
+            Material matHammerIron,
+            Material matHammerLeather,
+            Material matCarvedStone,
+            Material matMatteIronBar,
+            Material matAltarWood,
+            Material matBellBase,
+            Material matBrass,
+            Material matBlade,
+            Material matVendingBody,
+            Material matVendingGlass,
+            Material matGhost,
+            Material matFurnaceGlow,
+            Material matDragonRed,
+            Material matSageBay)
+        {
+            StyleMaterial(matDarkForgeStone, WallStone, "brick", 0.04f, 0.18f, new Vector2(2.8f, 1.6f), 1.35f, 0.65f);
+            StyleMaterial(matFloorStone, FloorTile, "slate", 0.04f, 0.16f, new Vector2(4.0f, 4.0f), 1.1f, 0.7f);
+            StyleMaterial(matCeilingStone, CeilingStone, "brick", 0.04f, 0.12f, new Vector2(2.5f, 2.5f), 1.0f, 0.6f);
+            StyleMaterial(matAnvilIron, CastIron, "metal", 0.82f, 0.28f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
+            StyleMaterial(matHammerIron, HammerIron, "metal", 0.78f, 0.30f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
+            // Hammer leather becomes red-cord look (placeholder handle + grip remap)
+            StyleMaterial(matHammerLeather, RedCord, "wood", 0.02f, 0.26f, new Vector2(2.0f, 2.0f), 1.0f, 0.3f);
+            StyleMaterial(matCarvedStone, PaleArchStone, "pale_arch_stone", 0.04f, 0.20f, new Vector2(1.4f, 1.4f), 1.25f, 0.55f);
+            StyleMaterial(matMatteIronBar, MatteIron, "metal", 0.70f, 0.22f, new Vector2(1.6f, 1.6f), 1.1f, 0.5f);
+            StyleMaterial(matAltarWood, DarkTimber, "wood", 0.03f, 0.22f, new Vector2(1.6f, 1.6f), 1.15f, 0.55f);
+            StyleMaterial(matBellBase, MatteIron, "metal", 0.55f, 0.25f, new Vector2(1.4f, 1.4f), 1.0f, 0.45f);
+            StyleMaterial(matBrass, Brass, "metal", 0.88f, 0.55f, new Vector2(1.8f, 1.8f), 1.1f, 0.35f);
+            StyleMaterial(matBlade, BladeSteel, "metal", 0.92f, 0.62f, new Vector2(1.5f, 1.5f), 1.0f, 0.25f);
+            StyleMaterial(matVendingBody, VendingBody, "metal", 0.48f, 0.22f, new Vector2(1.8f, 1.8f), 1.1f, 0.5f);
+            if (matVendingGlass != null)
+            {
+                if (matVendingGlass.HasProperty("_BaseColor")) matVendingGlass.SetColor("_BaseColor", new Color(0.75f, 0.68f, 0.42f));
+                if (matVendingGlass.HasProperty("_EmissionColor"))
+                {
+                    matVendingGlass.EnableKeyword("_EMISSION");
+                    matVendingGlass.SetColor("_EmissionColor", new Color(0.55f, 0.45f, 0.22f) * 0.35f);
+                }
+            }
+            if (matGhost != null)
+            {
+                if (matGhost.HasProperty("_BaseColor")) matGhost.SetColor("_BaseColor", GhostCloak);
+                if (matGhost.HasProperty("_EmissionColor"))
+                {
+                    matGhost.EnableKeyword("_EMISSION");
+                    matGhost.SetColor("_EmissionColor", new Color(0.18f, 0.32f, 0.42f) * 0.35f);
+                }
+                if (matGhost.HasProperty("_Smoothness")) matGhost.SetFloat("_Smoothness", 0.18f);
+                if (matGhost.HasProperty("_Metallic")) matGhost.SetFloat("_Metallic", 0.0f);
+            }
+            if (matFurnaceGlow != null)
+            {
+                if (matFurnaceGlow.HasProperty("_BaseColor")) matFurnaceGlow.SetColor("_BaseColor", FurnaceEmber);
+                if (matFurnaceGlow.HasProperty("_EmissionColor"))
+                {
+                    matFurnaceGlow.EnableKeyword("_EMISSION");
+                    matFurnaceGlow.SetColor("_EmissionColor", new Color(1f, 0.32f, 0.06f) * 3.2f);
+                }
+            }
+            if (matDragonRed != null)
+            {
+                if (matDragonRed.HasProperty("_BaseColor")) matDragonRed.SetColor("_BaseColor", DragonEye);
+                if (matDragonRed.HasProperty("_EmissionColor"))
+                {
+                    matDragonRed.EnableKeyword("_EMISSION");
+                    matDragonRed.SetColor("_EmissionColor", new Color(1f, 0.06f, 0.03f) * 3.5f);
+                }
+            }
+            if (matSageBay != null)
+            {
+                StyleMaterial(matSageBay, SageInterior, "slate", 0.02f, 0.18f, new Vector2(1.5f, 1.5f), 0.8f, 0.4f,
+                    new Color(0.10f, 0.16f, 0.12f) * 0.45f);
+            }
+        }
+
+        private static void RebindOpenSceneMaterialsToStylizedMaps()
+        {
+            string[] names =
+            {
+                "Mat_DarkForgeStone", "Mat_FloorForgeStone", "Mat_CeilingForgeStone",
+                "Mat_AnvilCastIron", "Mat_HammerCastIron", "Mat_HammerLeather",
+                "Mat_CarvedGrayStone", "Mat_MatteForgedIron", "Mat_AltarDarkWood",
+                "Mat_VendingIndustrial", "Mat_VendingSageInterior"
+            };
+            foreach (string n in names)
+            {
+                Material mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/" + n + ".mat");
+                if (mat == null) continue;
+                // Best-effort remap by name
+                if (n.Contains("Floor")) StyleMaterial(mat, FloorTile, "slate", 0.04f, 0.16f, new Vector2(4f, 4f));
+                else if (n.Contains("Carved")) StyleMaterial(mat, PaleArchStone, "pale_arch_stone", 0.04f, 0.20f, new Vector2(1.4f, 1.4f));
+                else if (n.Contains("Altar") || n.Contains("Leather")) StyleMaterial(mat, n.Contains("Leather") ? RedCord : DarkTimber, "wood", 0.03f, 0.22f, new Vector2(1.6f, 1.6f));
+                else if (n.Contains("Anvil") || n.Contains("HammerCast") || n.Contains("Matte") || n.Contains("VendingIndustrial"))
+                    StyleMaterial(mat, CastIron, "metal", 0.75f, 0.28f, new Vector2(1.8f, 1.8f));
+                else if (n.Contains("Sage")) StyleMaterial(mat, SageInterior, "slate", 0.02f, 0.18f, new Vector2(1.5f, 1.5f));
+                else StyleMaterial(mat, WallStone, "brick", 0.04f, 0.18f, new Vector2(2.8f, 1.6f));
+            }
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void Retune(string name, float intensity, Color color, float range, float spotAngle = -1f)
+        {
+            var go = GameObject.Find(name);
+            if (go == null) return;
+            var light = go.GetComponent<Light>();
+            if (light == null) return;
+            light.intensity = intensity;
+            light.color = color;
+            if (light.type != LightType.Directional)
+                light.range = range;
+            if (spotAngle > 0f && light.type == LightType.Spot)
+            {
+                light.spotAngle = spotAngle;
+                light.innerSpotAngle = spotAngle * 0.55f;
+            }
+        }
+
+        private static Texture2D LoadTexture(string assetPath, bool isNormalMap)
+        {
+            var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer != null)
+            {
+                bool dirty = false;
+                if (isNormalMap && importer.textureType != TextureImporterType.NormalMap)
+                {
+                    importer.textureType = TextureImporterType.NormalMap;
+                    dirty = true;
+                }
+                if (importer.maxTextureSize > 1024)
+                {
+                    importer.maxTextureSize = 1024;
+                    dirty = true;
+                }
+                if (dirty) importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+        }
+
+        private static string ToAbsolute(string assetPath)
+        {
+            if (assetPath.StartsWith("Assets/"))
+                return Path.GetFullPath(Path.Combine(Application.dataPath, "..", assetPath));
+            return assetPath;
+        }
+    }
+}
+#endif
