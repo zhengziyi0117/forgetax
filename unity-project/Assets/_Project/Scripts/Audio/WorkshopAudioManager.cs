@@ -23,9 +23,12 @@ namespace ForgeTax.Audio
         public const string MutePrefsKey = "ForgeTax_AudioMuted";
         private const string LegacyMutePrefsKey = "ForgeTax.AudioMuted";
         private const float FadeInSeconds = 0.6f;
-        private const float BgmVolume = 0.42f;
-        private const float AmbientVolume = 0.28f;
-        private const float SfxVolume = 0.85f;
+
+        // Runtime mix tuned for phone speakers: BGM carries the scene, furnace is a quiet bed,
+        // SFX rides at full presence (PlayOneShot scales are relative to this bus).
+        private const float BgmTargetVolume = 0.55f;
+        private const float FurnaceTargetVolume = 0.10f;
+        private const float SfxVolume = 1.0f;
 
         private AudioSource _bgmSource;
         private AudioSource _ambientSource;
@@ -53,6 +56,9 @@ namespace ForgeTax.Audio
 
         public bool IsMuted => _muted;
         public bool IsUnlocked => _unlocked;
+
+        /// <summary>SFX bus gain after BuildSources (probe / assertion surface).</summary>
+        public float SfxSourceVolume => _sfxSource != null ? _sfxSource.volume : 0f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoBootstrap()
@@ -259,23 +265,24 @@ namespace ForgeTax.Audio
             {
                 case StrikeOutcome.GreatSuccess:
                     clip = _hitGreat;
-                    vol = 0.95f;
+                    vol = 1.0f;
                     break;
                 case StrikeOutcome.Success:
                     clip = _hitSuccess;
+                    vol = 1.0f;
                     break;
                 case StrikeOutcome.Maintain:
                     clip = _hitMaintain;
-                    vol = 0.75f;
+                    vol = 0.9f;
                     break;
                 case StrikeOutcome.Damage:
                     clip = _hitDamage;
-                    vol = 0.8f;
+                    vol = 0.95f;
                     break;
                 case StrikeOutcome.Destroy:
                 case StrikeOutcome.PendingShatter:
                     clip = _hitDestroy;
-                    vol = 0.9f;
+                    vol = 1.0f;
                     break;
                 default:
                     clip = _hitMaintain;
@@ -284,22 +291,31 @@ namespace ForgeTax.Audio
             PlayOneShot(clip, vol);
         }
 
-        public void PlaySwordPickup() => PlayOneShot(_swordPickup, 0.75f);
-        public void PlaySwordPlace() => PlayOneShot(_swordPlace, 0.8f);
-        public void PlayPreheat() => PlayOneShot(_preheat, 0.7f);
-        public void PlayBell() => PlayOneShot(_bell, 0.9f);
-        public void PlayRelicPickup() => PlayOneShot(_relic, 0.8f);
-        public void PlayUiClick() => PlayOneShot(_uiClick, 0.55f);
-        public void PlayDragonGrowl() => PlayOneShot(_dragonGrowl, 0.88f);
+        public void PlaySwordPickup() => PlayOneShot(_swordPickup, 0.95f);
+        public void PlaySwordPlace() => PlayOneShot(_swordPlace, 0.95f);
+        public void PlayPreheat() => PlayOneShot(_preheat, 0.85f);
+        public void PlayBell() => PlayOneShot(_bell, 1.0f);
+        public void PlayRelicPickup() => PlayOneShot(_relic, 0.95f);
+        public void PlayUiClick() => PlayOneShot(_uiClick, 0.7f);
+        public void PlayDragonGrowl() => PlayOneShot(_dragonGrowl, 1.0f);
 
         private void BuildSources()
         {
             _bgmSource = CreateChildSource("BGM", loop: true);
             _ambientSource = CreateChildSource("Ambient", loop: true);
             _sfxSource = CreateChildSource("SFX", loop: false);
+            // CreateChildSource leaves volume at 0 for fade-in loops; SFX must be audible immediately.
+            _sfxSource.volume = SfxVolume;
             _sfxSource.priority = 128;
             _bgmSource.priority = 64;
             _ambientSource.priority = 96;
+
+            Debug.Assert(_sfxSource.volume >= 0.99f, "[WorkshopAudioManager] SFX bus must initialize at full volume");
+            if (_sfxSource.volume < 0.99f)
+            {
+                Debug.LogError("[WorkshopAudioManager] SFX AudioSource volume is " + _sfxSource.volume + " after BuildSources — hammer/UI SFX would be silent");
+                _sfxSource.volume = SfxVolume;
+            }
         }
 
         private AudioSource CreateChildSource(string name, bool loop)
@@ -373,7 +389,7 @@ namespace ForgeTax.Audio
             if (!_unlocked || _muted) return;
             AudioListener.pause = false;
             EnsureLoopsPlaying();
-            if (_bgmSource != null && _bgmSource.volume < BgmVolume * 0.5f)
+            if (_bgmSource != null && _bgmSource.volume < BgmTargetVolume * 0.5f)
             {
                 StartFadeIn();
             }
@@ -413,12 +429,12 @@ namespace ForgeTax.Audio
                 float u = Mathf.Clamp01(t / FadeInSeconds);
                 // Smoothstep
                 u = u * u * (3f - 2f * u);
-                if (_bgmSource != null) _bgmSource.volume = Mathf.Lerp(bgm0, BgmVolume, u);
-                if (_ambientSource != null) _ambientSource.volume = Mathf.Lerp(amb0, AmbientVolume, u);
+                if (_bgmSource != null) _bgmSource.volume = Mathf.Lerp(bgm0, BgmTargetVolume, u);
+                if (_ambientSource != null) _ambientSource.volume = Mathf.Lerp(amb0, FurnaceTargetVolume, u);
                 yield return null;
             }
-            if (_bgmSource != null) _bgmSource.volume = BgmVolume;
-            if (_ambientSource != null) _ambientSource.volume = AmbientVolume;
+            if (_bgmSource != null) _bgmSource.volume = BgmTargetVolume;
+            if (_ambientSource != null) _ambientSource.volume = FurnaceTargetVolume;
             _fadeRoutine = null;
         }
 
@@ -440,7 +456,11 @@ namespace ForgeTax.Audio
             }
             else
             {
-                if (_sfxSource != null) _sfxSource.mute = false;
+                if (_sfxSource != null)
+                {
+                    _sfxSource.mute = false;
+                    _sfxSource.volume = SfxVolume;
+                }
                 if (_unlocked)
                 {
                     if (_bgmSource != null) _bgmSource.UnPause();
@@ -466,6 +486,8 @@ namespace ForgeTax.Audio
         private void PlayOneShot(AudioClip clip, float volume)
         {
             if (!CanPlaySfx() || clip == null || _sfxSource == null) return;
+            // Belt-and-suspenders: never let a mute/unmute path leave the SFX bus at 0.
+            if (_sfxSource.volume < 0.99f) _sfxSource.volume = SfxVolume;
             _sfxSource.pitch = 1f;
             _sfxSource.PlayOneShot(clip, Mathf.Clamp01(volume));
         }
