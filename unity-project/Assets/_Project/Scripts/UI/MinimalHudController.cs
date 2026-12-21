@@ -467,6 +467,12 @@ namespace ForgeTax.UI
                 if (def == null) show = false;
             }
             if (relicInspectCard.activeSelf != show) relicInspectCard.SetActive(show);
+            // Hide the top guide banner while the bottom 2D relic inspect card is open.
+            if (starterHintBanner != null && needStarter)
+            {
+                bool wantBanner = !show;
+                if (starterHintBanner.activeSelf != wantBanner) starterHintBanner.SetActive(wantBanner);
+            }
             if (!show) return;
 
             if (aimPromptRoot != null && aimPromptRoot.activeSelf) aimPromptRoot.SetActive(false);
@@ -529,19 +535,10 @@ namespace ForgeTax.UI
             var st = engine.State;
             bool needStarter = st.StarterRelicChoices != null && st.StarterRelicChoices.Count > 0;
 
-            string shortStation;
-            switch (station)
-            {
-                case WorkshopStation.AnvilAndProbBoard: shortStation = "铁砧区"; break;
-                case WorkshopStation.FurnaceAndCalendar: shortStation = "熔炉区"; break;
-                case WorkshopStation.DragonAltarAndBell: shortStation = "巨龙祭坛"; break;
-                default: shortStation = "商摊区"; break;
-            }
-
             if (cornerInfoText != null)
             {
                 cornerInfoText.text =
-                    $"第 {st.Day} 天 · {shortStation}  |  {ForgeData.FormatGold(st.Gold)} G  ·  遗物 {st.Relics.Count}/{ForgeData.MaxRelicSlots}  ·  怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
+                    $"第 {st.Day} 天  |  {ForgeData.FormatGold(st.Gold)} G  ·  遗物 {st.Relics.Count}/{ForgeData.MaxRelicSlots}  ·  怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
             }
 
             if (stationLabelRect != null)
@@ -551,7 +548,8 @@ namespace ForgeTax.UI
 
             if (starterHintBanner != null)
             {
-                starterHintBanner.SetActive(needStarter);
+                bool inspectOpen = relicInspectCard != null && relicInspectCard.activeSelf;
+                starterHintBanner.SetActive(needStarter && !inspectOpen);
                 if (needStarter && starterHintBannerText != null)
                 {
                     starterHintBannerText.text = "前往遗物台 · 3选1";
