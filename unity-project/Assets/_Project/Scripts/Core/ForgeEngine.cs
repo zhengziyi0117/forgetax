@@ -224,7 +224,6 @@ namespace ForgeTax.Core
                 BaseValue = baseVal,
                 FlatBonusValue = 0,
                 GreatMult = 1.0,
-                ValueMult = 1.0,
                 FrenzyPips = inheritPips,
                 HungryMolarBuff = hungryBuff,
                 Inherited = inherited,
@@ -232,7 +231,8 @@ namespace ForgeTax.Core
                 Source = src,
                 Lane = ln,
                 FamilyBranch = branch & 1,
-                Family = fam
+                Family = fam,
+                ValueMult = src == SwordSource.Merchant ? 2.0 : 1.0
             };
             LockFamilyIfReady(sword);
             sword.PeakValue = GetSwordValue(sword);
@@ -339,7 +339,25 @@ namespace ForgeTax.Core
 
         // -------------------- Starter & Shop Relics --------------------
 
-        private List<string> PickRandomRelics(int count, HashSet<string> excludeIds)
+        private bool IsMetaRelicUnlocked(RelicDef r)
+        {
+            if (r == null || !r.RequiresMetaUnlock) return true;
+            for (int i = 0; i < State.UnlockedRelics.Count; i++)
+            {
+                if (State.UnlockedRelics[i] == r.Id) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Unlock a masterwork / achievement relic for the shop pool. Persists in the run save.</summary>
+        public void UnlockMetaRelic(string relicId)
+        {
+            if (string.IsNullOrEmpty(relicId)) return;
+            if (State.UnlockedRelics.Contains(relicId)) return;
+            State.UnlockedRelics.Add(relicId);
+        }
+
+        private List<RelicDef> BuildEligibleShopPool(HashSet<string> excludeIds)
         {
             var pool = new List<RelicDef>();
             for (int i = 0; i < ForgeData.Relics.Length; i++)
@@ -347,17 +365,48 @@ namespace ForgeTax.Core
                 var r = ForgeData.Relics[i];
                 if (excludeIds != null && excludeIds.Contains(r.Id)) continue;
                 if (!r.IsOriginal) continue;
+                if (r.UnlockKind == RelicUnlockKind.Fusion) continue;
                 if (r.Id == "dawn_restored_holy_sword") continue;
                 if (r.UnlockDay > State.Day) continue;
+                if (!IsMetaRelicUnlocked(r)) continue;
                 if (r.Id == "dragons_pardon" && State.DragonRage < ForgeData.MaxDragonRage - 1) continue;
                 pool.Add(r);
             }
+            return pool;
+        }
+
+        private static List<RelicDef> FilterByRarity(List<RelicDef> pool, RelicRarity rarity)
+        {
+            var list = new List<RelicDef>();
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (pool[i].Rarity == rarity) list.Add(pool[i]);
+            }
+            return list;
+        }
+
+        /// <summary>shopodds.md: each of the three cases first rolls a rarity from the day's table,
+        /// then picks one relic of that rarity. Falls back Rare→Common→any if the rolled tier is empty.</summary>
+        private List<string> PickRandomRelics(int count, HashSet<string> excludeIds)
+        {
+            var pool = BuildEligibleShopPool(excludeIds);
             var chosen = new List<string>();
             while (chosen.Count < count && pool.Count > 0)
             {
-                int idx = _rng.NextInt(pool.Count);
-                chosen.Add(pool[idx].Id);
-                pool.RemoveAt(idx);
+                RelicRarity rarity = ForgeData.RollShopRarity(State.Day, _rng);
+                var tier = FilterByRarity(pool, rarity);
+                if (tier.Count == 0 && rarity == RelicRarity.Legendary)
+                    tier = FilterByRarity(pool, RelicRarity.Rare);
+                if (tier.Count == 0 && rarity != RelicRarity.Common)
+                    tier = FilterByRarity(pool, RelicRarity.Common);
+                if (tier.Count == 0) tier = pool;
+                int idx = _rng.NextInt(tier.Count);
+                string id = tier[idx].Id;
+                chosen.Add(id);
+                for (int i = pool.Count - 1; i >= 0; i--)
+                {
+                    if (pool[i].Id == id) pool.RemoveAt(i);
+                }
             }
             return chosen;
         }
@@ -859,12 +908,33 @@ namespace ForgeTax.Core
                 sw.FrenzyPips = Math.Min(reqPips, sw.FrenzyPips + pipGain);
             }
 
-            StrikeOutcome outcome;
-            if (roll < probs.Destroy) outcome = StrikeOutcome.Destroy;
-            else if (roll < probs.Destroy + probs.Damage) outcome = StrikeOutcome.Damage;
-            else if (roll < probs.Destroy + probs.Damage + probs.Maintain) outcome = StrikeOutcome.Maintain;
-            else if (roll < probs.Destroy + probs.Damage + probs.Maintain + probs.Success) outcome = StrikeOutcome.Success;
-            else outcome = StrikeOutcome.GreatSuccess;
+            StrikeOutcome outcome = StrikeOutcome.Maintain;
+            bool usedCrystal = false;
+            if (!forcedRoll.HasValue && State.CrystalBallReveal >= 0 && State.CrystalBallReveal <= 4)
+            {
+                string sigNow = TicketSignature(probs);
+                if (State.CrystalBallSig != null && State.CrystalBallSig == sigNow)
+                {
+                    outcome = (StrikeOutcome)State.CrystalBallReveal;
+                    usedCrystal = true;
+                    // Align reported roll with the revealed band for UI/debug.
+                    if (outcome == StrikeOutcome.Destroy) roll = Math.Max(0, probs.Destroy / 2);
+                    else if (outcome == StrikeOutcome.Damage) roll = probs.Destroy + Math.Max(0, probs.Damage / 2);
+                    else if (outcome == StrikeOutcome.Maintain) roll = probs.Destroy + probs.Damage + Math.Max(0, probs.Maintain / 2);
+                    else if (outcome == StrikeOutcome.Success) roll = probs.Destroy + probs.Damage + probs.Maintain + Math.Max(0, probs.Success / 2);
+                    else roll = 999;
+                }
+                // Tickets/odds changed (or no sig): prediction fades.
+                ClearCrystalBallReveal();
+            }
+            if (!usedCrystal)
+            {
+                if (roll < probs.Destroy) outcome = StrikeOutcome.Destroy;
+                else if (roll < probs.Destroy + probs.Damage) outcome = StrikeOutcome.Damage;
+                else if (roll < probs.Destroy + probs.Damage + probs.Maintain) outcome = StrikeOutcome.Maintain;
+                else if (roll < probs.Destroy + probs.Damage + probs.Maintain + probs.Success) outcome = StrikeOutcome.Success;
+                else outcome = StrikeOutcome.GreatSuccess;
+            }
 
             State.PrevStrikeSnapshot = snapshot;
             string relicTriggered = null;
@@ -1302,11 +1372,12 @@ namespace ForgeTax.Core
                 return ActionResult.Fail($"剑币不足（需 {relic.CostSwords} 把剑，当前 {State.VendingSwordCoins} 剑币，售卖机不收金币）");
             }
 
-            if (State.Relics.Count >= ForgeData.MaxRelicSlots)
+            int maxSlots = ForgeData.GetMaxRelicSlots(State.ExtraRelicSlots);
+            if (State.Relics.Count >= maxSlots)
             {
                 if (string.IsNullOrEmpty(discardRelicId) || !HasRelic(discardRelicId))
                 {
-                    return ActionResult.Fail("遗物槽已满（8/8），需指定要替换的旧遗物");
+                    return ActionResult.Fail("遗物槽已满（" + maxSlots + "/" + maxSlots + "），需指定要替换的旧遗物");
                 }
                 State.Relics.Remove(discardRelicId);
             }
@@ -1319,6 +1390,7 @@ namespace ForgeTax.Core
                 int shown = slot.DisplayedFateOutcome;
                 if (shown < 1 || shown > 5) shown = 1;
                 if (State.FateKnifeRemoved == 0) State.FateKnifeRemoved = shown;
+                ClearCrystalBallReveal();
                 return ActionResult.Success("削命之刃：永久移除展示结果对应的 1 张基础票（不占槽）");
             }
             State.Relics.Add(relic.Id);
@@ -1336,8 +1408,14 @@ namespace ForgeTax.Core
             if (!HasRelic("two_faced_altar")) return ActionResult.Fail("未持有双面祭坛");
             State.Relics.Remove("two_faced_altar");
             State.PendingTwoFacedForce = true;
+            ClearCrystalBallReveal();
             string shown = State.TwoFacedAltarBreak ? "破坏" : "大成功";
             return ActionResult.Success("双面祭坛已丢弃：下一锤强制为" + shown);
+        }
+
+        private static string TicketSignature(EffectiveProbabilities p)
+        {
+            return p.Destroy + "," + p.Damage + "," + p.Maintain + "," + p.Success + "," + p.GreatSuccess;
         }
 
         public ActionResult UseCrystalBall()
@@ -1345,10 +1423,11 @@ namespace ForgeTax.Core
             if (!HasRelic("ownerless_crystal_ball")) return ActionResult.Fail("未持有失主的水晶球");
             if (State.CrystalBallCharges <= 0) return ActionResult.Fail("水晶球次数用尽");
             var sw = GetSelectedSword();
-            if (sw == null || !sw.OnAltar) return ActionResult.Fail("铁砧上没有剑");
+            if (sw == null) return ActionResult.Fail("没有选中的剑");
             State.CrystalBallCharges--;
             var probs = GetEffectiveTickets(sw);
-            double roll = _rng.NextDouble() * 1000.0;
+            // Reveal IS the next strike result: sample once now and bind it.
+            int roll = _rng.NextInt(1000);
             StrikeOutcome revealed;
             if (roll < probs.Destroy) revealed = StrikeOutcome.Destroy;
             else if (roll < probs.Destroy + probs.Damage) revealed = StrikeOutcome.Damage;
@@ -1356,7 +1435,15 @@ namespace ForgeTax.Core
             else if (roll < probs.Destroy + probs.Damage + probs.Maintain + probs.Success) revealed = StrikeOutcome.Success;
             else revealed = StrikeOutcome.GreatSuccess;
             State.CrystalBallReveal = (int)revealed;
+            State.CrystalBallSig = TicketSignature(probs);
             return ActionResult.Success("水晶球揭示：" + revealed + "（剩余 " + State.CrystalBallCharges + " 次）");
+        }
+
+        /// <summary>Invalidate a pending crystal-ball reveal (tickets/odds changed, or consumed).</summary>
+        public void ClearCrystalBallReveal()
+        {
+            State.CrystalBallReveal = -1;
+            State.CrystalBallSig = null;
         }
 
         public ActionResult RerollRelics(bool freeFromAd = false)
@@ -1604,21 +1691,15 @@ namespace ForgeTax.Core
             // Ghost Merchant visits every 3 days (Day 3, 6, 9, ...)
             if (State.Day % 3 == 0)
             {
-                State.GhostMerchant.Active = true;
-                State.GhostMerchant.Stock.Clear();
-                for (int i = 0; i < ForgeData.GhostItems.Length; i++)
-                {
-                    var item = ForgeData.GhostItems[i];
-                    int stock = item.BaseStock;
-                    State.GhostMerchant.Stock[item.Id] = stock;
-                }
                 State.GhostMerchant.DisplaySlots = 4 + (State.MerchantExtraOffers > 0 ? State.MerchantExtraOffers : 0);
                 State.MerchantExtraOffers = 0;
+                RollGhostMerchantOffers();
             }
             else
             {
                 State.GhostMerchant.Active = false;
                 State.GhostMerchant.Stock.Clear();
+                State.GhostMerchant.Offers.Clear();
             }
 
             State.Phase = State.EndlessMode ? GamePhase.Endless : GamePhase.Workshop;
@@ -1626,13 +1707,102 @@ namespace ForgeTax.Core
 
         // -------------------- Ghost Merchant --------------------
 
+        private static bool IsGhostTicket(string id)
+        {
+            return id == "ticket_damage" || id == "ticket_hold" || id == "ticket_success" || id == "ticket_great";
+        }
+
+        /// <summary>
+        /// Build random display offers for this visit (merchant.md).
+        /// Assumption when original odds are unpublished: equal weight among eligible non-ticket
+        /// items; at most one ticket type per visit (day 6+); credit stand reserves its own slot
+        /// from day 18 until bought; fill remaining slots without replacement then with
+        /// replacement from consumables/sword.
+        /// </summary>
+        private void RollGhostMerchantOffers()
+        {
+            State.GhostMerchant.Active = true;
+            State.GhostMerchant.Stock.Clear();
+            State.GhostMerchant.Offers.Clear();
+            State.GhostTicketBoughtThisVisit = false;
+
+            int slots = Math.Max(1, State.GhostMerchant.DisplaySlots);
+            var offers = new List<string>();
+
+            bool hasCredit = State.ExtraRelicSlots > 0 || GetItemCount("credit_stand") > 0;
+            if (State.Day >= 18 && !hasCredit)
+            {
+                offers.Add("credit_stand");
+            }
+
+            var pool = new List<string>();
+            for (int i = 0; i < ForgeData.GhostItems.Length; i++)
+            {
+                var item = ForgeData.GhostItems[i];
+                if (item.UnlockDay > State.Day) continue;
+                if (item.Id == "credit_stand") continue;
+                if (IsGhostTicket(item.Id)) continue;
+                pool.Add(item.Id);
+            }
+            // Day 6+: add exactly one random ticket type into the pool as a single option.
+            if (State.Day >= 6)
+            {
+                string[] tickets = { "ticket_damage", "ticket_hold", "ticket_success", "ticket_great" };
+                pool.Add(tickets[_rng.NextInt(tickets.Length)]);
+            }
+
+            // Shuffle pool
+            for (int i = pool.Count - 1; i > 0; i--)
+            {
+                int j = _rng.NextInt(i + 1);
+                string tmp = pool[i];
+                pool[i] = pool[j];
+                pool[j] = tmp;
+            }
+
+            for (int i = 0; i < pool.Count && offers.Count < slots; i++)
+            {
+                offers.Add(pool[i]);
+            }
+
+            string[] refill = { "dragon_scale", "regret_clock", "cool_stardust", "merchant_sword" };
+            int guard = 0;
+            while (offers.Count < slots && guard++ < 32)
+            {
+                var eligible = new List<string>();
+                for (int i = 0; i < refill.Length; i++)
+                {
+                    var def = ForgeData.GetGhostItem(refill[i]);
+                    if (def != null && def.UnlockDay <= State.Day) eligible.Add(refill[i]);
+                }
+                if (eligible.Count == 0) break;
+                offers.Add(eligible[_rng.NextInt(eligible.Count)]);
+            }
+
+            State.GhostMerchant.Offers.Clear();
+            for (int i = 0; i < offers.Count; i++)
+            {
+                string id = offers[i];
+                State.GhostMerchant.Offers.Add(id);
+                int add = 1;
+                var def = ForgeData.GetGhostItem(id);
+                if (def != null && def.BaseStock > 1 && !IsGhostTicket(id) && id != "credit_stand" && id != "merchant_sword")
+                    add = def.BaseStock;
+                if (State.GhostMerchant.Stock.ContainsKey(id))
+                    State.GhostMerchant.Stock[id] = State.GhostMerchant.Stock[id] + add;
+                else
+                    State.GhostMerchant.Stock[id] = add;
+            }
+        }
+
         public ActionResult BuyGhostItem(int index)
         {
-            if (index < 0 || index >= ForgeData.GhostItems.Length)
+            if (!State.GhostMerchant.Active) return ActionResult.Fail("幽灵商人今日未到访");
+            if (index < 0 || index >= State.GhostMerchant.Offers.Count)
             {
                 return ActionResult.Fail("无效的幽灵商人商品索引");
             }
-            return BuyGhostItemById(ForgeData.GhostItems[index].Id);
+            return BuyGhostItemById(State.GhostMerchant.Offers[index]);
         }
 
         public ActionResult BuyGhostItemById(string itemId)
@@ -1648,26 +1818,65 @@ namespace ForgeTax.Core
             if (HasRelic("underworld_regular_pass")) price = (long)Math.Round(price * 0.65);
             if (State.Gold < price) return ActionResult.Fail($"金币不足（需 {price} G）");
 
+            if (IsGhostTicket(itemId) && State.GhostTicketBoughtThisVisit)
+                return ActionResult.Fail("每次来访只能购买 1 张签牌");
+
             State.Gold -= price;
             State.GhostMerchant.Stock[itemId] = left - 1;
 
-            if (itemId == "iron_blank")
+            if (itemId == "merchant_sword" || itemId == "iron_blank")
             {
-                // Ghost merchant sword lines: 2x base value, random WorldTree/Fishblade/Funerary.
-                SpawnNewSword(0, null, SwordSource.Merchant);
+                // Merchant swords: WorldTree/Fishblade/Funerary, worth twice an ordinary sword.
+                var ms = SpawnNewSword(0, null, SwordSource.Merchant);
+                if (ms != null) ms.ValueMult = 2.0;
                 if (HasRelic("underworld_regular_pass"))
                 {
-                    State.TwinCountToday++; // reuse day counter for iron buys
+                    State.TwinCountToday++;
                     if (State.TwinCountToday >= 2)
                     {
-                        SpawnNewSword(0, null, SwordSource.Merchant);
+                        var free = SpawnNewSword(0, null, SwordSource.Merchant);
+                        if (free != null) free.ValueMult = 2.0;
                         State.TwinCountToday = 0;
                     }
                 }
             }
             else if (itemId == "refined_blank")
             {
-                SpawnNewSword(3, null, SwordSource.Merchant);
+                var rs = SpawnNewSword(3, null, SwordSource.Merchant);
+                if (rs != null) rs.ValueMult = 2.0;
+            }
+            else if (itemId == "ticket_damage")
+            {
+                State.OssuaryTicketDamage++;
+                State.GhostTicketBoughtThisVisit = true;
+            }
+            else if (itemId == "ticket_hold")
+            {
+                State.OssuaryTicketMaintain++;
+                State.GhostTicketBoughtThisVisit = true;
+            }
+            else if (itemId == "ticket_success")
+            {
+                State.OssuaryTicketSuccess++;
+                State.GhostTicketBoughtThisVisit = true;
+            }
+            else if (itemId == "ticket_great")
+            {
+                State.OssuaryTicketGreat++;
+                State.GhostTicketBoughtThisVisit = true;
+            }
+            else if (itemId == "credit_stand")
+            {
+                if (State.ExtraRelicSlots < 1)
+                    State.ExtraRelicSlots = 1;
+                State.Items[itemId] = GetItemCount(itemId) + 1;
+                // Remove remaining credit_stand offers this visit
+                for (int i = State.GhostMerchant.Offers.Count - 1; i >= 0; i--)
+                {
+                    if (State.GhostMerchant.Offers[i] == "credit_stand")
+                        State.GhostMerchant.Offers.RemoveAt(i);
+                }
+                State.GhostMerchant.Stock["credit_stand"] = 0;
             }
             else
             {
@@ -1958,8 +2167,14 @@ namespace ForgeTax.Core
             sb.Append('}');
 
             sb.Append(",\"dragonsPardonUsed\":").Append(State.DragonsPardonUsed ? "true" : "false");
+            sb.Append(",\"extraRelicSlots\":").Append(State.ExtraRelicSlots);
+            sb.Append(",\"crystalBallCharges\":").Append(State.CrystalBallCharges);
+            sb.Append(",\"crystalBallReveal\":").Append(State.CrystalBallReveal);
+            sb.Append(",\"crystalBallSig\":");
+            AppendJsonString(sb, State.CrystalBallSig ?? "");
             sb.Append(",\"ghostActive\":").Append(State.GhostMerchant.Active ? "true" : "false");
             sb.Append(",\"ghostDisplaySlots\":").Append(State.GhostMerchant.DisplaySlots);
+            sb.Append(",\"ghostTicketBought\":").Append(State.GhostTicketBoughtThisVisit ? "true" : "false");
             sb.Append(",\"ghostStock\":{");
             bool firstGhost = true;
             foreach (var kv in State.GhostMerchant.Stock)
@@ -1969,6 +2184,39 @@ namespace ForgeTax.Core
                 AppendJsonString(sb, kv.Key);
                 sb.Append(':').Append(kv.Value);
             }
+            sb.Append('}');
+            sb.Append(",\"ghostOffers\":[");
+            for (int gi = 0; gi < State.GhostMerchant.Offers.Count; gi++)
+            {
+                if (gi > 0) sb.Append(',');
+                AppendJsonString(sb, State.GhostMerchant.Offers[gi]);
+            }
+            sb.Append(']');
+
+            sb.Append(",\"unlockedRelics\":[");
+            for (int ui = 0; ui < State.UnlockedRelics.Count; ui++)
+            {
+                if (ui > 0) sb.Append(',');
+                AppendJsonString(sb, State.UnlockedRelics[ui]);
+            }
+            sb.Append(']');
+
+            var boss = State.Boss;
+            sb.Append(",\"boss\":{");
+            sb.Append("\"active\":").Append(boss.Active ? "true" : "false");
+            sb.Append(",\"victory\":").Append(boss.Victory ? "true" : "false");
+            sb.Append(",\"defeat\":").Append(boss.Defeat ? "true" : "false");
+            sb.Append(",\"hp\":").Append(boss.Hp);
+            sb.Append(",\"maxHp\":").Append(boss.MaxHp);
+            sb.Append(",\"playerHp\":").Append(boss.PlayerHp);
+            sb.Append(",\"playerMaxHp\":").Append(boss.PlayerMaxHp);
+            sb.Append(",\"shield\":").Append(boss.Shield);
+            sb.Append(",\"dragonAtkTimer\":").Append(boss.DragonAtkTimer.ToString("R", ic));
+            sb.Append(",\"timeLeft\":").Append(boss.TimeLeft.ToString("R", ic));
+            sb.Append(",\"swordId\":").Append(boss.SwordId);
+            sb.Append(",\"ultCooldown\":").Append(boss.UltCooldown.ToString("R", ic));
+            sb.Append(",\"slashes\":").Append(boss.Slashes);
+            sb.Append(",\"totalDamage\":").Append(boss.TotalDamage);
             sb.Append('}');
 
             sb.Append('}');
@@ -2068,11 +2316,46 @@ namespace ForgeTax.Core
                 }
 
                 s.DragonsPardonUsed = GetBool(root, "dragonsPardonUsed", false);
+                s.ExtraRelicSlots = GetInt(root, "extraRelicSlots", 0);
+                s.CrystalBallCharges = GetInt(root, "crystalBallCharges", 0);
+                s.CrystalBallReveal = GetInt(root, "crystalBallReveal", -1);
+                if (root.TryGetValue("crystalBallSig", out var cbsObj) && cbsObj is string cbs)
+                    s.CrystalBallSig = string.IsNullOrEmpty(cbs) ? null : cbs;
                 s.GhostMerchant.Active = GetBool(root, "ghostActive", false);
                 s.GhostMerchant.DisplaySlots = GetInt(root, "ghostDisplaySlots", 4);
+                s.GhostTicketBoughtThisVisit = GetBool(root, "ghostTicketBought", false);
                 if (root.TryGetValue("ghostStock", out var gsObj) && gsObj is Dictionary<string, object> gsDict)
                 {
                     foreach (var kv in gsDict) s.GhostMerchant.Stock[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
+                }
+                if (root.TryGetValue("ghostOffers", out var goObj) && goObj is List<object> goList)
+                {
+                    foreach (var o in goList) if (o is string oid) s.GhostMerchant.Offers.Add(oid);
+                }
+                else if (s.GhostMerchant.Active && s.GhostMerchant.Stock.Count > 0 && s.GhostMerchant.Offers.Count == 0)
+                {
+                    foreach (var kv in s.GhostMerchant.Stock) s.GhostMerchant.Offers.Add(kv.Key);
+                }
+                if (root.TryGetValue("unlockedRelics", out var urObj) && urObj is List<object> urList)
+                {
+                    foreach (var o in urList) if (o is string uid) s.UnlockedRelics.Add(uid);
+                }
+                if (root.TryGetValue("boss", out var bossObj) && bossObj is Dictionary<string, object> bDict)
+                {
+                    s.Boss.Active = GetBool(bDict, "active", false);
+                    s.Boss.Victory = GetBool(bDict, "victory", false);
+                    s.Boss.Defeat = GetBool(bDict, "defeat", false);
+                    s.Boss.Hp = GetInt(bDict, "hp", 0);
+                    s.Boss.MaxHp = GetInt(bDict, "maxHp", ForgeData.DragonBossMaxHp);
+                    s.Boss.PlayerHp = GetInt(bDict, "playerHp", 0);
+                    s.Boss.PlayerMaxHp = GetInt(bDict, "playerMaxHp", ForgeData.PlayerBossMaxHp);
+                    s.Boss.Shield = GetInt(bDict, "shield", 0);
+                    s.Boss.DragonAtkTimer = (float)GetDouble(bDict, "dragonAtkTimer", 0);
+                    s.Boss.TimeLeft = (float)GetDouble(bDict, "timeLeft", 0);
+                    s.Boss.SwordId = GetInt(bDict, "swordId", 0);
+                    s.Boss.UltCooldown = (float)GetDouble(bDict, "ultCooldown", 0);
+                    s.Boss.Slashes = GetInt(bDict, "slashes", 0);
+                    s.Boss.TotalDamage = GetInt(bDict, "totalDamage", 0);
                 }
 
                 State = s;

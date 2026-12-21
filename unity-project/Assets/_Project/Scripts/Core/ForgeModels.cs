@@ -30,6 +30,16 @@ namespace ForgeTax.Core
         Legendary
     }
 
+    /// <summary>Shop = always in pool once UnlockDay is reached.
+    /// Masterwork / Achievement = only after meta unlock (default locked).</summary>
+    public enum RelicUnlockKind
+    {
+        Shop,
+        Masterwork,
+        Achievement,
+        Fusion
+    }
+
     public enum RelicArchetype
     {
         Damage,
@@ -115,6 +125,7 @@ namespace ForgeTax.Core
         public int CostSwords;
         public int UnlockDay;
         public bool IsOriginal;
+        public RelicUnlockKind UnlockKind;
         public string Icon;
         public string ShortDesc;
         public string Description;
@@ -129,7 +140,8 @@ namespace ForgeTax.Core
             bool isOriginal,
             string icon,
             string shortDesc,
-            string description)
+            string description,
+            RelicUnlockKind unlockKind = RelicUnlockKind.Shop)
         {
             Id = id;
             Name = name;
@@ -138,10 +150,14 @@ namespace ForgeTax.Core
             CostSwords = costSwords;
             UnlockDay = unlockDay;
             IsOriginal = isOriginal;
+            UnlockKind = unlockKind;
             Icon = icon;
             ShortDesc = shortDesc;
             Description = description;
         }
+
+        public bool RequiresMetaUnlock =>
+            UnlockKind == RelicUnlockKind.Masterwork || UnlockKind == RelicUnlockKind.Achievement;
     }
 
     [Serializable]
@@ -153,6 +169,7 @@ namespace ForgeTax.Core
         public double TributeRate;
         public int MinPrice;
         public int BaseStock;
+        public int UnlockDay;
         public string Description;
 
         public GhostItemDef(
@@ -162,7 +179,8 @@ namespace ForgeTax.Core
             double tributeRate,
             int minPrice,
             int baseStock,
-            string description)
+            string description,
+            int unlockDay = 3)
         {
             Id = id;
             Name = name;
@@ -171,6 +189,7 @@ namespace ForgeTax.Core
             MinPrice = minPrice;
             BaseStock = baseStock;
             Description = description;
+            UnlockDay = unlockDay;
         }
     }
 
@@ -327,6 +346,8 @@ namespace ForgeTax.Core
     {
         public bool Active;
         public int DisplaySlots = 4;
+        /// <summary>Ordered offer ids currently shown (length <= DisplaySlots).</summary>
+        public List<string> Offers = new List<string>();
         public Dictionary<string, int> Stock = new Dictionary<string, int>();
     }
 
@@ -401,6 +422,8 @@ namespace ForgeTax.Core
 
         public List<Sword> Swords = new List<Sword>();
         public List<string> Relics = new List<string>();
+        /// <summary>Meta-unlocked masterwork / achievement relic ids. Default empty = locked.</summary>
+        public List<string> UnlockedRelics = new List<string>();
         public List<string> StarterRelicChoices = new List<string>();
         public List<ShopRelicSlot> ShopRelics = new List<ShopRelicSlot>();
 
@@ -426,6 +449,10 @@ namespace ForgeTax.Core
         public int OssuaryTicketGreat;
         public int FateKnifeRemoved; // 0 none, 1-5 outcome
         public int MerchantExtraOffers;
+        /// <summary>Merchant's Credit Stand: +1 relic slot this run (max 9).</summary>
+        public int ExtraRelicSlots;
+        /// <summary>At most one run-ticket purchase per ghost visit.</summary>
+        public bool GhostTicketBoughtThisVisit;
         public double RoyalChangeCredit;
         public int TaxTallyCredits;
         public int ChrysalisDaysLeft;
@@ -433,6 +460,8 @@ namespace ForgeTax.Core
         public bool PendingTwoFacedForce;
         public int CrystalBallCharges;
         public int CrystalBallReveal = -1;
+        /// <summary>Ticket signature captured when the crystal ball revealed; must match next strike or the reveal is void.</summary>
+        public string CrystalBallSig;
         public int SplitTwinMirrorCount;
         public double LastRelicValueBonus;
         public int SmithWillLeft = 2;

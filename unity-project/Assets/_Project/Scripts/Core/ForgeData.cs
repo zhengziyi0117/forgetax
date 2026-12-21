@@ -228,37 +228,37 @@ namespace ForgeTax.Core
             new RelicDef("dragon_signet", "龙之印", RelicArchetype.Damage, RelicRarity.Legendary, 3, 8, true, "龙",
                 "At +12 or higher, sword …", "At +12 or higher, sword value +50%."),
             new RelicDef("unyielding_cornerstone", "不倒基石", RelicArchetype.Shield, RelicRarity.Legendary, 4, 8, true, "不",
-                "The first Break of each …", "The first Break of each sword becomes Damage."),
+                "The first Break of each …", "The first Break of each sword becomes Damage.", RelicUnlockKind.Masterwork),
             new RelicDef("dawn_scabbard", "黎明之鞘", RelicArchetype.Shield, RelicRarity.Legendary, 3, 8, true, "黎",
-                "Pass 40% of a broken swo…", "Pass 40% of a broken sword's enhancement to the next sword that has never been forged. Inheritance grants 4 Frenzy charges. Fuses with Broken Holy Sword into the Dawn-Restored Holy Sword."),
+                "Pass 40% of a broken swo…", "Pass 40% of a broken sword's enhancement to the next sword that has never been forged. Inheritance grants 4 Frenzy charges. Fuses with Broken Holy Sword into the Dawn-Restored Holy Sword.", RelicUnlockKind.Masterwork),
             new RelicDef("ceaseless_driveshaft", "永转传动轴", RelicArchetype.Deck, RelicRarity.Legendary, 4, 8, true, "永",
-                "Every 2 Successes: an ex…", "Every 2 Successes: an extra +2 levels."),
+                "Every 2 Successes: an ex…", "Every 2 Successes: an extra +2 levels.", RelicUnlockKind.Masterwork),
             new RelicDef("dragon_heart", "龙之心", RelicArchetype.Damage, RelicRarity.Legendary, 4, 16, true, "龙",
-                "Each Success or Great in…", "Each Success or Great increases sword value by 20%."),
+                "Each Success or Great in…", "Each Success or Great increases sword value by 20%.", RelicUnlockKind.Masterwork),
             new RelicDef("perfect_mana_core", "完美魔力核", RelicArchetype.Frenzy, RelicRarity.Legendary, 4, 16, true, "完",
-                "+10 Great tickets during…", "+10 Great tickets during Frenzy."),
+                "+10 Great tickets during…", "+10 Great tickets during Frenzy.", RelicUnlockKind.Masterwork),
             new RelicDef("seal_of_twins", "双生印", RelicArchetype.Fallback, RelicRarity.Legendary, 4, 16, true, "双",
-                "Each surviving strike ha…", "Each surviving strike has a 2% chance to duplicate the sword."),
+                "Each surviving strike ha…", "Each surviving strike has a 2% chance to duplicate the sword.", RelicUnlockKind.Masterwork),
             new RelicDef("eternal_seed", "永恒之种", RelicArchetype.Deck, RelicRarity.Legendary, 4, 16, true, "永",
-                "+2 Hold tickets. Every 5…", "+2 Hold tickets. Every 5 Holds, the next Break becomes Hold. Stores up to 2 shields on this sword; Holds caused by these shields do not charge them."),
+                "+2 Hold tickets. Every 5…", "+2 Hold tickets. Every 5 Holds, the next Break becomes Hold. Stores up to 2 shields on this sword; Holds caused by these shields do not charge them.", RelicUnlockKind.Masterwork),
             new RelicDef("abyssal_pearl", "深海之珠", RelicArchetype.Damage, RelicRarity.Legendary, 4, 8, true, "深",
-                "+4 Damage tickets. -4 Su…", "+4 Damage tickets. -4 Success tickets."),
+                "+4 Damage tickets. -4 Su…", "+4 Damage tickets. -4 Success tickets.", RelicUnlockKind.Masterwork),
             new RelicDef("undertakers_ledger", "殡葬师的账簿", RelicArchetype.Shield, RelicRarity.Legendary, 4, 16, true, "殡",
-                "When a +7 or higher swor…", "When a +7 or higher sword breaks, gain 1 extra sword next day. Up to 3 per day."),
+                "When a +7 or higher swor…", "When a +7 or higher sword breaks, gain 1 extra sword next day. Up to 3 per day.", RelicUnlockKind.Achievement),
             new RelicDef("undying_wick", "不灭灯芯", RelicArchetype.Frenzy, RelicRarity.Legendary, 4, 8, true, "不",
-                "Frenzy duration +2 secon…", "Frenzy duration +2 seconds."),
+                "Frenzy duration +2 secon…", "Frenzy duration +2 seconds.", RelicUnlockKind.Achievement),
             new RelicDef("royal_change", "王室的零钱", RelicArchetype.Fallback, RelicRarity.Legendary, 3, 8, true, "王",
-                "Reduce the next tribute …", "Reduce the next tribute requirement by 50% of the excess tribute paid."),
+                "Reduce the next tribute …", "Reduce the next tribute requirement by 50% of the excess tribute paid.", RelicUnlockKind.Achievement),
             new RelicDef("dragons_pardon", "巨龙赦免状", RelicArchetype.Shield, RelicRarity.Legendary, 4, 8, true, "巨",
-                "Prevents death from any …", "Prevents death from any cause once."),
+                "Prevents death from any …", "Prevents death from any cause once.", RelicUnlockKind.Achievement),
             new RelicDef("wandering_ghosts_ledger", "流浪幽灵的账簿", RelicArchetype.Fallback, RelicRarity.Legendary, 2, 8, true, "流",
-                "Merchants bring 2 extra …", "Merchants bring 2 extra offers from their next visit."),
+                "Merchants bring 2 extra …", "Merchants bring 2 extra offers from their next visit.", RelicUnlockKind.Achievement),
             new RelicDef("sickle_and_hammer", "镰刀与锤子", RelicArchetype.Fallback, RelicRarity.Legendary, 4, 8, true, "镰",
-                "Set each outcome’s base …", "Set each outcome’s base ticket count to 6."),
+                "Set each outcome’s base …", "Set each outcome’s base ticket count to 6.", RelicUnlockKind.Achievement),
             new RelicDef("lifetime_contract", "终身契约", RelicArchetype.Fallback, RelicRarity.Legendary, 5, 16, true, "终",
-                "-1 Break ticket. Tribute…", "-1 Break ticket. Tribute requirement -30%. While owned, swords issued by the Dragon or Cocoon permanently gain 20% reduced Break chance."),
+                "-1 Break ticket. Tribute…", "-1 Break ticket. Tribute requirement -30%. While owned, swords issued by the Dragon or Cocoon permanently gain 20% reduced Break chance.", RelicUnlockKind.Achievement),
             new RelicDef("dawn_restored_holy_sword", "重获黎明的圣剑", RelicArchetype.Shield, RelicRarity.Legendary, 0, 0, true, "重",
-                "Pass 70% of a broken swo…", "Pass 70% of a broken sword's enhancement to the next sword that has never been forged and grant 7 Frenzy charges. Reduce the inheriting sword's Break chance by 1.5% per level of the broken sword, up to 50%."),
+                "Pass 70% of a broken swo…", "Pass 70% of a broken sword's enhancement to the next sword that has never been forged and grant 7 Frenzy charges. Reduce the inheriting sword's Break chance by 1.5% per level of the broken sword, up to 50%.", RelicUnlockKind.Fusion),
             new RelicDef("ownerless_crystal_ball", "失主的水晶球", RelicArchetype.Fallback, RelicRarity.Common, 1, 2, true, "失",
                 "Reveals the next forging…", "Reveals the next forging result for the sword on the anvil. The prediction fades if the tickets or odds change. Comes with 7 charges. Regains 1 charge per day. The inscription says using it to the limit will kill you."),
             new RelicDef("chrysalis_on_the_brink", "即将孵化的蛹", RelicArchetype.Fallback, RelicRarity.Common, 1, 2, true, "即",
@@ -285,18 +285,28 @@ namespace ForgeTax.Core
             "thorn_weight"
         };
 
+        // Original ghost merchant pool (merchant.md / tbl_merchant.md).
+        // iron_blank / refined_blank are NOT sold in current ForgeTax; merchant swords are.
         public static readonly GhostItemDef[] GhostItems = new GhostItemDef[]
         {
             new GhostItemDef("dragon_scale", "裂开的龙鳞", "鳞", 0.30, 500, 2,
-                "碎剑时抵挡1次破坏并完整保留当前剑身。"),
+                "下一次敲击前使用：抵挡本次破坏（无论结果都会消耗）。", 3),
             new GhostItemDef("regret_clock", "悔恨的发条", "钟", 0.85, 1500, 2,
-                "回溯上一锤结果（可撤回碎剑或损伤掉级）。"),
+                "回溯上一锤结果（可撤回碎剑或损伤掉级）。", 3),
             new GhostItemDef("cool_stardust", "冷却的星屑", "尘", 0.45, 720, 2,
-                "立即为当前剑充能+5格入神槽。"),
-            new GhostItemDef("iron_blank", "黑铁剑胚", "胚", 0.40, 700, 2,
-                "立即向剑架补充1把 +0 基础剑（可用于换遗物或锻造）。"),
-            new GhostItemDef("refined_blank", "百炼剑胚", "炼", 0.90, 1600, 1,
-                "立即向剑架补充1把 +3 强化剑，省去前期风险。")
+                "立即为当前剑充能+3格入神槽（入神中不可用）。", 6),
+            new GhostItemDef("merchant_sword", "商人特供剑", "剑", 0.40, 700, 2,
+                "立即获得一把商人系剑（世界树/鱼剑/葬仪，同级价值×2），直接入手。", 3),
+            new GhostItemDef("ticket_damage", "损伤签牌", "伤", 1.50, 0, 1,
+                "本局永久 +1 损伤基础票，不占遗物槽。每次来访最多买 1 张签牌。", 6),
+            new GhostItemDef("ticket_hold", "维持签牌", "持", 1.50, 0, 1,
+                "本局永久 +1 维持基础票，不占遗物槽。每次来访最多买 1 张签牌。", 6),
+            new GhostItemDef("ticket_success", "成功签牌", "成", 1.50, 0, 1,
+                "本局永久 +1 成功基础票，不占遗物槽。每次来访最多买 1 张签牌。", 6),
+            new GhostItemDef("ticket_great", "大成功签牌", "大", 1.50, 0, 1,
+                "本局永久 +1 大成功基础票，不占遗物槽。每次来访最多买 1 张签牌。", 6),
+            new GhostItemDef("credit_stand", "商人信用架", "架", 2.00, 0, 1,
+                "本局遗物槽 +1（最多 9）。第 18 天起独占一个展示位直到购入。", 18),
         };
 
         private static readonly Dictionary<string, RelicDef> RelicMap;
@@ -418,6 +428,35 @@ namespace ForgeTax.Core
         {
             long v = Math.Max(BaseSwordValue, swordValue);
             return Math.Max(15, (int)Math.Round(Math.Sqrt((double)v / BaseSwordValue) * 1.91));
+        }
+
+
+        /// <summary>Day-band shop rarity table (shopodds.md).
+        /// Days 2–7: rare 25% / legendary 0%; days 8–15: rare 45% / legendary 15%; day 16+: rare 45% / legendary 30%.
+        /// Remaining probability is common.</summary>
+        public static RelicRarity RollShopRarity(int day, IRng rng)
+        {
+            double roll = rng.NextDouble();
+            if (day >= 16)
+            {
+                if (roll < 0.30) return RelicRarity.Legendary;
+                if (roll < 0.30 + 0.45) return RelicRarity.Rare;
+                return RelicRarity.Common;
+            }
+            if (day >= 8)
+            {
+                if (roll < 0.15) return RelicRarity.Legendary;
+                if (roll < 0.15 + 0.45) return RelicRarity.Rare;
+                return RelicRarity.Common;
+            }
+            // days 2–7 (and day 1 if ever called)
+            if (roll < 0.25) return RelicRarity.Rare;
+            return RelicRarity.Common;
+        }
+
+        public static int GetMaxRelicSlots(int extra)
+        {
+            return Math.Min(9, MaxRelicSlots + Math.Max(0, extra));
         }
 
         public static long GetGhostItemPrice(GhostItemDef item, int day)
