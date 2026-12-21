@@ -366,19 +366,11 @@ namespace ForgeTax.Workshop
                 _rainbowActive = true;
                 _rainbowTimer = 0f;
             }
-            if (sparkParticles != null)
+            // Legacy AnvilSparks burst removed: PR #1 ForgeVfxManager.PlayHammerStrike owns the
+            // directional spark burst, so a strike no longer fires two overlapping spark systems.
+            if (sparkParticles != null && sparkParticles.isPlaying)
             {
-                var main = sparkParticles.main;
-                if (outcome == StrikeOutcome.GreatSuccess)
-                    main.startColor = new Color(1f, 0.88f, 0.22f);
-                else if (outcome == StrikeOutcome.Destroy || outcome == StrikeOutcome.PendingShatter)
-                    main.startColor = new Color(1f, 0.22f, 0.22f);
-                else if (outcome == StrikeOutcome.Success)
-                    main.startColor = new Color(0.35f, 0.82f, 1f);
-                else
-                    main.startColor = new Color(1f, 0.58f, 0.18f);
-                int count = outcome == StrikeOutcome.GreatSuccess ? 32 : (outcome == StrikeOutcome.Destroy ? 40 : 18);
-                sparkParticles.Emit(count);
+                sparkParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             }
         }
 
