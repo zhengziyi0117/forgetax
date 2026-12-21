@@ -21,7 +21,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Mat_FurnaceEmbers
-  m_Shader: {fileID: 4800000, guid: 4fd47b426fb712126aa96519fdb572c3, type: 3}
+  m_Shader: {fileID: 4800000, guid: 0858378a8b4a91c48091787b77b64e75, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -99,21 +99,28 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _AlbedoGain: 1
     - _AlphaClip: 0
     - _AlphaToMask: 0
     - _AmbientFloor: 0.015
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
     - _BumpScale: 1
+    - _CellScale: 11
+    - _CharDarkness: 0.88
     - _ClearCoatMask: 0
     - _ClearCoatSmoothness: 0
+    - _CoreBoost: 0.6
     - _Cull: 2
     - _Cutoff: 0.5
     - _DetailAlbedoMapScale: 1
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
     - _DstBlendAlpha: 0
+    - _EmissionStrength: 1.5
     - _EnvironmentReflections: 1
+    - _FlickerAmount: 0.3
+    - _FlickerSpeed: 2.2
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0
@@ -133,8 +140,8 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.95, g: 0.28, b: 0.05, a: 1}
+    - _BaseColor: {r: 0.1, g: 0.025, b: 0.008, a: 1}
     - _Color: {r: 0.98, g: 0.36, b: 0.06, a: 1}
-    - _EmissionColor: {r: 3.2, g: 1.024, b: 0.192, a: 3.2}
+    - _EmissionColor: {r: 1, g: 0.15, b: 0.02, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []

@@ -21,7 +21,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: Mat_GhostMerchant
-  m_Shader: {fileID: 4800000, guid: 4fd47b426fb712126aa96519fdb572c3, type: 3}
+  m_Shader: {fileID: 4800000, guid: 7c3e9a51d2b44f0e8a6c1d5b9e2f4a83, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -30,7 +30,7 @@ Material:
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 0
   m_DoubleSidedGI: 0
-  m_CustomRenderQueue: -1
+  m_CustomRenderQueue: 3000
   stringTagMap: {}
   disabledShaderPasses: []
   m_LockedProperties: 
@@ -99,6 +99,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _AlbedoGain: 1
     - _AlphaClip: 0
     - _AlphaToMask: 0
     - _AmbientFloor: 0.015
@@ -122,8 +123,11 @@ Material:
     - _Parallax: 0.005
     - _QueueOffset: 0
     - _ReceiveShadows: 1
+    - _RimAlpha: 0.28
+    - _RimPower: 2.4
+    - _RimStrength: 0.75
     - _RoughnessMapStrength: 0
-    - _Smoothness: 0.18
+    - _Smoothness: 0.28
     - _SmoothnessTextureChannel: 0
     - _SpecContrast: 1.35
     - _SpecularHighlights: 1
@@ -133,8 +137,9 @@ Material:
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
-    - _BaseColor: {r: 0.55, g: 0.68, b: 0.78, a: 1}
+    - _BaseColor: {r: 0.42, g: 0.68, b: 0.84, a: 0.2}
     - _Color: {r: 0.55, g: 0.8, b: 0.95, a: 1}
-    - _EmissionColor: {r: 0.063, g: 0.111999996, b: 0.147, a: 0.35}
+    - _EmissionColor: {r: 0.12479999, g: 0.24959998, b: 0.3224, a: 0.52}
+    - _RimColor: {r: 0.55, g: 0.85, b: 1, a: 1}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
