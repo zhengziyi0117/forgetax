@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using ForgeTax.Audio;
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
 using WeChatWASM;
 #endif
@@ -21,6 +22,19 @@ namespace ForgeTax.UI
     {
         public MobileVirtualJoystick virtualJoystick;
         public TouchLookPad touchLookPad;
+
+        private bool _audioGestureSent;
+
+        private void Update()
+        {
+            if (_audioGestureSent) return;
+            // Unity Input path (Editor / desktop / when WX override feeds Input): unlock WebAudio on first gesture.
+            if (Input.touchCount > 0 || Input.GetMouseButtonDown(0))
+            {
+                WorkshopAudioManager.NotifyUserGesture();
+                _audioGestureSent = true;
+            }
+        }
 
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
         private enum TouchRoute { None, Joystick, Button, LookPad }
@@ -112,6 +126,9 @@ namespace ForgeTax.UI
         private void OnWxTouchStart(OnTouchStartListenerResult res)
         {
             if (res == null || res.changedTouches == null) return;
+
+            // Real-phone WeChat Path B: first native touch must unlock suspended WebAudio.
+            WorkshopAudioManager.NotifyUserGesture();
 
             for (int i = 0; i < res.changedTouches.Length; i++)
             {
