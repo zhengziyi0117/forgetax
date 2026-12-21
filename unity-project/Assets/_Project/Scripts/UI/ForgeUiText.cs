@@ -48,6 +48,8 @@ namespace ForgeTax.UI
         public const string OutcomeMaintain = "维持";
         public const string OutcomeSuccess = "成功";
         public const string OutcomeGreat = "大成功";
+        public const string GreatSuccessLabel = "大成功 ×2.5";
+        public const string DropToFloor = "丢到地上";
 
         private static bool _sceneOverridesApplied;
 
@@ -79,7 +81,6 @@ namespace ForgeTax.UI
 
             var byExactText = new Dictionary<string, string>
             {
-                { "税", CalendarTributeMark },
                 { "龙鳞护符 (免碎保级)", "裂开的龙鳞（免碎保级）" },
                 { "悔恨发条 (回溯)", "悔恨的发条（回溯）" },
                 { "幽灵商摊（仅收金币）", "幽灵商人（仅收金币）" },
@@ -92,7 +93,7 @@ namespace ForgeTax.UI
                 { "第 1 天免费初始遗物台（点击 3D 底座拿取）", "第 1 天 · 西墙遗物架（点击底座拿取）" },
                 { "第 1 天 · 遗物展示架（选 1 件）", "第 1 天 · 西墙遗物架（选 1 件）" },
                 { "粗铁剑胚", "粗铁剑" },
-                { "+192 G  ·  2.5x", "+192 G  ·  大成功 ×2.5" },
+                { "+192 G  ·  2.5x", "+192 G  ·  " + GreatSuccessLabel },
                 { "拿起铁剑", "拿起剑" },
             };
 
