@@ -42,8 +42,16 @@ namespace ForgeTax.UI
                 WX.InitSDK((int code) =>
                 {
                     Debug.Log("[WeChatTouchBridge] WX.InitSDK ready, code=" + code);
-                    RefreshWxTouchInputOverride();
-                    RegisterDirectTouchListeners();
+                    bool overrideActive = RefreshWxTouchInputOverride();
+                    if (!overrideActive)
+                    {
+                        Debug.LogWarning("[WeChatTouchBridge] WXTouchInputOverride inactive; enabling Path B direct WX touch fallback.");
+                        RegisterDirectTouchListeners();
+                    }
+                    else
+                    {
+                        UnregisterDirectTouchListeners();
+                    }
                 });
             }
             catch (Exception ex)
@@ -57,10 +65,10 @@ namespace ForgeTax.UI
             UnregisterDirectTouchListeners();
         }
 
-        private static void RefreshWxTouchInputOverride()
+        private static bool RefreshWxTouchInputOverride()
         {
             EventSystem es = EventSystem.current ?? FindObjectOfType<EventSystem>();
-            if (es == null) return;
+            if (es == null) return false;
             WXTouchInputOverride wxOverride = es.GetComponent<WXTouchInputOverride>();
             if (wxOverride == null) wxOverride = es.gameObject.AddComponent<WXTouchInputOverride>();
             if (wxOverride != null)
@@ -68,6 +76,8 @@ namespace ForgeTax.UI
                 wxOverride.enabled = false;
                 wxOverride.enabled = true;
             }
+            StandaloneInputModule sim = es.GetComponent<StandaloneInputModule>();
+            return sim != null && wxOverride != null && sim.inputOverride == wxOverride;
         }
 
         private void RegisterDirectTouchListeners()
@@ -99,18 +109,9 @@ namespace ForgeTax.UI
                 Mathf.Clamp(clientY, 0f, Mathf.Max(1f, Screen.height)));
         }
 
-        private bool UguiHandledRecently()
-        {
-            int f = Time.frameCount;
-            if (virtualJoystick != null && (f - virtualJoystick.LastUguiFrame) <= 1) return true;
-            if (touchLookPad != null && (f - touchLookPad.LastUguiFrame) <= 1) return true;
-            return false;
-        }
-
         private void OnWxTouchStart(OnTouchStartListenerResult res)
         {
             if (res == null || res.changedTouches == null) return;
-            if (UguiHandledRecently()) return;
 
             for (int i = 0; i < res.changedTouches.Length; i++)
             {
