@@ -77,7 +77,7 @@ namespace ForgeTax.Workshop
             var probs = engine.GetEffectiveTickets(sw);
 
             long val = sw != null ? engine.GetSwordValue(sw) : 0L;
-            string formName = "剑架为空";
+            string formName = "当前没有剑";
             if (sw != null)
             {
                 var form = sw.GetCurrentForm();
@@ -89,13 +89,13 @@ namespace ForgeTax.Workshop
             if (headerText != null)
             {
                 headerText.text = sw == null
-                    ? "剑架为空  ·  请摇铃进入次日"
+                    ? "当前没有剑  ·  请敲钟进入次日"
                     : $"{formName}  +{sw.Level}   |   {ForgeData.FormatGold(val)} G";
             }
 
             if (swordNameText != null)
             {
-                swordNameText.text = sw == null ? "剑架为空" : formName;
+                swordNameText.text = sw == null ? "当前没有剑" : formName;
             }
             if (swordLevelText != null)
             {
@@ -103,7 +103,7 @@ namespace ForgeTax.Workshop
             }
             if (tributeHeaderText != null)
             {
-                tributeHeaderText.text = "纳贡价值";
+                tributeHeaderText.text = "上贡价值";
             }
             if (tributeValueText != null)
             {
@@ -121,7 +121,7 @@ namespace ForgeTax.Workshop
             if (greatBonusText != null)
             {
                 greatBonusText.text = sw != null && greatBonus > 0
-                    ? $"+{ForgeData.FormatGold(greatBonus)} G  ·  {greatMult:0.0}x"
+                    ? $"+{ForgeData.FormatGold(greatBonus)} G  ·  大成功 ×{greatMult:0.0}"
                     : string.Empty;
             }
 
@@ -148,7 +148,7 @@ namespace ForgeTax.Workshop
             {
                 if (inFrenzy)
                 {
-                    frenzyLabelText.text = $"{engine.State.Frenzy.TimeLeft:0.0}s  ·  {reqPips} / {reqPips}";
+                    frenzyLabelText.text = $"{ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)}  ·  {reqPips} / {reqPips}";
                     frenzyLabelText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
                 }
                 else
@@ -166,7 +166,7 @@ namespace ForgeTax.Workshop
                 }
                 else if (inFrenzy)
                 {
-                    statusBadgeText.text = $"【入神狂敲中 {engine.State.Frenzy.TimeLeft:0.0}s · 破坏率 0.0%】";
+                    statusBadgeText.text = $"【入神·连续锻造中 {ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)} · 破坏率 0.0%】";
                     statusBadgeText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
                 }
                 else if (sw.PreheatLeft > 0)

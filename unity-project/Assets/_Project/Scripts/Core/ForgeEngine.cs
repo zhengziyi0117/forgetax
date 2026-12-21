@@ -954,7 +954,7 @@ namespace ForgeTax.Core
         public ActionResult PreheatSword()
         {
             var sw = GetSelectedSword();
-            if (sw == null) return ActionResult.Fail("剑架为空");
+            if (sw == null) return ActionResult.Fail("当前没有剑");
             if (sw.Strikes > 0) return ActionResult.Fail("已锻打过的剑无法再预热");
             if (sw.Preheated) return ActionResult.Fail("该剑已完成预热");
 
@@ -1284,7 +1284,7 @@ namespace ForgeTax.Core
                 if (HasRelic("double_knot") && sw.ConsecutiveSuccesses % 2 == 0)
                 {
                     TrackRelicValueBonus(sw, () => { sw.ValueMult *= 1.15; });
-                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "双重绳结：连成价值 ×1.15！");
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "双重绳结：连续成功，价值 ×1.15！");
                 }
                 long val = GetSwordValue(sw);
                 sw.PeakValue = Math.Max(sw.PeakValue, val);
@@ -1298,7 +1298,7 @@ namespace ForgeTax.Core
                 {
                     levelGain += sw.StoredGreatLevels;
                     sw.StoredGreatLevels = 0;
-                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "败王玉玺释放蓄力！");
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "败王玉玺：蓄力释放！");
                 }
 
                 sw.Level += levelGain;
@@ -1399,7 +1399,7 @@ namespace ForgeTax.Core
             {
                 long gold = (long)Math.Round(GetSwordValue(sw) * 0.5);
                 State.Gold += gold;
-                return ActionResult.Success("剑架已满，镜面铁砧折算金币 +" + gold);
+                return ActionResult.Success("剑架已满，镜面铁砧改为折算金币 +" + gold);
             }
 
             var clone = sw.Clone();
@@ -1525,7 +1525,7 @@ namespace ForgeTax.Core
                 ? State.Swords.Find(s => s.Id == swordId.Value)
                 : GetSelectedSword();
 
-            if (sw == null) return ActionResult.Fail("没有可投入售卖机的实体剑");
+            if (sw == null) return ActionResult.Fail("没有可投入遗物售卖机的剑");
 
             State.Swords.Remove(sw);
             if (State.Frenzy.Active && State.Frenzy.SwordId == sw.Id)
@@ -1552,7 +1552,7 @@ namespace ForgeTax.Core
         {
             if (slotIndex < 0 || slotIndex >= State.ShopRelics.Count)
             {
-                return ActionResult.Fail("无效的货架编号");
+                return ActionResult.Fail("该货架不存在");
             }
             var slot = State.ShopRelics[slotIndex];
             if (slot.Bought) return ActionResult.Fail("该遗物已售罄");
@@ -1563,7 +1563,7 @@ namespace ForgeTax.Core
 
             if (State.VendingSwordCoins < relic.CostSwords)
             {
-                return ActionResult.Fail($"剑币不足（需 {relic.CostSwords} 把剑，当前 {State.VendingSwordCoins} 剑币，售卖机不收金币）");
+                return ActionResult.Fail($"剑币不足（需 {relic.CostSwords} 把剑，当前 {State.VendingSwordCoins} 剑币，遗物售卖机不收金币）");
             }
 
             int maxSlots = ForgeData.GetMaxRelicSlots(State.ExtraRelicSlots);
@@ -1571,7 +1571,7 @@ namespace ForgeTax.Core
             {
                 if (string.IsNullOrEmpty(discardRelicId) || !HasRelic(discardRelicId))
                 {
-                    return ActionResult.Fail("遗物槽已满（" + maxSlots + "/" + maxSlots + "），需指定要替换的旧遗物");
+                    return ActionResult.Fail("遗物栏已满（" + maxSlots + "/" + maxSlots + "），需指定要替换的旧遗物");
                 }
                 State.Relics.Remove(discardRelicId);
             }
@@ -1585,7 +1585,7 @@ namespace ForgeTax.Core
                 if (shown < 1 || shown > 5) shown = 1;
                 if (State.FateKnifeRemoved == 0) State.FateKnifeRemoved = shown;
                 ClearCrystalBallReveal();
-                return ActionResult.Success("削命之刃：永久移除展示结果对应的 1 张基础票（不占槽）");
+                return ActionResult.Success("削命之刃：永久移除展示结果对应的 1 张基础票（不占遗物栏）");
             }
             State.Relics.Add(relic.Id);
             if (relic.Id == "ownerless_crystal_ball") State.CrystalBallCharges = Math.Max(State.CrystalBallCharges, 7);
@@ -1745,7 +1745,7 @@ namespace ForgeTax.Core
         {
             if (State.PendingShatter != null || State.StarterRelicChoices.Count > 0 || State.GameOver || State.Boss.Active)
             {
-                return new BellSettlementResult { Ok = false, Reason = "当前无法摇铃" };
+                return new BellSettlementResult { Ok = false, Reason = "当前无法敲钟" };
             }
 
             var sum = GetAltarSummary();
@@ -2028,7 +2028,7 @@ namespace ForgeTax.Core
             if (!State.GhostMerchant.Active) return ActionResult.Fail("幽灵商人今日未到访");
             if (index < 0 || index >= State.GhostMerchant.Offers.Count)
             {
-                return ActionResult.Fail("无效的幽灵商人商品索引");
+                return ActionResult.Fail("该商品不存在");
             }
             return BuyGhostItemById(State.GhostMerchant.Offers[index]);
         }

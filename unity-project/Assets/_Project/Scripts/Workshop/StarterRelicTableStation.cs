@@ -94,7 +94,7 @@ namespace ForgeTax.Workshop
             else if (tableSignText != null)
             {
                 tableSignText.text = _activeChoice
-                    ? "第 1 天免费初始遗物台（点击 3D 底座拿取）"
+                    ? "第 1 天 · 西墙遗物架（点击底座拿取）"
                     : "今日初始遗物已领取";
             }
 
