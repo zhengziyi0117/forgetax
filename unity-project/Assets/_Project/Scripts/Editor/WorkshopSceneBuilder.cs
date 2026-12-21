@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 #if UNITY_EDITOR
 using System.IO;
 using UnityEditor;
@@ -1068,7 +1069,7 @@ namespace ForgeTax.Editor
             // 1. Unscaled AltarSwordMount sibling of AltarTable (NOT parented to non-uniformly scaled AltarTable!)
             GameObject mountObj = new GameObject("AltarSwordMount");
             mountObj.transform.SetParent(barsRoot, false);
-            mountObj.transform.localPosition = new Vector3(0.22f, 0.965f, -1.00f);
+            mountObj.transform.localPosition = new Vector3(0.26f, 0.905f, -1.02f);
             mountObj.transform.localEulerAngles = Vector3.zero;
             mountObj.transform.localScale = Vector3.one;
 
@@ -1076,17 +1077,19 @@ namespace ForgeTax.Editor
             station.altarSwordObjects = new GameObject[3];
             // Place up to 3 physical 3D swords cleanly resting across the wooden altar counter,
             // angled gently toward the player at eye level so blade, crossguard & hilt silhouette are unmistakable.
+            // v22 P1-3: rolled so the broad flat of the blade faces the standing player (-Z local = toward player),
+            // lying diagonally across the counter with the blade angled slightly upward.
             Vector3[] swordOffsets = new Vector3[]
             {
-                new Vector3(0.00f, 0.03f,  0.00f),
-                new Vector3(0.08f, 0.03f, -0.22f),
-                new Vector3(-0.08f, 0.03f, 0.22f)
+                new Vector3(0.00f, 0.02f,  0.02f),
+                new Vector3(0.06f, 0.02f, -0.24f),
+                new Vector3(-0.06f, 0.02f, 0.26f)
             };
             Vector3[] swordEulers = new Vector3[]
             {
-                new Vector3(14f,  168f, 0f),
-                new Vector3(14f,  176f, 0f),
-                new Vector3(14f,  158f, 0f)
+                new Vector3(-55f, 16f, 0f),
+                new Vector3(-55f, 22f, 0f),
+                new Vector3(-55f, 10f, 0f)
             };
             for (int i = 0; i < 3; i++)
             {
@@ -1096,39 +1099,148 @@ namespace ForgeTax.Editor
                     matBlade, matBrass, matLeather,
                     swordOffsets[i],
                     swordEulers[i],
-                    Vector3.one * 0.72f);
+                    Vector3.one * 1.0f);
                 sw.SetActive(false);
                 station.altarSwordObjects[i] = sw;
             }
 
-            // 2. Real 3D Dragon Claw Rig (dark matte scaly forearm + wrist + palm + 4 curved articulated talons)
+            // 2. v22 P1-4: sculpted reptilian dragon hand (smooth procedural meshes, no primitive cubes).
+            //    Rest pose: open cupping/grasping hand, palm down, 4 three-jointed fingers curling down & inward
+            //    with long sickle ivory talons. Pivot animation only curls the finger chains further.
+            Material matDragonScale = EnsureDragonMaterial("Mat_DragonScale", new Color(0.50f, 0.31f, 0.27f), 0.10f, 0.34f, new Color(0.06f, 0.012f, 0.01f));
+            Material matDragonTalon = EnsureDragonMaterial("Mat_DragonTalon", new Color(0.80f, 0.72f, 0.55f), 0.05f, 0.42f, Color.black);
+
             GameObject clawRoot = new GameObject("DragonClawRig");
             clawRoot.transform.SetParent(barsRoot, false);
             clawRoot.transform.localPosition = new Vector3(0.14f, 1.38f, 0.78f);
             clawRoot.transform.localEulerAngles = Vector3.zero;
             clawRoot.transform.localScale = Vector3.one;
 
-            // Thick dark scaly forearm extending forward along -Z (out through the iron bars toward the altar)
-            CreatePrimitive("Claw_Forearm", PrimitiveType.Cube, clawRoot.transform, new Vector3(0f, 0.08f, 0.68f), new Vector3(0.28f, 0.22f, 1.15f), matDarkIron, new Vector3(-6f, 0f, 0f));
-            CreatePrimitive("Claw_ForearmRidge", PrimitiveType.Cube, clawRoot.transform, new Vector3(0f, 0.20f, 0.56f), new Vector3(0.14f, 0.09f, 0.96f), matDarkIron, new Vector3(-6f, 0f, 0f));
-            CreatePrimitive("Claw_Wrist", PrimitiveType.Sphere, clawRoot.transform, new Vector3(0f, 0.03f, 0.14f), new Vector3(0.28f, 0.20f, 0.26f), matDarkIron);
-            CreatePrimitive("Claw_Palm", PrimitiveType.Cube, clawRoot.transform, new Vector3(0f, 0.00f, -0.06f), new Vector3(0.32f, 0.13f, 0.30f), matDarkIron, new Vector3(10f, 0f, 0f));
+            // Forearm: thick near the cage, tapering toward the wrist, with a ridge of dorsal scales.
+            CreateSculptedMesh(clawRoot.transform, "Claw_Forearm",
+                BuildTubeMesh("Claw_Forearm_Mesh", new Vector3[]
+                {
+                    new Vector3(0f, 0.16f, 1.45f), new Vector3(0f, 0.12f, 0.95f), new Vector3(0f, 0.07f, 0.48f), new Vector3(0f, 0.035f, 0.16f)
+                }, new float[] { 0.21f, 0.19f, 0.16f, 0.135f }, new float[] { 0.19f, 0.17f, 0.14f, 0.115f }, 18, false),
+                matDragonScale);
+            for (int r = 0; r < 6; r++)
+            {
+                float z = 0.30f + r * 0.19f;
+                float top = Mathf.Lerp(0.15f, 0.30f, (z - 0.16f) / 1.29f);
+                GameObject scute = CreateSculptedMesh(clawRoot.transform, "Claw_DorsalScale_" + r,
+                    BuildTubeMesh("Claw_DorsalScale_Mesh", new Vector3[]
+                    {
+                        new Vector3(0f, 0f, -0.07f), new Vector3(0f, 0.035f, 0.0f), new Vector3(0f, 0.0f, 0.10f)
+                    }, new float[] { 0.012f, 0.05f, 0.03f }, new float[] { 0.01f, 0.06f, 0.03f }, 8, true),
+                    matDragonScale);
+                scute.transform.localPosition = new Vector3(0f, top, z);
+                scute.transform.localEulerAngles = new Vector3(-8f, 0f, 0f);
+            }
+            CreateSculptedMesh(clawRoot.transform, "Claw_Wrist",
+                BuildEllipsoidMesh("Claw_Wrist_Mesh", new Vector3(0.15f, 0.115f, 0.15f), 18, 10), matDragonScale)
+                .transform.localPosition = new Vector3(0f, 0.03f, 0.12f);
+            GameObject palm = CreateSculptedMesh(clawRoot.transform, "Claw_Palm",
+                BuildEllipsoidMesh("Claw_Palm_Mesh", new Vector3(0.25f, 0.10f, 0.21f), 22, 12), matDragonScale);
+            palm.transform.localPosition = new Vector3(0f, 0.01f, -0.08f);
+            palm.transform.localEulerAngles = new Vector3(6f, 0f, 0f);
+            for (int k = 0; k < 4; k++)
+            {
+                GameObject knuckle = CreateSculptedMesh(clawRoot.transform, "Claw_KnuckleScale_" + k,
+                    BuildEllipsoidMesh("Claw_KnuckleScale_Mesh", new Vector3(0.05f, 0.028f, 0.06f), 12, 8), matDragonScale);
+                knuckle.transform.localPosition = new Vector3(-0.165f + k * 0.11f, 0.095f, -0.17f);
+            }
 
+            // 4 three-jointed fingers + sickle talons (root pivot animated by DragonAltarStation)
             station.clawFingerPivots = new Transform[4];
-            float[] fingerXs = new float[] { -0.14f, -0.05f, 0.05f, 0.14f };
-            float[] fingerLens = new float[] { 0.22f, 0.28f, 0.27f, 0.21f };
+            float[] fingerXs = new float[] { -0.175f, -0.06f, 0.06f, 0.175f };
+            float[] fingerLen = new float[] { 0.36f, 0.46f, 0.45f, 0.35f };
+            float[] fingerYaw = new float[] { 22f, 7f, -7f, -22f };
+            // Rest angles per joint (deg, +X = curl downward): open grasping cup.
+            // Open grasping cup: fingers reach forward toward the player, curling gently down at the tips.
+            float[][] jointAngles = new float[][]
+            {
+                new float[] { -6f, 5f, 7f },
+                new float[] { -10f, 4f, 7f },
+                new float[] { -10f, 4f, 7f },
+                new float[] { -6f, 5f, 7f }
+            };
             for (int f = 0; f < 4; f++)
             {
-                GameObject pivot = new GameObject("Claw_FingerPivot_" + f);
-                pivot.transform.SetParent(clawRoot.transform, false);
-                pivot.transform.localPosition = new Vector3(fingerXs[f], -0.02f, -0.18f);
-                pivot.transform.localEulerAngles = new Vector3(-18f, (f - 1.5f) * 10f, 0f);
+                float L = fingerLen[f];
+                float[] segLen = new float[] { L * 0.40f, L * 0.33f, L * 0.27f };
+                float[] segR0 = new float[] { 0.058f, 0.048f, 0.038f };
+                float[] segR1 = new float[] { 0.048f, 0.038f, 0.028f };
+                if (f == 0 || f == 3) { for (int q = 0; q < 3; q++) { segR0[q] *= 0.88f; segR1[q] *= 0.88f; } }
 
-                float len = fingerLens[f];
-                CreatePrimitive("Phalanx_" + f, PrimitiveType.Cube, pivot.transform, new Vector3(0f, -0.03f, -len * 0.5f), new Vector3(0.065f, 0.065f, len), matDarkIron, new Vector3(14f, 0f, 0f));
-                CreatePrimitive("Talon_" + f, PrimitiveType.Cube, pivot.transform, new Vector3(0f, -0.10f, -len - 0.06f), new Vector3(0.042f, 0.048f, 0.17f), matBoneTalon, new Vector3(44f, 0f, 0f));
-                station.clawFingerPivots[f] = pivot.transform;
+                GameObject root = new GameObject("Claw_FingerPivot_" + f);
+                root.transform.SetParent(clawRoot.transform, false);
+                root.transform.localPosition = new Vector3(fingerXs[f], 0.0f, -0.24f);
+                root.transform.localEulerAngles = new Vector3(jointAngles[f][0], fingerYaw[f], 0f);
+                Transform parentJoint = root.transform;
+                for (int j = 0; j < 3; j++)
+                {
+                    Transform joint = parentJoint;
+                    if (j > 0)
+                    {
+                        GameObject jn = new GameObject("Claw_Finger_" + f + "_Joint" + j);
+                        jn.transform.SetParent(parentJoint, false);
+                        jn.transform.localPosition = new Vector3(0f, 0f, -segLen[j - 1]);
+                        jn.transform.localEulerAngles = new Vector3(jointAngles[f][j], 0f, 0f);
+                        joint = jn.transform;
+                        // knuckle bulge
+                        CreateSculptedMesh(joint, "Knuckle_" + j, BuildEllipsoidMesh("Knuckle_Mesh", new Vector3(segR0[j] * 1.0f, segR0[j] * 0.92f, segR0[j] * 1.0f), 12, 8), matDragonScale);
+                    }
+                    else
+                    {
+                        CreateSculptedMesh(joint, "Knuckle_0", BuildEllipsoidMesh("Knuckle_Mesh", new Vector3(segR0[j] * 1.0f, segR0[j] * 0.92f, segR0[j] * 1.0f), 12, 8), matDragonScale);
+                    }
+                    CreateSculptedMesh(joint, "Phalanx_" + j,
+                        BuildTubeMesh("Phalanx_Mesh", new Vector3[]
+                        {
+                            new Vector3(0f, 0f, 0.004f), new Vector3(0f, 0f, -segLen[j] * 0.5f), new Vector3(0f, 0f, -segLen[j] - 0.004f)
+                        }, new float[] { segR0[j], (segR0[j] + segR1[j]) * 0.52f, segR1[j] }, new float[] { segR0[j] * 0.9f, (segR0[j] + segR1[j]) * 0.46f, segR1[j] * 0.9f }, 14, true),
+                        matDragonScale);
+                    parentJoint = joint;
+                }
+                // Sickle talon: curved cone continuing from the last phalanx, hooking down and inward.
+                GameObject talonPivot = new GameObject("TalonPivot_" + f);
+                talonPivot.transform.SetParent(parentJoint, false);
+                talonPivot.transform.localPosition = new Vector3(0f, 0f, -segLen[2]);
+                talonPivot.transform.localEulerAngles = new Vector3(4f, 0f, 0f);
+                float talonLen = (f == 1 || f == 2) ? 0.24f : 0.20f;
+                CreateSculptedMesh(talonPivot.transform, "Talon_" + f, BuildSickleTalonMesh("Talon_Mesh", talonLen, segR1[2] * 1.15f, 62f, 12), matDragonTalon);
+                station.clawFingerPivots[f] = root.transform;
             }
+
+            // Warm crimson-amber rim/backlight from inside the cage, aimed out through the bars at the claw & altar.
+            GameObject rimObj = new GameObject("DragonCage_RimLight");
+            rimObj.transform.SetParent(barsRoot, false);
+            rimObj.transform.localPosition = new Vector3(0.10f, 2.05f, 0.62f);
+            rimObj.transform.localRotation = Quaternion.LookRotation(new Vector3(0.12f, 1.02f, -1.00f) - new Vector3(0.10f, 2.05f, 0.62f), Vector3.up);
+            Light rim = rimObj.AddComponent<Light>();
+            rim.type = LightType.Spot;
+            rim.color = new Color(1.0f, 0.46f, 0.24f);
+            rim.intensity = 0f;
+            rim.range = 4.6f;
+            rim.spotAngle = 78f;
+            rim.innerSpotAngle = 40f;
+            rim.shadows = LightShadows.None;
+            station.dragonCageRimLight = rim;
+
+            // v22 P1-3: focused warm-amber accent on the altar sword so blade & brass guard pop off the dark wood.
+            GameObject accentObj = new GameObject("AltarSword_AccentLight");
+            accentObj.transform.SetParent(barsRoot, false);
+            accentObj.transform.localPosition = new Vector3(0.55f, 2.35f, -1.95f);
+            accentObj.transform.localRotation = Quaternion.LookRotation(new Vector3(0.26f, 0.98f, -1.02f) - new Vector3(0.55f, 2.35f, -1.95f), Vector3.up);
+            Light accent = accentObj.AddComponent<Light>();
+            accent.type = LightType.Spot;
+            accent.color = new Color(1.0f, 0.80f, 0.55f);
+            accent.intensity = 13.0f;
+            accent.range = 3.2f;
+            accent.spotAngle = 58f;
+            accent.innerSpotAngle = 22f;
+            accent.shadows = LightShadows.None;
+            station.altarSwordAccentLight = accent;
 
             clawRoot.SetActive(false);
             station.dragonClawRig = clawRoot.transform;
@@ -1632,6 +1744,138 @@ namespace ForgeTax.Editor
             mesh.RecalculateBounds();
             mf.sharedMesh = mesh;
             return go;
+        }
+
+        private static Material EnsureDragonMaterial(string name, Color baseColor, float metallic, float smoothness, Color emission)
+        {
+            const string dir = "Assets/_Project/Materials";
+            string path = dir + "/" + name + ".mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+            bool isNew = mat == null;
+            if (isNew) mat = new Material(shader);
+            else if (shader != null && mat.shader != shader) mat.shader = shader;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (mat.HasProperty("_SpecContrast")) mat.SetFloat("_SpecContrast", 1.0f);
+            if (mat.HasProperty("_AlbedoGain")) mat.SetFloat("_AlbedoGain", 1.0f);
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                if (emission.maxColorComponent > 0f) mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", emission);
+            }
+            if (isNew) AssetDatabase.CreateAsset(mat, path);
+            else EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static GameObject CreateSculptedMesh(Transform parent, string name, Mesh mesh, Material mat)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = go.AddComponent<MeshRenderer>();
+            if (mat != null) mr.sharedMaterial = mat;
+            return go;
+        }
+
+        /// <summary>Smooth elliptical tube swept along a polyline (path lies in local XY? no: along local Z), capped optionally.</summary>
+        private static Mesh BuildTubeMesh(string name, Vector3[] pts, float[] rx, float[] ry, int sides, bool caps)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            int n = pts.Length;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 tangent = (i == 0) ? pts[1] - pts[0] : (i == n - 1 ? pts[n - 1] - pts[n - 2] : pts[i + 1] - pts[i - 1]);
+                tangent.Normalize();
+                Vector3 up = Mathf.Abs(tangent.y) > 0.95f ? Vector3.forward : Vector3.up;
+                Vector3 side = Vector3.Cross(up, tangent).normalized;
+                Vector3 nrm = Vector3.Cross(tangent, side).normalized;
+                for (int k = 0; k < sides; k++)
+                {
+                    float a = k * Mathf.PI * 2f / sides;
+                    verts.Add(pts[i] + side * (Mathf.Cos(a) * rx[i]) + nrm * (Mathf.Sin(a) * ry[i]));
+                }
+            }
+            for (int i = 0; i < n - 1; i++)
+            {
+                for (int k = 0; k < sides; k++)
+                {
+                    int k2 = (k + 1) % sides;
+                    int a0 = i * sides + k, a1 = i * sides + k2, b0 = (i + 1) * sides + k, b1 = (i + 1) * sides + k2;
+                    tris.Add(a0); tris.Add(b0); tris.Add(a1);
+                    tris.Add(a1); tris.Add(b0); tris.Add(b1);
+                }
+            }
+            if (caps)
+            {
+                int c0 = verts.Count; verts.Add(pts[0]);
+                for (int k = 0; k < sides; k++) { tris.Add(c0); tris.Add(k); tris.Add((k + 1) % sides); }
+                int c1 = verts.Count; verts.Add(pts[n - 1]);
+                int off = (n - 1) * sides;
+                for (int k = 0; k < sides; k++) { tris.Add(c1); tris.Add(off + (k + 1) % sides); tris.Add(off + k); }
+            }
+            Mesh m = new Mesh { name = name };
+            m.SetVertices(verts);
+            m.SetTriangles(tris, 0);
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        private static Mesh BuildEllipsoidMesh(string name, Vector3 radii, int lon, int lat)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            for (int y = 0; y <= lat; y++)
+            {
+                float v = Mathf.PI * y / lat;
+                for (int x = 0; x <= lon; x++)
+                {
+                    float u = 2f * Mathf.PI * x / lon;
+                    verts.Add(new Vector3(radii.x * Mathf.Sin(v) * Mathf.Cos(u), radii.y * Mathf.Cos(v), radii.z * Mathf.Sin(v) * Mathf.Sin(u)));
+                }
+            }
+            for (int y = 0; y < lat; y++)
+            {
+                for (int x = 0; x < lon; x++)
+                {
+                    int a = y * (lon + 1) + x, b = a + lon + 1;
+                    tris.Add(a); tris.Add(a + 1); tris.Add(b);
+                    tris.Add(a + 1); tris.Add(b + 1); tris.Add(b);
+                }
+            }
+            Mesh m = new Mesh { name = name };
+            m.SetVertices(verts);
+            m.SetTriangles(tris, 0);
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        /// <summary>Curved sickle talon: cone swept along an arc that starts along -Z and bends toward -Y, tapering to a sharp tip.</summary>
+        private static Mesh BuildSickleTalonMesh(string name, float length, float baseRadius, float bendDeg, int sides)
+        {
+            const int rings = 9;
+            var pts = new Vector3[rings + 1];
+            var rx = new float[rings + 1];
+            var ry = new float[rings + 1];
+            float bend = bendDeg * Mathf.Deg2Rad;
+            float radius = length / Mathf.Max(0.01f, bend);
+            for (int i = 0; i <= rings; i++)
+            {
+                float t = (float)i / rings;
+                float ang = bend * t;
+                pts[i] = new Vector3(0f, -radius * (1f - Mathf.Cos(ang)), -radius * Mathf.Sin(ang));
+                float r = baseRadius * Mathf.Pow(1f - t, 0.85f) + 0.0015f;
+                rx[i] = r * 0.8f;
+                ry[i] = r;
+            }
+            return BuildTubeMesh(name, pts, rx, ry, sides, true);
         }
 
         private static Light CreateLight(string name, LightType type, Vector3 pos, Vector3 euler, Color color, float intensity, float range, Transform parent)

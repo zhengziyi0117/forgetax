@@ -1,4 +1,5 @@
 #if UNITY_EDITOR
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Text;
@@ -438,6 +439,87 @@ namespace ForgeTax.Editor
                 $"v22 Cutscene t=1.55s drags 3D sword into dragon cage (swords={altarSt.VisibleAltarSwordCount})");
             altarSt.EndCutsceneOverride();
             Check(!altarSt.dragonClawRig.gameObject.activeSelf, "v22 EndCutsceneOverride hides DragonClawRig cleanly");
+
+            // ---------------- 16. v22 review P1-1 input lock during tribute cutscene ----------------
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            ctrl.OnPickUpSwordFromRack(0);
+            var locBeforeLock = ctrl.SwordLocation;
+            int dayBeforeLock = engine.State.Day;
+            int altarBeforeLock = engine.State.Swords.FindAll(x => x.OnAltar).Count;
+            ctrl.SetTributeCutscenePlayingForTest(true);
+            Check(ctrl.IsTributeCutscenePlaying, "P1-1 cutscene lock engaged for test");
+            ctrl.OnPlaceSwordOnAnvil();
+            ctrl.OnPlaceSwordOnAltar();
+            ctrl.OnPickUpSwordFromAltar();
+            ctrl.OnInsertSwordToVendingClicked();
+            ctrl.OnPreheatClicked();
+            ctrl.ExecuteSingleForgeStrike();
+            ctrl.OnPickUpSwordFromAnvil();
+            ctrl.CycleSword(1);
+            ctrl.OnToggleAltarClicked();
+            ctrl.OnRingBellClicked();
+            var altarWiLock = GameObject.Find("AltarTable")?.GetComponent<WorkshopInteractable>();
+            if (altarWiLock != null) ctrl.InteractWith(altarWiLock);
+            var rackSlotLock = rackSt.slotInteractables != null && rackSt.slotInteractables.Length > 1 ? rackSt.slotInteractables[1] : null;
+            if (rackSlotLock != null) ctrl.InteractWith(rackSlotLock);
+            ctrl.OnTouchWorldTap(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f));
+            Check(ctrl.SwordLocation == locBeforeLock && engine.State.Day == dayBeforeLock
+                  && engine.State.Swords.FindAll(x => x.OnAltar).Count == altarBeforeLock,
+                $"P1-1 all station/world actions rejected while tribute cutscene plays (loc={ctrl.SwordLocation}, day={engine.State.Day})");
+            Check(!ctrl.CanStartTouchHoldAt(new Vector2(Screen.width * 0.5f, Screen.height * 0.5f)), "P1-1 hammer touch-hold rejected during tribute cutscene");
+            ctrl.SetTributeCutscenePlayingForTest(false);
+            ctrl.OnPlaceSwordOnAnvil();
+            Check(ctrl.SwordLocation == SwordCarryLocation.OnAnvil, "P1-1 actions accepted again after cutscene lock released");
+            ctrl.OnPickUpSwordFromAnvil();
+
+            // ---------------- 17. v22 review P1-4 sculpted dragon claw + cage rim light ----------------
+            int cubeParts = 0, meshParts = 0, fingerChains = 0;
+            foreach (var mf in altarSt.dragonClawRig.GetComponentsInChildren<MeshFilter>(true))
+            {
+                meshParts++;
+                if (mf.sharedMesh != null && mf.sharedMesh.name == "Cube") cubeParts++;
+            }
+            foreach (var t in altarSt.dragonClawRig.GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("TalonPivot_")) fingerChains++;
+            Check(cubeParts == 0 && meshParts >= 20 && fingerChains == 4,
+                $"P1-4 DragonClawRig is sculpted (no cube primitives) with 4 jointed finger/talon chains (cubes={cubeParts}, meshes={meshParts}, talons={fingerChains})");
+            Check(altarSt.dragonCageRimLight != null && altarSt.dragonCageRimLight.name == "DragonCage_RimLight", "P1-4 DragonCage_RimLight present");
+            altarSt.BeginCutsceneOverride(1, true);
+            altarSt.ApplyCutscenePose(0.92f, true, 1);
+            Check(altarSt.dragonCageRimLight != null && altarSt.dragonCageRimLight.enabled && altarSt.dragonCageRimLight.intensity > 1f,
+                $"P1-4 cage rim light lit during claw grab frame (intensity={altarSt.dragonCageRimLight?.intensity:0.0})");
+            altarSt.EndCutsceneOverride();
+            Check(altarSt.dragonCageRimLight == null || !altarSt.dragonCageRimLight.enabled, "P1-4 cage rim light off after cutscene");
+
+            // ---------------- 18. v22 review P1-2 morning delivery animates only newly delivered swords ----------------
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            // Offer only 1 sword so 2 carry over to the next morning
+            ctrl.OnPickUpSwordFromRack(0);
+            ctrl.OnPlaceSwordOnAltar();
+            var idsBefore = new HashSet<int>();
+            foreach (var swx in engine.State.Swords) idsBefore.Add(swx.Id);
+            ctrl.OnRingBellClicked();
+            var newIds = ctrl.LastMorningDeliveryNewSwordIds;
+            Check(engine.State.Day == 2 && newIds != null && newIds.Count >= 3 && engine.State.Swords.Count > newIds.Count,
+                $"P1-2 day 2 has carryover + newly delivered swords (total={engine.State.Swords.Count}, new={newIds?.Count})");
+            rackSt.FinishDeliveryImmediate();
+            ctrl.RefreshAll();
+            rackSt.StepDeliveryForTest(0.30f, angryThrow: false, newlyDeliveredSwordIds: newIds);
+            int animatedNew = 0, animatedOld = 0, restingOld = 0;
+            var animated = new HashSet<int>(rackSt.DeliveryAnimatedSlots);
+            for (int i = 0; i < rackSt.slotRoots.Length; i++)
+            {
+                int sid = rackSt.GetSwordIdAtSlot(i);
+                if (rackSt.slotRoots[i] == null || !rackSt.slotRoots[i].gameObject.activeSelf) continue;
+                bool isNew = newIds != null && newIds.Contains(sid);
+                if (animated.Contains(i)) { if (isNew) animatedNew++; else animatedOld++; }
+                else if (!isNew) restingOld++;
+            }
+            Check(animatedOld == 0 && animatedNew >= 1 && restingOld >= 1,
+                $"P1-2 only newly delivered swords fly from the chute; carryover swords stay in place (animatedNew={animatedNew}, animatedOld={animatedOld}, restingCarryover={restingOld})");
+            rackSt.FinishDeliveryImmediate();
 
             // Matte PBR material bounds check (#6 de-plasticize)
             var matStone = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Mat_DarkForgeStone.mat");
