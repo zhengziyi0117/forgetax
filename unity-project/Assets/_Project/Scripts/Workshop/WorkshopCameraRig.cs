@@ -64,6 +64,7 @@ namespace ForgeTax.Workshop
         private bool _hasLookTarget;
         private float _targetYaw;
         private float _targetPitch;
+        private float _lookTargetSpeed = 8f;
 
         public WorkshopStation CurrentStation => _currentStation;
         public Vector3 SpawnPosition => _spawnPosition;
@@ -106,6 +107,51 @@ namespace ForgeTax.Workshop
         }
 
         /// <summary>
+        /// Computes camera yaw (0..360) and clamped pitch to aim directly at targetWorldPos from current position.
+        /// </summary>
+        public void ComputeYawPitchTo(Vector3 targetWorldPos, out float yaw, out float pitch)
+        {
+            Vector3 delta = targetWorldPos - transform.position;
+            float horizDist = Mathf.Sqrt(delta.x * delta.x + delta.z * delta.z);
+            yaw = horizDist > 0.0001f ? Mathf.Repeat(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 360f) : _yaw;
+            float rawPitch = horizDist > 0.0001f ? -Mathf.Atan2(delta.y, horizDist) * Mathf.Rad2Deg : 0f;
+            pitch = Mathf.Clamp(rawPitch, _minPitch, _maxPitch);
+        }
+
+        /// <summary>
+        /// Instantly sets camera yaw and pitch without moving position. Used during black-screen transitions.
+        /// </summary>
+        public void SetYawPitchImmediate(float yaw, float pitch)
+        {
+            _yaw = Mathf.Repeat(yaw, 360f);
+            _pitch = Mathf.Clamp(pitch, _minPitch, _maxPitch);
+            _hasLookTarget = false;
+            transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
+            UpdateCurrentStation(InferContextualStation());
+        }
+
+        /// <summary>
+        /// Instantly turns camera to face targetWorldPos without changing position.
+        /// </summary>
+        public void LookAtWorldPointImmediate(Vector3 targetWorldPos)
+        {
+            ComputeYawPitchTo(targetWorldPos, out float yaw, out float pitch);
+            SetYawPitchImmediate(yaw, pitch);
+        }
+
+        /// <summary>
+        /// Smoothly turns camera to face targetWorldPos (canceled if player drags look pad).
+        /// </summary>
+        public void LookAtWorldPointSmooth(Vector3 targetWorldPos, float speed = 7f)
+        {
+            ComputeYawPitchTo(targetWorldPos, out float yaw, out float pitch);
+            _targetYaw = yaw;
+            _targetPitch = pitch;
+            _lookTargetSpeed = Mathf.Max(1f, speed);
+            _hasLookTarget = true;
+        }
+
+        /// <summary>
         /// Returns signed horizontal angle (-180..+180 deg) from current camera XZ forward to target worldPos.
         /// Negative = target is to the player's left; positive = target is to the player's right.
         /// </summary>
@@ -138,6 +184,7 @@ namespace ForgeTax.Workshop
             int idx = Mathf.Clamp((int)station, 0, QuickFocusYaws.Length - 1);
             _targetYaw = QuickFocusYaws[idx];
             _targetPitch = 5f;
+            _lookTargetSpeed = 8f;
             _hasLookTarget = true;
             UpdateCurrentStation((WorkshopStation)idx);
         }
@@ -169,11 +216,12 @@ namespace ForgeTax.Workshop
         {
             float dt = Time.deltaTime;
 
-            // Optional smooth turn when SetStation was invoked
+            // Optional smooth turn when SetStation / LookAtWorldPointSmooth was invoked
             if (_hasLookTarget)
             {
-                _yaw = Mathf.LerpAngle(_yaw, _targetYaw, dt * 8f);
-                _pitch = Mathf.Lerp(_pitch, _targetPitch, dt * 8f);
+                float speed = Mathf.Max(1f, _lookTargetSpeed);
+                _yaw = Mathf.LerpAngle(_yaw, _targetYaw, dt * speed);
+                _pitch = Mathf.Lerp(_pitch, _targetPitch, dt * speed);
                 if (Mathf.Abs(Mathf.DeltaAngle(_yaw, _targetYaw)) < 0.8f && Mathf.Abs(_pitch - _targetPitch) < 0.5f)
                 {
                     _hasLookTarget = false;
