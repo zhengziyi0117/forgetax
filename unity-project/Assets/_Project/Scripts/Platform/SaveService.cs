@@ -6,8 +6,9 @@ using WeChatWASM;
 namespace ForgeTax.Platform
 {
     /// <summary>
-    /// Cross-platform save service using WX.SetStorageSync on WeChat Mini Game
-    /// and PlayerPrefs on macOS / Windows / Unity Editor.
+    /// Cross-platform save service using verified WeChatWASM storage APIs
+    /// (WX.StorageSetStringSync / WX.StorageGetStringSync / WX.StorageDeleteKeySync)
+    /// on WeChat Mini Game, and PlayerPrefs on macOS / Windows / Unity Editor.
     /// </summary>
     public static class SaveService
     {
@@ -17,6 +18,7 @@ namespace ForgeTax.Platform
         {
             if (string.IsNullOrEmpty(json)) return;
 #if WEIXINMINIGAME && !UNITY_EDITOR
+            WeChatAdService.EnsureSdkInitialized();
             WX.StorageSetStringSync(SaveKey, json);
 #else
             PlayerPrefs.SetString(SaveKey, json);
@@ -27,6 +29,7 @@ namespace ForgeTax.Platform
         public static string LoadJson()
         {
 #if WEIXINMINIGAME && !UNITY_EDITOR
+            WeChatAdService.EnsureSdkInitialized();
             return WX.StorageGetStringSync(SaveKey, string.Empty);
 #else
             return PlayerPrefs.GetString(SaveKey, string.Empty);
@@ -36,6 +39,7 @@ namespace ForgeTax.Platform
         public static void ClearSave()
         {
 #if WEIXINMINIGAME && !UNITY_EDITOR
+            WeChatAdService.EnsureSdkInitialized();
             WX.StorageDeleteKeySync(SaveKey);
 #else
             PlayerPrefs.DeleteKey(SaveKey);

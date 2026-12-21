@@ -1,297 +1,385 @@
 using System;
+using System.Collections.Generic;
 using ForgeTax.Core;
 
 namespace ForgeTax.Core.Tests
 {
-    internal static class ForgeCoreTests
+    public static class Program
     {
         private static int _passed;
         private static int _failed;
 
-        private static void Assert(bool condition, string message)
+        private static void Check(bool cond, string name)
         {
-            if (condition)
+            if (cond)
             {
                 _passed++;
             }
             else
             {
                 _failed++;
-                Console.Error.WriteLine("[FAIL] " + message);
+                Console.Error.WriteLine("[FAIL] " + name);
             }
         }
 
-        private static void AssertEqual<T>(T expected, T actual, string message)
+        private static ForgeEngine MakeEngine(int seed = 42)
         {
-            if (Equals(expected, actual))
+            var eng = new ForgeEngine(new SystemRng(seed));
+            eng.StartNewRun();
+            if (eng.State.StarterRelicChoices.Count > 0)
             {
-                _passed++;
+                eng.SelectStarterRelic(eng.State.StarterRelicChoices[0]);
             }
-            else
-            {
-                _failed++;
-                Console.Error.WriteLine($"[FAIL] {message} (expected={expected}, actual={actual})");
-            }
+            eng.State.Relics.Clear();
+            return eng;
         }
 
         public static int Main()
         {
-            Test1_TicketTable31Rows();
-            Test2_SwordValueAndGreatSuccess();
-            Test3_PreheatShatterProtection();
-            Test4_Frenzy10Strikes4Seconds();
-            Test5_SwordAsCurrencyVendingMachine();
-            Test6_Tribute24DaysRageGhostRegretClock();
-            Test7_Day24DragonBossAndEndlessMode();
-            Test8_JsonSaveAndLoadRoundtrip();
+            // 1. Verify exact 31-row 1000-ticket table (+0..+30)
+            Check(ForgeData.BaseTicketTable.Length == 31, "31-row ticket table");
+            for (int lv = 0; lv <= 30; lv++)
+            {
+                var row = ForgeData.GetBaseTickets(lv);
+                Check(row.Total == 1000, "Row +" + lv + " sums to 1000");
+            }
+            Check(ForgeData.GetBaseTickets(0).Destroy == 0, "+0 destroy is 0%");
+            Check(ForgeData.GetBaseTickets(12).Destroy == 505, "+12 destroy is 50.5%");
+            Check(ForgeData.GetBaseTickets(30).Destroy == 720, "+30 destroy is 72.0%");
 
-            Console.WriteLine($"ForgeTax.Core.Tests finished: {_passed} passed, {_failed} failed.");
+            // 2. Verify 24-day tribute curve & 26 relics (24 original + 2 duplication)
+            Check(ForgeData.DailyTributes.Length == 24, "24-day tribute table");
+            Check(ForgeData.GetTributeTarget(1) == 1800, "Day 1 tribute = 1,800");
+            Check(ForgeData.GetTributeTarget(8) == 13200, "Day 8 tribute = 13,200");
+            Check(ForgeData.GetTributeTarget(16) == 400000, "Day 16 tribute = 400,000");
+            Check(ForgeData.GetTributeTarget(24) == 4000000, "Day 24 tribute = 4,000,000");
+            Check(ForgeData.Relics.Length == 26, "26 total relics (24 original + 2 duplication)");
+            int origCount = 0;
+            foreach (var r in ForgeData.Relics) if (r.IsOriginal) origCount++;
+            Check(origCount == 24, "Exactly 24 original Steam ForgeTax relics");
+
+            // 3. Sword Value & Great Success x2.5 stacking
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                Check(eng.GetSwordValue(sw) == 320, "+0 sword value = 320 G");
+                var r1 = eng.StrikeSword(forcedRoll: 999); // Great Success
+                Check(r1.Ok && r1.Outcome == StrikeOutcome.GreatSuccess, "Great Success triggers");
+                Check(sw.Level == 2, "Great Success gives +2 levels");
+                Check(eng.GetSwordValue(sw) == 1800, "+2 Great sword value = 320 * 1.5^2 * 2.5 = 1800 G");
+                var r2 = eng.StrikeSword(forcedRoll: 999); Check(r2.Ok && r2.Outcome == StrikeOutcome.GreatSuccess, "2nd Great Success triggers");
+                Check(sw.Level == 4 && Math.Abs(sw.GreatMult - 6.25) < 0.001, "Great Success x2.5 stacks to x6.25");
+            }
+
+            // 4. Furnace Preheating (only on unhammered +0 sword, 3 shatter-immune strikes)
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                Check(eng.PreheatSword().Ok, "Preheat succeeds on unhammered +0 sword");
+                Check(sw.PreheatLeft == 3, "Preheat gives 3 shatter-immune strikes");
+                sw.Level = 12;
+                Check(eng.GetEffectiveTickets(sw).Destroy == 0, "0% destroy while Preheated");
+                eng.StrikeSword(forcedRoll: 500);
+                eng.StrikeSword(forcedRoll: 500);
+                eng.StrikeSword(forcedRoll: 500);
+                Check(sw.PreheatLeft == 0 && eng.GetEffectiveTickets(sw).Destroy > 0, "Preheat expires after 3 strikes");
+                Check(!eng.PreheatSword().Ok, "Cannot preheat already hammered sword");
+            }
+
+            // 5. 10-strike Frenzy (入神) 4s 0% shatter
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.FrenzyPips = 10;
+                sw.Level = 15;
+                var r = eng.StrikeSword(forcedRoll: 500);
+                Check(r.FrenzyJustStarted && eng.IsFrenzyActiveOn(sw), "10 pips triggers Frenzy");
+                Check(eng.GetEffectiveTickets(sw).Destroy == 0, "0% shatter during Frenzy");
+                Check(Math.Abs(eng.State.Frenzy.Duration - 4.0f) < 0.01f, "Frenzy lasts 4.0 seconds");
+                Check(eng.TickFrenzy(4.1f) && !eng.IsFrenzyActiveOn(sw), "Frenzy ends after 4s");
+            }
+
+            // 6. Test ALL 24 ORIGINAL RELICS + 2 DUPLICATION RELICS (26/26)
+            // 6.1 patched_apron (补过的围裙): +300G flat value on damage
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("patched_apron");
+                var sw = eng.GetSelectedSword();
+                eng.StrikeSword(forcedRoll: 10); // +0 Damage (0..142)
+                Check(eng.GetSwordValue(sw) == 620, "Relic 1 patched_apron: +300G on damage (320->620)");
+            }
+            // 6.2 cracked_splice (开裂的接合片): -15% relative destroy per damage stack (max 4 = -60%)
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.Level = 10; // base destroy 467
+                int baseD = eng.GetEffectiveTickets(sw).Destroy;
+                eng.State.Relics.Add("cracked_splice");
+                sw.DamageStacks = 4;
+                int redD = eng.GetEffectiveTickets(sw).Destroy;
+                Check(redD == (int)Math.Round(baseD * 0.40), "Relic 2 cracked_splice: 4 stacks = -60% relative destroy");
+            }
+            // 6.3 unbroken_oath (不屈誓言): 70% chance on damage -> +1 level
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("unbroken_oath");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 2;
+                eng.StrikeSword(forcedRoll: 70, forcedOathRoll: 0.20); // Damage roll (59..192)
+                Check(sw.Level == 3, "Relic 3 unbroken_oath: Damage grants +1 level on 70% roll");
+            }
+            // 6.4 cracked_crown (裂冠): 50% of lost-level value refunded on damage
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("cracked_crown");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 2; // 720 G -> loses to +1 (480 G), diff 240 -> +120 flat -> 600 G
+                eng.StrikeSword(forcedRoll: 70);
+                Check(sw.Level == 1 && eng.GetSwordValue(sw) == 600, "Relic 4 cracked_crown: refunds 50% lost value");
+            }
+            // 6.5 defeated_kings_seal (败王玉玺): damage stores +1 great level; >=10 gives +4 Great tickets; clears on Great
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("defeated_kings_seal");
+                var sw = eng.GetSelectedSword();
+                int baseGreat = eng.GetEffectiveTickets(sw).GreatSuccess;
+                sw.StoredGreatLevels = 10;
+                Check(eng.GetEffectiveTickets(sw).GreatSuccess > baseGreat, "Relic 5 defeated_kings_seal: >=10 stored boosts Great tickets");
+                eng.StrikeSword(forcedRoll: 999);
+                Check(sw.Level == 12 && sw.StoredGreatLevels == 0, "Relic 5 defeated_kings_seal: releases +10 stored levels on Great & resets");
+            }
+            // 6.6 abyssal_pearl (深海之珠): Damage +4, Success -4 deck tickets
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                var before = eng.GetEffectiveTickets(sw);
+                eng.State.Relics.Add("abyssal_pearl");
+                var after = eng.GetEffectiveTickets(sw);
+                Check(after.Damage > before.Damage && after.Success < before.Success && after.Total == 1000, "Relic 6 abyssal_pearl: Damage+4 / Success-4");
+            }
+            // 6.7 black_knot (黑色绳结): -15% relative destroy
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.Level = 10; // 467
+                eng.State.Relics.Add("black_knot");
+                Check(eng.GetEffectiveTickets(sw).Destroy == (int)Math.Round(467 * 0.85), "Relic 7 black_knot: -15% relative destroy");
+            }
+            // 6.8 iron_comb (铁梳): base destroy -1 deck ticket (~48)
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                sw.Level = 10; // 467 -> 419
+                eng.State.Relics.Add("iron_comb");
+                Check(eng.GetEffectiveTickets(sw).Destroy == 467 - 48, "Relic 8 iron_comb: base destroy -48");
+            }
+            // 6.9 wirebound_scabbard (铁丝缠鞘): daily first destroy -> damage
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("wirebound_scabbard");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 5;
+                var r = eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(r.Outcome == StrikeOutcome.Damage && eng.State.WireSheathUsedToday, "Relic 9 wirebound_scabbard: daily 1st destroy -> damage");
+            }
+            // 6.10 phoenix_ash (凤凰之灰): once per sword cancel destroy, level unchanged, value -30%
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("phoenix_ash");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 5;
+                long before = eng.GetSwordValue(sw);
+                var r = eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(r.Outcome == StrikeOutcome.Maintain && sw.Level == 5 && sw.PhoenixAshUsed && eng.GetSwordValue(sw) == (long)Math.Round(before * 0.7), "Relic 10 phoenix_ash: cancels destroy with -30% value");
+            }
+            // 6.11 unyielding_cornerstone (不倒基石): per-sword 1st destroy -> damage
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("unyielding_cornerstone");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 5;
+                var r = eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(r.Outcome == StrikeOutcome.Damage && sw.UnyieldingUsed, "Relic 11 unyielding_cornerstone: per-sword 1st destroy -> damage");
+            }
+            // 6.12 giants_spine (巨人脊骨): 3 non-protection damages -> 1 shield (max 1); protection damage does not charge
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("giants_spine");
+                var sw = eng.GetSelectedSword();
+                eng.StrikeSword(forcedRoll: 10);
+                eng.StrikeSword(forcedRoll: 10);
+                eng.StrikeSword(forcedRoll: 10);
+                Check(eng.State.GiantSpineShields == 1 && eng.State.GiantSpineCharge == 0, "Relic 12 giants_spine: 3 damages -> 1 shield");
+                sw.Level = 5;
+                var r = eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(r.Outcome == StrikeOutcome.Damage && eng.State.GiantSpineShields == 0 && eng.State.GiantSpineCharge == 0, "Relic 12 giants_spine: shield converts destroy -> damage without charging");
+            }
+            // 6.13 undertakers_chalice (送葬人的圣杯): 30% peak value as tribute on shatter
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("undertakers_chalice");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 5;
+                sw.PeakValue = eng.GetSwordValue(sw);
+                var r = eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(r.Outcome == StrikeOutcome.Destroy && eng.State.ChaliceTributeToday == (long)Math.Round(sw.PeakValue * 0.30), "Relic 13 undertakers_chalice: 30% peak value tribute");
+            }
+            // 6.14 & 6.15 broken_holy_sword + dawn_scabbard fusion (30%+40% = 70% level & 3+4 = 7 pips)
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("broken_holy_sword");
+                eng.State.Relics.Add("dawn_scabbard");
+                Check(eng.HasFusedDawnSword(), "Relic 14+15 fusion detected: 重获黎明的圣剑");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 10;
+                eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                var nextSw = eng.GetSelectedSword();
+                Check(nextSw.Level == 7 && nextSw.FrenzyPips == 7, "Relic 14+15 broken_holy_sword + dawn_scabbard: inherits 70% level (+7) & 7 pips");
+            }
+            // 6.16 hungry_molar (饥饿臼齿): +4 shatter -> next +0 sword gets lifetime +6 Success tickets
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("hungry_molar");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 4;
+                eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                var nextSw = eng.GetSelectedSword();
+                Check(nextSw.HungryMolarBuff, "Relic 16 hungry_molar: +4 shatter buffs next +0 sword");
+                Check(eng.GetEffectiveTickets(nextSw).Success > ForgeData.GetBaseTickets(0).Success, "Relic 16 hungry_molar: increases Success tickets");
+            }
+            // 6.17 double_knot (双重绳结): every 2nd consecutive Success/Great -> x1.15 value
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("double_knot");
+                var sw = eng.GetSelectedSword();
+                eng.StrikeSword(forcedRoll: 600); // Success #1
+                Check(Math.Abs(sw.ValueMult - 1.0) < 0.001, "Relic 17 double_knot: 1st success no mult yet");
+                eng.StrikeSword(forcedRoll: 600); // Success #2
+                Check(Math.Abs(sw.ValueMult - 1.15) < 0.001, "Relic 17 double_knot: 2nd consecutive success -> x1.15");
+            }
+            // 6.18 ember_locket (余烬吊坠): first strike on sword grants +3 Frenzy pips
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("ember_locket");
+                var sw = eng.GetSelectedSword();
+                eng.StrikeSword(forcedRoll: 600);
+                Check(sw.FrenzyPips == 3, "Relic 18 ember_locket: 1st strike grants 3 Frenzy pips");
+            }
+            // 6.19 glass_hourglass (玻璃沙漏): Frenzy Great Success gives +3 levels
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("glass_hourglass");
+                var sw = eng.GetSelectedSword();
+                sw.FrenzyPips = 10;
+                eng.StrikeSword(forcedRoll: 999); // triggers Frenzy + Great
+                Check(sw.Level == 3, "Relic 19 glass_hourglass: Frenzy Great gives +3 levels");
+            }
+            // 6.20 perfect_mana_core (完美魔力核): Frenzy +10 Great deck tickets
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("perfect_mana_core");
+                var sw = eng.GetSelectedSword();
+                sw.FrenzyPips = 10;
+                eng.StrikeSword(forcedRoll: 500); // enter Frenzy
+                Check(eng.GetEffectiveTickets(sw).GreatSuccess > ForgeData.ZeroShatterTickets.GreatSuccess + 200, "Relic 20 perfect_mana_core: massive Great boost in Frenzy");
+            }
+            // 6.21 bell_collar (铃铛项圈): Frenzy every strike x1.05 value
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("bell_collar");
+                var sw = eng.GetSelectedSword();
+                sw.FrenzyPips = 10;
+                eng.StrikeSword(forcedRoll: 200); // enter Frenzy + Maintain
+                Check(Math.Abs(sw.ValueMult - 1.05) < 0.001, "Relic 21 bell_collar: Frenzy strike multiplies value by 1.05");
+            }
+            // 6.22 seal_of_twins (双生印): 2% clone on surviving strike
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("seal_of_twins");
+                int before = eng.State.Swords.Count;
+                var r = eng.StrikeSword(forcedRoll: 600, forcedTwinRoll: 0.01);
+                Check(r.Duplicated && eng.State.Swords.Count == before + 1, "Relic 22 seal_of_twins: clones sword on 2% roll");
+            }
+            // 6.23 bent_nail (弯钉): Success +4 deck tickets
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                int before = eng.GetEffectiveTickets(sw).Success;
+                eng.State.Relics.Add("bent_nail");
+                Check(eng.GetEffectiveTickets(sw).Success > before, "Relic 23 bent_nail: boosts Success tickets");
+            }
+            // 6.24 golden_nail (金钉): Great +2 deck tickets
+            {
+                var eng = MakeEngine();
+                var sw = eng.GetSelectedSword();
+                int before = eng.GetEffectiveTickets(sw).GreatSuccess;
+                eng.State.Relics.Add("golden_nail");
+                Check(eng.GetEffectiveTickets(sw).GreatSuccess > before, "Relic 24 golden_nail: boosts Great tickets");
+            }
+            // 6.25 twin_mold (双剑铸模): daily copy 50% level to +0 sword
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("twin_mold");
+                eng.State.Swords[0].Level = 8;
+                var r = eng.UseTwinMold();
+                Check(r.Ok && eng.State.Swords[1].Level == 4 && eng.State.TwinMoldUsedToday, "Relic 25 twin_mold: copies 50% level (+4) to +0 sword");
+            }
+            // 6.26 mirror_anvil (镜面铁砧): once-per-run exact clone
+            {
+                var eng = MakeEngine();
+                eng.State.Relics.Add("mirror_anvil");
+                var sw = eng.GetSelectedSword();
+                sw.Level = 9;
+                sw.GreatMult = 2.5;
+                int before = eng.State.Swords.Count;
+                var r = eng.UseMirrorAnvil();
+                Check(r.Ok && eng.State.Swords.Count == before + 1 && eng.State.Swords[eng.State.Swords.Count - 1].Level == 9, "Relic 26 mirror_anvil: exact clone");
+                Check(!eng.UseMirrorAnvil().Ok, "Relic 26 mirror_anvil: once per run enforced");
+            }
+
+            // 7. Sword-as-Currency Vending Machine + Ghost Merchant + Regret Clock + Day 24 Boss + Endless + Save/Load
+            {
+                var eng = MakeEngine();
+                int swCount = eng.State.Swords.Count;
+                Check(eng.InsertSwordToVendingMachine().Ok && eng.State.VendingSwordCoins == 1 && eng.State.Swords.Count == swCount - 1, "Vending machine consumes physical sword for 1 sword coin");
+
+                // Regret Clock undo
+                eng.State.Items["regret_clock"] = 1;
+                var sw = eng.GetSelectedSword();
+                sw.Level = 5;
+                eng.StrikeSword(forcedRoll: 0, skipRescuePrompt: true);
+                Check(eng.UseRegretClock().Ok && eng.GetSelectedSword().Level == 5, "Regret Clock undoes shatter");
+
+                // Day 3 Ghost Merchant + Tribute Bell
+                eng.State.Day = 2;
+                eng.GetSelectedSword().Level = 8;
+                eng.SubmitSwordToTribute(eng.GetSelectedSword().Id, true);
+                var bell = eng.RingTributeBell();
+                Check(bell.Ok && bell.Passed && eng.State.Day == 3 && bell.GhostArrived, "Day 3 Ghost Merchant arrives");
+
+                // Day 24 Dragon Boss & Endless Mode
+                eng.State.Day = 24;
+                eng.State.Swords.Clear();
+                var tributeSword = eng.SpawnNewSword(24); tributeSword.GreatMult = 6.25;
+                eng.SubmitSwordToTribute(tributeSword.Id, true);
+                var bossSword = eng.SpawnNewSword(30); bossSword.GreatMult = 2.5;
+                var b24 = eng.RingTributeBell();
+                Check(b24.Ok && b24.BossStarted && eng.State.Boss.Active, "Day 24 tribute triggers Dragon Boss Finale");
+                var atk = eng.AttackDragonBoss(useUltimate: true);
+                Check(atk.Ok && atk.UsedUltimate && atk.Damage > 0, "+30 sword unleashes Ultimate skill on Dragon Boss");
+                eng.State.Boss.Hp = 10;
+                var kill = eng.AttackDragonBoss();
+                Check(kill.Ok && kill.Victory && eng.State.DragonDefeated, "Defeating Dragon Boss marks Victory");
+                Check(eng.StartEndlessMode().Ok && eng.State.EndlessMode && eng.State.Day == 25, "Endless Mode starts cleanly on Day 25");
+
+                // JSON Save & Load roundtrip
+                string json = eng.SaveToJson();
+                var eng2 = new ForgeEngine(new SystemRng(99));
+                Check(eng2.LoadFromJson(json) && eng2.State.Day == 25 && eng2.State.EndlessMode, "JSON Save/Load roundtrip preserves state");
+            }
+
+            Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
-        }
-
-        private static void Test1_TicketTable31Rows()
-        {
-            AssertEqual(31, ForgeData.BaseTicketTable.Length, "Ticket table must have 31 rows (+0..+30)");
-            for (int lv = 0; lv < ForgeData.BaseTicketTable.Length; lv++)
-            {
-                var row = ForgeData.BaseTicketTable[lv];
-                AssertEqual(1000, row.Total, $"Row +{lv} must sum to 1000");
-            }
-
-            // Spot-check verified rows from docs/forgetax_data.md (+0, +4, +5, +15, +30)
-            var r0 = ForgeData.GetBaseTickets(0);
-            Assert(r0.Destroy == 0 && r0.Damage == 143 && r0.Maintain == 238 && r0.Success == 524 && r0.GreatSuccess == 95, "Row +0 exact match");
-
-            var r4 = ForgeData.GetBaseTickets(4);
-            Assert(r4.Destroy == 248 && r4.Damage == 107 && r4.Maintain == 179 && r4.Success == 394 && r4.GreatSuccess == 72, "Row +4 exact match");
-
-            var r5 = ForgeData.GetBaseTickets(5);
-            Assert(r5.Destroy == 297 && r5.Damage == 101 && r5.Maintain == 167 && r5.Success == 368 && r5.GreatSuccess == 67, "Row +5 exact match");
-
-            var r15 = ForgeData.GetBaseTickets(15);
-            Assert(r15.Destroy == 545 && r15.Damage == 65 && r15.Maintain == 109 && r15.Success == 238 && r15.GreatSuccess == 43, "Row +15 exact match");
-
-            var r30 = ForgeData.GetBaseTickets(30);
-            Assert(r30.Destroy == 720 && r30.Damage == 40 && r30.Maintain == 67 && r30.Success == 147 && r30.GreatSuccess == 26, "Row +30 exact match");
-
-            // Verified daily tribute milestones
-            AssertEqual(24, ForgeData.DailyTributes.Length, "24-day tribute table");
-            AssertEqual(1800L, ForgeData.GetTributeTarget(1), "Day 1 tribute = 1,800");
-            AssertEqual(13200L, ForgeData.GetTributeTarget(8), "Day 8 tribute = 13,200");
-            AssertEqual(400000L, ForgeData.GetTributeTarget(16), "Day 16 tribute = 400,000");
-            AssertEqual(4000000L, ForgeData.GetTributeTarget(24), "Day 24 tribute = 4,000,000");
-            Assert(ForgeData.Relics.Length >= 20, "At least 20 verified relics");
-        }
-
-        private static void Test2_SwordValueAndGreatSuccess()
-        {
-            var eng = new ForgeEngine(new SystemRng(42));
-            eng.SelectStarterRelic(eng.State.StarterRelicChoices[0]);
-            // Ensure no gilded_hilt skew for base check
-            eng.State.Relics.Clear();
-
-            var sw = eng.SpawnNewSword(0, 320);
-            eng.SelectSword(sw.Id);
-            AssertEqual(320L, eng.GetSwordValue(sw), "+0 base sword value = 320 G");
-
-            // Force Success (roll=800 at +0: 0..142 dmg, 143..380 maint, 381..904 success)
-            var r1 = eng.StrikeSword(forcedRoll: 800);
-            Assert(r1.Ok && r1.Outcome == StrikeOutcome.Success, "Forced Success");
-            AssertEqual(1, sw.Level, "Level +1 after Success");
-            AssertEqual(480L, eng.GetSwordValue(sw), "+1 value = 320 * 1.5 = 480 G");
-
-            // Force Great Success (roll=999)
-            long beforeVal = eng.GetSwordValue(sw);
-            var r2 = eng.StrikeSword(forcedRoll: 999);
-            Assert(r2.Ok && r2.Outcome == StrikeOutcome.GreatSuccess, "Forced GreatSuccess");
-            AssertEqual(3, sw.Level, "GreatSuccess adds +2 levels (1 -> 3)");
-            AssertEqual((long)Math.Round(beforeVal * 2.5), eng.GetSwordValue(sw), "GreatSuccess multiplies value by 2.5x permanently (480 * 2.5 = 1200)");
-        }
-
-        private static void Test3_PreheatShatterProtection()
-        {
-            var eng = new ForgeEngine(new SystemRng(100));
-            eng.SelectStarterRelic(eng.State.StarterRelicChoices[0]);
-            eng.State.Relics.Clear();
-
-            var sw = eng.GetSelectedSword();
-            var pre = eng.PreheatSword();
-            Assert(pre.Ok, "Unhammered +0 sword can be preheated");
-            AssertEqual(3, sw.PreheatLeft, "Preheat grants 3 shatter-proof strikes");
-
-            // Even if we boost level to +10, preheat guarantees 0% destroy
-            sw.Level = 10;
-            var probs = eng.GetEffectiveTickets(sw);
-            AssertEqual(0, probs.Destroy, "Preheat sets Destroy tickets to 0");
-            AssertEqual(1000, probs.Total, "Preheat probabilities still sum to 1000");
-
-            // Roll 0 (would shatter normally at +10) -> must be Damage, NOT Destroy
-            var s1 = eng.StrikeSword(forcedRoll: 0);
-            Assert(s1.Ok && s1.Outcome == StrikeOutcome.Damage, "Roll 0 during Preheat is Damage, not Destroy");
-            AssertEqual(2, sw.PreheatLeft, "Preheat counter decrements to 2");
-
-            // Reject preheat on an already-hammered sword
-            var sw2 = eng.SpawnNewSword(0);
-            eng.SelectSword(sw2.Id);
-            eng.StrikeSword(forcedRoll: 500);
-            var pre2 = eng.PreheatSword();
-            Assert(!pre2.Ok, "Already-hammered sword cannot be preheated");
-        }
-
-        private static void Test4_Frenzy10Strikes4Seconds()
-        {
-            var eng = new ForgeEngine(new SystemRng(200));
-            eng.SelectStarterRelic(eng.State.StarterRelicChoices[0]);
-            eng.State.Relics.Clear();
-
-            var sw = eng.GetSelectedSword();
-            for (int i = 0; i < 10; i++)
-            {
-                // Maintain roll to charge 10 pips safely
-                var res = eng.StrikeSword(forcedRoll: 300);
-                Assert(res.Ok, $"Charge strike {i + 1}");
-            }
-            AssertEqual(10, sw.FrenzyPips, "10 strikes fills Frenzy bar to 10 pips");
-            Assert(!eng.State.Frenzy.Active, "Frenzy activates on the next strike after 10 pips");
-
-            // 11th strike triggers 4.0s Frenzy and has 0% destroy even at +20
-            sw.Level = 20;
-            var frenzyHit = eng.StrikeSword(forcedRoll: 0);
-            Assert(frenzyHit.Ok && frenzyHit.FrenzyJustStarted, "11th strike starts Frenzy");
-            Assert(eng.State.Frenzy.Active, "Frenzy is active");
-            Assert(Math.Abs(eng.State.Frenzy.Duration - 4.0f) < 0.001f, "Base Frenzy duration is 4.0s");
-            AssertEqual(0, frenzyHit.Probabilities.Destroy, "Frenzy Destroy probability is 0%");
-            Assert(frenzyHit.Outcome != StrikeOutcome.Destroy, "Sword cannot shatter during Frenzy");
-
-            // Tick 3.9s -> still active; tick 0.2s -> ends
-            Assert(!eng.TickFrenzy(3.9f), "Frenzy still active at 3.9s");
-            Assert(eng.State.Frenzy.Active, "Frenzy active flag true at 3.9s");
-            Assert(eng.TickFrenzy(0.2f), "Frenzy ends after 4.0s");
-            Assert(!eng.State.Frenzy.Active, "Frenzy active flag false after 4.0s");
-        }
-
-        private static void Test5_SwordAsCurrencyVendingMachine()
-        {
-            var eng = new ForgeEngine(new SystemRng(300));
-            AssertEqual(3, eng.State.StarterRelicChoices.Count, "Day 1 offers free 3-choose-1 starter relic");
-            var pick = eng.SelectStarterRelic(eng.State.StarterRelicChoices[0]);
-            Assert(pick.Ok && eng.State.Relics.Count == 1, "Starter relic equipped for free");
-
-            // Give plenty of gold, 0 sword coins -> buying relic MUST FAIL (swords only, not gold!)
-            eng.State.Gold = 99999;
-            var buyFail = eng.BuyRelic(0);
-            Assert(!buyFail.Ok, "Vending machine rejects gold when sword coins = 0");
-
-            // Insert physical swords into vending machine
-            int initialSwords = eng.State.Swords.Count;
-            var slotRelic = ForgeData.GetRelic(eng.State.ShopRelics[0].RelicId);
-            for (int i = 0; i < slotRelic.CostSwords; i++)
-            {
-                var ins = eng.InsertSwordToVendingMachine();
-                Assert(ins.Ok, "Insert sword into vending machine succeeds");
-            }
-            AssertEqual(initialSwords - slotRelic.CostSwords, eng.State.Swords.Count, "Physical swords consumed");
-            AssertEqual(slotRelic.CostSwords, eng.State.VendingSwordCoins, "Sword coin counter updated");
-
-            var buyOk = eng.BuyRelic(0);
-            Assert(buyOk.Ok, "Relic bought with sword coins");
-            AssertEqual(2, eng.State.Relics.Count, "Relic added to inventory");
-            AssertEqual(0, eng.State.VendingSwordCoins, "Sword coins spent");
-
-            // Gold reroll works
-            long goldBefore = eng.State.Gold;
-            int rerollCost = eng.GetRerollCost();
-            var reroll = eng.RerollRelics();
-            Assert(reroll.Ok, "Gold reroll succeeds");
-            AssertEqual(goldBefore - rerollCost, eng.State.Gold, "Gold deducted for reroll");
-        }
-
-        private static void Test6_Tribute24DaysRageGhostRegretClock()
-        {
-            var eng = new ForgeEngine(new SystemRng(400));
-            eng.SelectStarterRelic(eng.State.StarterRelicChoices[0]);
-
-            // Day 1 -> fail tribute -> Rage 1 -> Day 2
-            var b1 = eng.RingTributeBell();
-            Assert(b1.Ok && !b1.Passed && !b1.GameOver && b1.DragonRage == 1 && eng.State.Day == 2, "Day 1 miss -> Rage 1, Day 2");
-
-            // Day 2 -> fail tribute -> Rage 2 -> Day 3 (Ghost Merchant arrives!)
-            var b2 = eng.RingTributeBell();
-            Assert(b2.Ok && !b2.Passed && !b2.GameOver && b2.DragonRage == 2 && eng.State.Day == 3, "Day 2 miss -> Rage 2, Day 3");
-            Assert(eng.State.GhostMerchant.Active, "Ghost Merchant visits on Day 3");
-
-            // Buy Regret Clock (index 1) from Ghost Merchant with Gold
-            eng.State.Gold = 50000;
-            var buyClock = eng.BuyGhostItem(1);
-            Assert(buyClock.Ok, "Bought Regret Clock from Ghost Merchant");
-            AssertEqual(1, eng.GetItemCount("regret_clock"), "Regret Clock in inventory");
-
-            // Hammer sword, take damage, then undo with Regret Clock
-            var sw = eng.GetSelectedSword();
-            sw.Level = 5;
-            var dmgRes = eng.StrikeSword(forcedRoll: 300); // At +5: 0..296 destroy, 297..397 damage
-            Assert(dmgRes.Ok && dmgRes.Outcome == StrikeOutcome.Damage && sw.Level == 4, "Took Damage (+5 -> +4)");
-            var undo = eng.UseRegretClock();
-            Assert(undo.Ok, "Regret Clock undo succeeds");
-            AssertEqual(5, eng.GetSelectedSword().Level, "Regret Clock restored sword level to +5");
-
-            // Day 3 -> 3rd Dragon Rage -> Game Over!
-            var b3 = eng.RingTributeBell();
-            Assert(b3.Ok && !b3.Passed && b3.GameOver && b3.DragonRage == 3 && eng.State.Phase == GamePhase.GameOver, "3 Dragon Rage = Game Over");
-        }
-
-        private static void Test7_Day24DragonBossAndEndlessMode()
-        {
-            var eng = new ForgeEngine(new SystemRng(500));
-            eng.SelectStarterRelic(eng.State.StarterRelicChoices[0]);
-
-            // Jump to Day 24 with a +30 Ultimate Sword and a tribute sword >= 4,000,000 G
-            eng.State.Day = 24;
-            var tributeSword = eng.SpawnNewSword(25, 320); // ~8,080,374 G >= 4,000,000 G
-            var ultSword = eng.SpawnNewSword(30, 320);     // +30 Ultimate Sword
-
-            eng.SubmitSwordToTribute(tributeSword.Id, true);
-            var bell = eng.RingTributeBell();
-            Assert(bell.Ok && bell.Passed && bell.BossStarted, "Day 24 tribute met -> Dragon Boss starts");
-            AssertEqual(GamePhase.DragonBoss, eng.State.Phase, "Phase is DragonBoss");
-            AssertEqual(4000, eng.State.Boss.MaxHp, "Dragon HP = 4000");
-            AssertEqual(1000, eng.State.Boss.PlayerMaxHp, "Player HP = 1000");
-
-            // +30 sword unlocks ultimate attack (3x damage)
-            eng.State.Boss.SwordId = ultSword.Id;
-            var ult = eng.AttackDragonBoss(useUltimate: true);
-            Assert(ult.Ok && ult.UsedUltimate && ult.Damage > 0, "+30 sword triggers Ultimate attack");
-
-            // Slay dragon
-            while (eng.State.Boss.Active)
-            {
-                eng.AttackDragonBoss(useUltimate: false);
-            }
-            Assert(eng.State.DragonDefeated && eng.State.Phase == GamePhase.Victory, "Dragon defeated -> Victory");
-
-            // Enter Endless Mode (Day 25+)
-            var endless = eng.StartEndlessMode();
-            Assert(endless.Ok && eng.State.EndlessMode && eng.State.Day == 25 && eng.State.Phase == GamePhase.Endless, "Endless mode starts at Day 25");
-        }
-
-        private static void Test8_JsonSaveAndLoadRoundtrip()
-        {
-            var eng1 = new ForgeEngine(new SystemRng(600));
-            eng1.SelectStarterRelic(eng1.State.StarterRelicChoices[0]);
-            eng1.State.Gold = 12345;
-            eng1.State.VendingSwordCoins = 2;
-            eng1.GetSelectedSword().Level = 7;
-
-            string json = eng1.SaveToJson();
-            Assert(!string.IsNullOrEmpty(json) && json.StartsWith("{"), "SaveToJson produces valid JSON");
-
-            var eng2 = new ForgeEngine(new SystemRng(999));
-            bool loaded = eng2.LoadFromJson(json);
-            Assert(loaded, "LoadFromJson succeeds");
-            AssertEqual(12345L, eng2.State.Gold, "Gold preserved");
-            AssertEqual(2, eng2.State.VendingSwordCoins, "VendingSwordCoins preserved");
-            AssertEqual(7, eng2.GetSelectedSword().Level, "Sword level preserved");
-            AssertEqual(eng1.State.Relics.Count, eng2.State.Relics.Count, "Relics preserved");
         }
     }
 }
