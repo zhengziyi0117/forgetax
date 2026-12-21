@@ -27,6 +27,16 @@ namespace ForgeTax.Workshop
 
         public ForgeEngine Engine { get; private set; }
 
+        [Header("Hammer Timing")]
+        [Tooltip("Seconds between hammer strikes while holding, before speed relics (原作约 0.64 秒/锤).")]
+        public float baseHammerInterval = 0.64f;
+
+        // 多巴胺注射器: hold-to-forge state. Stacks build while the hammer is held and reset on release.
+        private bool _hammerHeld;
+        private bool _holdFromMouse;
+        private bool _holdFromSpace;
+        private float _holdRepeatTimer;
+
         private void Awake()
         {
             Engine = new ForgeEngine();
@@ -56,13 +66,124 @@ namespace ForgeTax.Workshop
             {
                 cameraRig.SetFrenzyVisual(Engine.State.Frenzy.Active);
             }
-            if (Engine.State.Frenzy.Active || frenzyEnded || Engine.State.Boss.Active)
+            // 巨龙赦免状 / Day 24 boss: run the dragon attacks and the 120 s timer.
+            // Core applies the pardon itself on defeat (fight restarts) or ends the run.
+            if (Engine.State.Boss.Active)
+            {
+                bool pardonHeld = Engine.State.Relics.Contains("dragons_pardon") && !Engine.State.DragonsPardonUsed;
+                Engine.TickDragonBoss(Time.deltaTime);
+                bool pardonGone = !Engine.State.Relics.Contains("dragons_pardon") || Engine.State.DragonsPardonUsed;
+                if (pardonHeld && pardonGone && Engine.State.Boss.Active)
+                {
+                    ShowToast("巨龙赦免状生效：免除一次败北，战斗重新开始！");
+                }
+                if (!Engine.State.Boss.Active)
+                {
+                    // Fight ended (victory or defeat): persist the result.
+                    SaveService.SaveJson(Engine.SaveToJson());
+                }
+                RefreshAll();
+            }
+            else if (Engine.State.Frenzy.Active || frenzyEnded)
             {
                 RefreshAll();
             }
 
             HandleKeyboardInput();
             HandleWorldClick();
+            HandleHammerHold();
+            HandleHammerReleaseWithoutHold();
+        }
+
+        /// <summary>
+        /// Single taps (HUD "落锤锻造" button, quick clicks) are press + release too: once the input is up
+        /// and nothing is being held, 多巴胺注射器 stacks reset.
+        /// </summary>
+        private void HandleHammerReleaseWithoutHold()
+        {
+            if (_hammerHeld) return;
+            if (Input.GetMouseButtonUp(0) || Input.GetKeyUp(KeyCode.Space))
+            {
+                ReleaseHammerAndSave();
+            }
+        }
+
+        // -------------------- Hold-to-forge (多巴胺注射器 stacks / forge speed) --------------------
+
+        /// <summary>Interval between strikes while holding: base interval divided by the relic speed multiplier.</summary>
+        public float GetHammerInterval()
+        {
+            float mult = Engine.GetForgeSpeedMult(Engine.GetSelectedSword());
+            if (mult <= 0.01f) mult = 0.01f;
+            return Mathf.Max(0.05f, baseHammerInterval / mult);
+        }
+
+        private bool CanHammerHere()
+        {
+            return !Engine.State.Boss.Active
+                && (cameraRig == null || cameraRig.CurrentStation == WorkshopStation.AnvilAndProbBoard);
+        }
+
+        private void BeginHammerHold(bool fromMouse, bool fromSpace)
+        {
+            if (!CanHammerHere()) return;
+            if (!_hammerHeld) _holdRepeatTimer = 0f;
+            _hammerHeld = true;
+            if (fromMouse) _holdFromMouse = true;
+            if (fromSpace) _holdFromSpace = true;
+        }
+
+        private void HandleHammerHold()
+        {
+            if (!_hammerHeld) return;
+
+            if (_holdFromMouse && !Input.GetMouseButton(0)) _holdFromMouse = false;
+            if (_holdFromSpace && !Input.GetKey(KeyCode.Space)) _holdFromSpace = false;
+            if (!_holdFromMouse && !_holdFromSpace)
+            {
+                // Hammer input released: 多巴胺注射器 stacks reset.
+                _hammerHeld = false;
+                ReleaseHammerAndSave();
+                return;
+            }
+
+            if (!CanHammerHere() || Engine.State.PendingShatter != null || Engine.State.GameOver)
+            {
+                StopHammering();
+                return;
+            }
+
+            _holdRepeatTimer += Time.deltaTime;
+            float interval = GetHammerInterval();
+            int guard = 0;
+            while (_hammerHeld && _holdRepeatTimer >= interval && guard++ < 4)
+            {
+                _holdRepeatTimer -= interval;
+                OnStrikeClicked();
+                if (Engine.State.PendingShatter != null) break;
+                interval = GetHammerInterval();
+            }
+        }
+
+        /// <summary>Stops any hold and resets 多巴胺注射器 stacks (switch sword, leave anvil, ring bell...).</summary>
+        private void StopHammering()
+        {
+            _hammerHeld = false;
+            _holdFromMouse = false;
+            _holdFromSpace = false;
+            _holdRepeatTimer = 0f;
+            ReleaseHammerAndSave();
+        }
+
+        private void ReleaseHammerAndSave()
+        {
+            bool hadStacks = false;
+            for (int i = 0; i < Engine.State.Swords.Count; i++)
+            {
+                if (Engine.State.Swords[i].DopamineStacks != 0) { hadStacks = true; break; }
+            }
+            Engine.ReleaseHammer();
+            if (hadStacks) SaveAndRefresh();
         }
 
         private void HandleKeyboardInput()
@@ -100,6 +221,7 @@ namespace ForgeTax.Workshop
                 else if (cameraRig == null || cameraRig.CurrentStation == WorkshopStation.AnvilAndProbBoard)
                 {
                     OnStrikeClicked();
+                    BeginHammerHold(false, true);
                 }
             }
         }
@@ -117,6 +239,7 @@ namespace ForgeTax.Workshop
             if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade"))
             {
                 OnStrikeClicked();
+                BeginHammerHold(true, false);
             }
             else if (hitName.Contains("Furnace"))
             {
@@ -145,13 +268,17 @@ namespace ForgeTax.Workshop
 
         public void TurnLeft()
         {
+            var before = cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard;
             if (cameraRig != null) cameraRig.TurnLeft();
+            if (cameraRig != null && before == WorkshopStation.AnvilAndProbBoard && cameraRig.CurrentStation != before) StopHammering();
             RefreshAll();
         }
 
         public void TurnRight()
         {
+            var before = cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard;
             if (cameraRig != null) cameraRig.TurnRight();
+            if (cameraRig != null && before == WorkshopStation.AnvilAndProbBoard && cameraRig.CurrentStation != before) StopHammering();
             RefreshAll();
         }
 
@@ -162,6 +289,7 @@ namespace ForgeTax.Workshop
             int idx = list.FindIndex(s => s.Id == Engine.State.SelectedSwordId);
             if (idx < 0) idx = 0;
             idx = (idx + delta + list.Count) % list.Count;
+            StopHammering();
             Engine.SelectSword(list[idx].Id);
             RefreshAll();
         }
@@ -184,6 +312,11 @@ namespace ForgeTax.Workshop
 
         public void OnStrikeClicked()
         {
+            if (Engine.State.PendingShatter != null)
+            {
+                // Waiting on the shatter rescue choice: don't hammer through the modal.
+                return;
+            }
             var res = Engine.StrikeSword();
             if (!res.Ok)
             {
@@ -252,6 +385,7 @@ namespace ForgeTax.Workshop
 
         public void OnRingBellClicked()
         {
+            StopHammering();
             var res = Engine.RingTributeBell();
             if (res.Ok && workshopAudio != null) {
                 workshopAudio.PlayBellChime();

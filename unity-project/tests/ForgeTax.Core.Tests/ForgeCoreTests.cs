@@ -758,6 +758,26 @@ namespace ForgeTax.Core.Tests
                 Check(varied, "HOOK fate knife: displayed result varies");
             }
 
+            // Save/Load persists relic hook state
+            {
+                var eng = MakeEngine(7);
+                eng.State.Swords[0].DopamineStacks = 6;
+                eng.State.Swords[0].DawnInheritBreakLevels = 3;
+                eng.State.GhostMerchant.DisplaySlots = 6;
+                eng.State.DragonsPardonUsed = true;
+                eng.State.ShopRelics.Clear();
+                eng.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "fate_carving_knife", Bought = false, DisplayedFateOutcome = 4 });
+                var eng2 = MakeEngine(8);
+                bool ok = eng2.LoadFromJson(eng.SaveToJson());
+                Check(ok && eng2.State.Swords[0].DopamineStacks == 6, "SAVE dopamine stacks persist");
+                Check(ok && eng2.State.Swords[0].DawnInheritBreakLevels == 3, "SAVE dawn inherit break levels persist");
+                Check(ok && eng2.GetGhostMerchantDisplaySlots() == 6, "SAVE ghost display slots persist");
+                Check(ok && eng2.State.DragonsPardonUsed, "SAVE dragon pardon used persists");
+                Check(ok && eng2.State.ShopRelics.Count == 1 && eng2.State.ShopRelics[0].DisplayedFateOutcome == 4, "SAVE fate knife displayed result persists");
+                var eng3 = MakeEngine(9);
+                Check(eng3.LoadFromJson("{\"day\":2}") && eng3.State.GhostMerchant.DisplaySlots == 4 && !eng3.State.DragonsPardonUsed, "SAVE old save without relic fields loads defaults");
+            }
+
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
         }

@@ -315,8 +315,21 @@ namespace ForgeTax.UI
             if (ghostMerchantPanel != null) ghostMerchantPanel.SetActive(showGhost);
             if (showGhost && ghostItemButtonTexts != null)
             {
-                for (int i = 0; i < ghostItemButtonTexts.Length && i < ForgeData.GhostItems.Length; i++)
+                // 流浪幽灵的账簿: at most DisplaySlots (4, or 6 with the ledger) offers are shown.
+                int displaySlots = engine.GetGhostMerchantDisplaySlots();
+                int buttonCount = ghostItemButtons != null ? ghostItemButtons.Length : ghostItemButtonTexts.Length;
+                for (int i = 0; i < buttonCount; i++)
                 {
+                    bool visible = i < displaySlots && i < ForgeData.GhostItems.Length;
+                    if (ghostItemButtons != null && i < ghostItemButtons.Length && ghostItemButtons[i] != null)
+                    {
+                        ghostItemButtons[i].gameObject.SetActive(visible);
+                    }
+                    else if (i < ghostItemButtonTexts.Length && ghostItemButtonTexts[i] != null)
+                    {
+                        ghostItemButtonTexts[i].gameObject.SetActive(visible);
+                    }
+                    if (!visible || i >= ghostItemButtonTexts.Length) continue;
                     var item = ForgeData.GhostItems[i];
                     long price = ForgeData.GetGhostItemPrice(item, st.Day);
                     int stock = st.GhostMerchant.Stock.TryGetValue(item.Id, out int c) ? c : 0;
