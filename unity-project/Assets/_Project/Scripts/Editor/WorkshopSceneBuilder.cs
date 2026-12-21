@@ -461,6 +461,19 @@ namespace ForgeTax.Editor
                                 if (pt != null) pt.gameObject.SetActive(false);
                             }
                         }
+                        if (b.objName == "Furnace")
+                        {
+                            // v20: the legacy Furnace.obj coal dome (z -0.6..0.56) and grate (z~0.42) reach the front
+                            // lip of the hearth, so from the east-wall ghost view they read as a glowing mass spilling
+                            // out to the LEFT of the stone arch. Slide coals + grate back into the hearth basin so the
+                            // charcoal sits fully inside the arch from every 20:9 view.
+                            foreach (Transform child in inst.GetComponentsInChildren<Transform>(true))
+                            {
+                                string n = child.name.ToLowerInvariant();
+                                if (n == "coals") child.localPosition += new Vector3(0f, 0f, -0.42f);
+                                else if (n == "grate") child.localPosition += new Vector3(0f, 0f, -0.50f);
+                            }
+                        }
                         if (b.objName == "DragonBars")
                         {
                             // v20 review: Dragon Cage surround must be dark ashlar stone, not bright red/pale brick.
@@ -515,6 +528,13 @@ namespace ForgeTax.Editor
                 hl.spotAngle = 52f;
                 hl.innerSpotAngle = 30f;
                 hl.shadows = LightShadows.None;
+            }
+
+            // v20 dark-lighting fix: warm fill in front of the Dragon Cage so cage bars, tribute counter
+            // and gold bell read clearly (the red eye light alone left the south wall crushed black).
+            if (GameObject.Find("Dragon_CounterFillLight") == null)
+            {
+                CreateLight("Dragon_CounterFillLight", LightType.Point, new Vector3(1.35f, 2.45f, -1.95f), Vector3.zero, new Color(1.0f, 0.80f, 0.60f), 4.6f, 6.5f, stationDragon.transform);
             }
 
             // Final moody spotlight pass (dim directional fill, warm station pools) — modular preset

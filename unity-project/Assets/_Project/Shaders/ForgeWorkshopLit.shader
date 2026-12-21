@@ -11,6 +11,7 @@ Shader "ForgeTax/WorkshopLit"
         _RoughnessMap("Roughness Map", 2D) = "white" {}
         _RoughnessMapStrength("Roughness Map Strength", Range(0,1)) = 0.0
         [HDR] _EmissionColor("Emission", Color) = (0,0,0,1)
+        _AlbedoGain("Albedo Gain (lifts very dark stylized maps)", Range(0.25,8)) = 1.0
         _AmbientFloor("Ambient Floor", Range(0,0.2)) = 0.015
         _SpecContrast("Spec Contrast", Range(0.5,2.5)) = 1.35
     }
@@ -69,6 +70,7 @@ Shader "ForgeTax/WorkshopLit"
                 half _Metallic;
                 half _Smoothness;
                 half _RoughnessMapStrength;
+                half _AlbedoGain;
                 half _AmbientFloor;
                 half _SpecContrast;
             CBUFFER_END
@@ -125,7 +127,9 @@ Shader "ForgeTax/WorkshopLit"
 
                 half3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
                 half4 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, IN.uv);
-                half3 albedo = texCol.rgb * _BaseColor.rgb;
+                // PR #2 stylized maps are very dark in linear space (stone ~0.03, cast iron ~0.01);
+                // per-material gain restores readable albedo without swapping back to legacy photo textures.
+                half3 albedo = texCol.rgb * _BaseColor.rgb * max(_AlbedoGain, 0.01h);
 
                 half smoothness = _Smoothness;
                 if (_RoughnessMapStrength > 0.001h)

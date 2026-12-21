@@ -27,22 +27,24 @@ namespace ForgeTax.Editor
         public const string LegacyModelsDir = "Assets/_Project/Models";
 
         // Dark charcoal / brown ambient matching Steam refs (ref_01..ref_06)
-        public static readonly Color AmbientCharcoal = new Color(0.11f, 0.088f, 0.074f);
+        // v20 dark-lighting fix: 0.11 charcoal ambient x very dark stylized maps crushed the room to RGB~5-20.
+        // Warm low ambient that keeps corners moody but readable (Steam refs median luminance ~14-30).
+        public static readonly Color AmbientCharcoal = new Color(0.24f, 0.19f, 0.155f);
         public static readonly Color FogCharcoal = new Color(0.04f, 0.03f, 0.028f);
 
         // Material base colors (darker / less washed than v18 brick photo look)
-        public static readonly Color WallStone = new Color(0.28f, 0.22f, 0.18f);
-        public static readonly Color FloorTile = new Color(0.22f, 0.22f, 0.24f);
-        public static readonly Color CeilingStone = new Color(0.16f, 0.14f, 0.13f);
-        public static readonly Color CastIron = new Color(0.40f, 0.42f, 0.46f);
-        public static readonly Color HammerIron = new Color(0.30f, 0.32f, 0.36f);
+        public static readonly Color WallStone = new Color(0.62f, 0.52f, 0.44f);
+        public static readonly Color FloorTile = new Color(0.50f, 0.50f, 0.54f);
+        public static readonly Color CeilingStone = new Color(0.36f, 0.32f, 0.30f);
+        public static readonly Color CastIron = new Color(0.66f, 0.68f, 0.72f);
+        public static readonly Color HammerIron = new Color(0.58f, 0.60f, 0.64f);
         public static readonly Color RedCord = new Color(0.62f, 0.12f, 0.10f);
         public static readonly Color PaleArchStone = new Color(0.62f, 0.58f, 0.52f);
-        public static readonly Color MatteIron = new Color(0.18f, 0.19f, 0.21f);
-        public static readonly Color DarkTimber = new Color(0.22f, 0.14f, 0.09f);
+        public static readonly Color MatteIron = new Color(0.46f, 0.47f, 0.50f);
+        public static readonly Color DarkTimber = new Color(0.56f, 0.40f, 0.28f);
         public static readonly Color Brass = new Color(0.86f, 0.68f, 0.28f);
         public static readonly Color BladeSteel = new Color(0.72f, 0.75f, 0.80f);
-        public static readonly Color VendingBody = new Color(0.24f, 0.26f, 0.29f);
+        public static readonly Color VendingBody = new Color(0.50f, 0.53f, 0.58f);
         public static readonly Color SageInterior = new Color(0.18f, 0.26f, 0.20f);
         public static readonly Color GhostCloak = new Color(0.55f, 0.68f, 0.78f);
         public static readonly Color FurnaceEmber = new Color(0.95f, 0.28f, 0.05f);
@@ -133,6 +135,12 @@ namespace ForgeTax.Editor
             return legacy;
         }
 
+        private static void SetGain(Material mat, float gain)
+        {
+            if (mat != null && mat.HasProperty("_AlbedoGain")) mat.SetFloat("_AlbedoGain", gain);
+            if (mat != null) EditorUtility.SetDirty(mat);
+        }
+
         /// <summary>
         /// Apply Steam-matched base colors + bind stylized albedo/normal/roughness onto an existing material.
         /// </summary>
@@ -205,14 +213,16 @@ namespace ForgeTax.Editor
         /// </summary>
         public static void RetuneNamedLights()
         {
-            Retune("Workshop_MainFillLight", intensity: 0.42f, color: new Color(1.0f, 0.84f, 0.70f), range: 30f);
+            Retune("Workshop_MainFillLight", intensity: 0.78f, color: new Color(1.0f, 0.84f, 0.70f), range: 30f);
             Retune("Anvil_RimSpotLight", intensity: 15.0f, color: new Color(1f, 0.82f, 0.58f), range: 11f, spotAngle: 68f);
-            Retune("NorthWall_ForgeGlow", intensity: 4.8f, color: new Color(1.0f, 0.74f, 0.46f), range: 8.5f);
-            Retune("RelicShelf_WarmKeyLight", intensity: 3.8f, color: new Color(1.0f, 0.84f, 0.62f), range: 6.5f);
+            Retune("Anvil_HeroSpotLight", intensity: 12.0f, color: new Color(1f, 0.84f, 0.62f), range: 7.5f, spotAngle: 58f);
+            Retune("NorthWall_ForgeGlow", intensity: 5.2f, color: new Color(1.0f, 0.74f, 0.46f), range: 9.5f);
+            Retune("RelicShelf_WarmKeyLight", intensity: 5.2f, color: new Color(1.0f, 0.84f, 0.62f), range: 7.5f);
             Retune("Sword_GlowLight", intensity: 1.1f, color: new Color(1f, 0.55f, 0.22f), range: 3.5f);
             Retune("Furnace_WarmLight", intensity: 7.8f, color: new Color(1f, 0.42f, 0.12f), range: 7.5f);
             Retune("DragonEye_RedLight", intensity: 3.2f, color: new Color(1f, 0.08f, 0.04f), range: 4.8f);
-            Retune("Vending_WarmShowcaseLight", intensity: 5.0f, color: new Color(1.0f, 0.90f, 0.68f), range: 5.5f);
+            Retune("Dragon_CounterFillLight", intensity: 4.6f, color: new Color(1.0f, 0.80f, 0.60f), range: 6.5f);
+            Retune("Vending_WarmShowcaseLight", intensity: 6.0f, color: new Color(1.0f, 0.90f, 0.68f), range: 6.5f);
             Retune("Ghost_EerieLight", intensity: 2.0f, color: new Color(0.40f, 0.72f, 1f), range: 4.5f);
 
             // Soften any leftover directional fill so spot/point pools dominate.
@@ -224,7 +234,7 @@ namespace ForgeTax.Editor
                 {
                     light.type = LightType.Directional;
                     light.shadows = LightShadows.None;
-                    light.intensity = 0.42f;
+                    light.intensity = 0.78f;
                 }
             }
         }
@@ -257,7 +267,10 @@ namespace ForgeTax.Editor
             GameObject bed = new GameObject("Furnace_CoalBed");
             bed.transform.SetParent(bedParent, false);
             // Legacy 3.35m stone-arch Furnace.obj: mouth opens toward local +Z (world -X), coals sit at y~0.98-1.31.
-            bed.transform.localPosition = new Vector3(0f, 1.20f, 0.10f);
+            // v20: tuck the chunk bed into the hearth basin behind the grate (grate at local z~0.40-0.44,
+            // basin floor y~1.0, side walls |x|>~0.6) so nothing protrudes past the arch mouth.
+            bed.transform.localPosition = new Vector3(0f, 1.02f, -0.40f);
+            bed.transform.localScale = new Vector3(0.86f, 0.70f, 0.72f);
 
             // Deterministic chunk pile (dark + glowing mix via same emissive mat; scale variation reads as heat)
             Vector3[] offsets =
@@ -273,7 +286,7 @@ namespace ForgeTax.Editor
                 chunk.name = "CoalChunk_" + i;
                 chunk.transform.SetParent(bed.transform, false);
                 chunk.transform.localPosition = offsets[i];
-                float s = 0.15f + (i % 3) * 0.03f;
+                float s = 0.12f + (i % 3) * 0.025f;
                 chunk.transform.localScale = new Vector3(s, s * 0.85f, s);
                 Object.DestroyImmediate(chunk.GetComponent<Collider>());
                 var r = chunk.GetComponent<MeshRenderer>();
@@ -365,19 +378,31 @@ namespace ForgeTax.Editor
             Material matSageBay)
         {
             StyleMaterial(matDarkForgeStone, WallStone, "brick", 0.04f, 0.18f, new Vector2(2.8f, 1.6f), 1.35f, 0.65f);
+            SetGain(matDarkForgeStone, 1.7f);
             StyleMaterial(matFloorStone, FloorTile, "slate", 0.04f, 0.16f, new Vector2(4.0f, 4.0f), 1.1f, 0.7f);
+            SetGain(matFloorStone, 1.6f);
             StyleMaterial(matCeilingStone, CeilingStone, "brick", 0.04f, 0.12f, new Vector2(2.5f, 2.5f), 1.0f, 0.6f);
-            StyleMaterial(matAnvilIron, CastIron, "metal", 0.82f, 0.28f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
-            StyleMaterial(matHammerIron, HammerIron, "metal", 0.78f, 0.30f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
+            SetGain(matCeilingStone, 1.5f);
+            // cast_iron_albedo is ~0.01 linear and high metallic kills diffuse -> anvil read as a black silhouette.
+            StyleMaterial(matAnvilIron, CastIron, "metal", 0.42f, 0.36f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
+            SetGain(matAnvilIron, 3.0f);
+            StyleMaterial(matHammerIron, HammerIron, "metal", 0.42f, 0.36f, new Vector2(1.8f, 1.8f), 1.2f, 0.45f);
+            SetGain(matHammerIron, 3.0f);
             // Hammer leather becomes red-cord look (placeholder handle + grip remap)
             StyleMaterial(matHammerLeather, RedCord, "wood", 0.02f, 0.26f, new Vector2(2.0f, 2.0f), 1.0f, 0.3f);
             StyleMaterial(matCarvedStone, PaleArchStone, "pale_arch_stone", 0.04f, 0.20f, new Vector2(1.4f, 1.4f), 1.25f, 0.55f);
-            StyleMaterial(matMatteIronBar, MatteIron, "metal", 0.70f, 0.22f, new Vector2(1.6f, 1.6f), 1.1f, 0.5f);
+            StyleMaterial(matMatteIronBar, MatteIron, "metal", 0.55f, 0.26f, new Vector2(1.6f, 1.6f), 1.1f, 0.5f);
+            SetGain(matMatteIronBar, 2.4f);
             StyleMaterial(matAltarWood, DarkTimber, "wood", 0.03f, 0.22f, new Vector2(1.6f, 1.6f), 1.15f, 0.55f);
-            StyleMaterial(matBellBase, MatteIron, "metal", 0.55f, 0.25f, new Vector2(1.4f, 1.4f), 1.0f, 0.45f);
-            StyleMaterial(matBrass, Brass, "metal", 0.88f, 0.55f, new Vector2(1.8f, 1.8f), 1.1f, 0.35f);
+            SetGain(matAltarWood, 1.8f);
+            StyleMaterial(matBellBase, MatteIron, "metal", 0.50f, 0.28f, new Vector2(1.4f, 1.4f), 1.0f, 0.45f);
+            SetGain(matBellBase, 2.2f);
+            // v20: metallic 0.88 brass had no reflection probe, so the tribute bell dome rendered near-black.
+            StyleMaterial(matBrass, Brass, "metal", 0.45f, 0.55f, new Vector2(1.8f, 1.8f), 1.1f, 0.35f);
+            SetGain(matBrass, 14f);
             StyleMaterial(matBlade, BladeSteel, "metal", 0.92f, 0.62f, new Vector2(1.5f, 1.5f), 1.0f, 0.25f);
-            StyleMaterial(matVendingBody, VendingBody, "metal", 0.48f, 0.22f, new Vector2(1.8f, 1.8f), 1.1f, 0.5f);
+            StyleMaterial(matVendingBody, VendingBody, "metal", 0.45f, 0.28f, new Vector2(1.8f, 1.8f), 1.1f, 0.5f);
+            SetGain(matVendingBody, 2.4f);
             if (matVendingGlass != null)
             {
                 if (matVendingGlass.HasProperty("_BaseColor")) matVendingGlass.SetColor("_BaseColor", new Color(0.75f, 0.68f, 0.42f));
@@ -389,23 +414,23 @@ namespace ForgeTax.Editor
             }
             if (matGhost != null)
             {
-                if (matGhost.HasProperty("_BaseColor")) matGhost.SetColor("_BaseColor", GhostCloak);
-                if (matGhost.HasProperty("_EmissionColor"))
-                {
-                    matGhost.EnableKeyword("_EMISSION");
-                    matGhost.SetColor("_EmissionColor", new Color(0.18f, 0.32f, 0.42f) * 0.35f);
-                }
-                if (matGhost.HasProperty("_Smoothness")) matGhost.SetFloat("_Smoothness", 0.18f);
-                if (matGhost.HasProperty("_Metallic")) matGhost.SetFloat("_Metallic", 0.0f);
+                Shader ghostShader = Shader.Find("ForgeTax/GhostTranslucent");
+                if (ghostShader != null && matGhost.shader != ghostShader) matGhost.shader = ghostShader;
+                matGhost.renderQueue = 3000;
+                if (matGhost.HasProperty("_BaseColor")) matGhost.SetColor("_BaseColor", new Color(0.42f, 0.68f, 0.84f, 0.20f));
+                if (matGhost.HasProperty("_RimColor")) matGhost.SetColor("_RimColor", new Color(0.55f, 0.85f, 1.0f, 1f));
+                EditorUtility.SetDirty(matGhost);
             }
             if (matFurnaceGlow != null)
             {
-                if (matFurnaceGlow.HasProperty("_BaseColor")) matFurnaceGlow.SetColor("_BaseColor", FurnaceEmber);
-                if (matFurnaceGlow.HasProperty("_EmissionColor"))
-                {
-                    matFurnaceGlow.EnableKeyword("_EMISSION");
-                    matFurnaceGlow.SetColor("_EmissionColor", new Color(1f, 0.32f, 0.06f) * 3.2f);
-                }
+                // v20: deep ember orange-red charcoal with charred gaps (CoalGlow), not flat blown-out yellow.
+                Shader coalShader = Shader.Find("ForgeTax/CoalGlow");
+                if (coalShader != null && matFurnaceGlow.shader != coalShader) matFurnaceGlow.shader = coalShader;
+                if (matFurnaceGlow.HasProperty("_BaseColor")) matFurnaceGlow.SetColor("_BaseColor", new Color(0.10f, 0.025f, 0.008f, 1f));
+                if (matFurnaceGlow.HasProperty("_EmissionColor")) matFurnaceGlow.SetColor("_EmissionColor", new Color(1f, 0.15f, 0.02f, 1f));
+                if (matFurnaceGlow.HasProperty("_EmissionStrength")) matFurnaceGlow.SetFloat("_EmissionStrength", 1.5f);
+                if (matFurnaceGlow.HasProperty("_CoreBoost")) matFurnaceGlow.SetFloat("_CoreBoost", 0.6f);
+                EditorUtility.SetDirty(matFurnaceGlow);
             }
             if (matDragonRed != null)
             {
