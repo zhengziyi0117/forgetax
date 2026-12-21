@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using ForgeTax.Core;
@@ -8,8 +9,7 @@ namespace ForgeTax.Workshop
 {
     /// <summary>
     /// Central MonoBehaviour bridging ForgeEngine (pure C# core) to the 3D first-person workshop,
-    /// in-world 3D interactables (including 3D Starter Relic Offering Table), and UGUI mobile controls
-    /// routed 100% through EventSystem + WXTouchInputOverride for WeChat Mini Game reliability.
+    /// in-world 3D interactables, proximity/aim contextual HUD, and dual-path WeChat mobile touch.
     /// </summary>
     public sealed class ForgeGameController : MonoBehaviour
     {
@@ -30,11 +30,14 @@ namespace ForgeTax.Workshop
 
         public ForgeEngine Engine { get; private set; }
         public WorkshopInteractable CurrentAimedInteractable { get; private set; }
+        public WorkshopInteractable CurrentProximityInteractable { get; private set; }
 
-        [Header("Hammer Timing")]
+        [Header("Hammer Timing & Proximity")]
         [Tooltip("Base seconds between auto-strikes while holding the forge button / anvil.")]
         public float baseHammerInterval = 0.64f;
+        public float proximityInteractRadius = 2.8f;
 
+        private readonly List<WorkshopInteractable> _allInteractables = new List<WorkshopInteractable>(24);
         private bool _hammerHeld;
         private bool _holdFromSpace;
         private bool _holdFromUiButton;
@@ -60,6 +63,7 @@ namespace ForgeTax.Workshop
         private void Start()
         {
             EnsureEventSystemReady();
+            CacheInteractables();
 
             if (cameraRig != null)
             {
@@ -69,8 +73,23 @@ namespace ForgeTax.Workshop
             {
                 minimalHud.Bind(this);
                 minimalHud.ApplySafeArea();
+
+                WeChatTouchBridge bridge = minimalHud.GetComponent<WeChatTouchBridge>();
+                if (bridge == null) bridge = minimalHud.gameObject.AddComponent<WeChatTouchBridge>();
+                bridge.virtualJoystick = minimalHud.virtualJoystick;
+                bridge.touchLookPad = minimalHud.touchLookPad;
             }
             RefreshAll();
+        }
+
+        private void CacheInteractables()
+        {
+            _allInteractables.Clear();
+            WorkshopInteractable[] found = FindObjectsOfType<WorkshopInteractable>(true);
+            for (int i = 0; i < found.Length; i++)
+            {
+                if (found[i] != null) _allInteractables.Add(found[i]);
+            }
         }
 
         private void OnDestroy()
@@ -105,14 +124,14 @@ namespace ForgeTax.Workshop
             StandaloneInputModule sim = es.GetComponent<StandaloneInputModule>();
             if (sim == null)
             {
-                sim = es.gameObject.AddComponent<StandaloneInputModule>();
+                es.gameObject.AddComponent<StandaloneInputModule>();
             }
 
 #if UNITY_WEBGL || WEIXINMINIGAME || UNITY_EDITOR
             WXTouchInputOverride wxTouch = es.GetComponent<WXTouchInputOverride>();
             if (wxTouch == null)
             {
-                wxTouch = es.gameObject.AddComponent<WXTouchInputOverride>();
+                es.gameObject.AddComponent<WXTouchInputOverride>();
             }
 #endif
         }
@@ -169,11 +188,11 @@ namespace ForgeTax.Workshop
             {
                 if (_hammerHeld) StopHammering();
                 if (cameraRig != null) cameraRig.SetMoveInput(Vector2.zero);
-                UpdateAimedInteractable(null);
+                UpdateContextualTargets(null, null);
                 return;
             }
 
-            // Combine virtual joystick (mobile UGUI) + optional WASD (Editor/desktop testing)
+            // Combine virtual joystick (mobile UGUI / WeChatTouchBridge) + optional WASD (Editor/desktop)
             Vector2 move = Vector2.zero;
             if (minimalHud != null && minimalHud.virtualJoystick != null)
             {
@@ -197,7 +216,9 @@ namespace ForgeTax.Workshop
                 cameraRig.SetMoveInput(move);
             }
 
-            UpdateCenterAimRaycast();
+            WorkshopInteractable aimed = RaycastCenterAim();
+            WorkshopInteractable nearby = FindNearestInteractableInRange();
+            UpdateContextualTargets(aimed, nearby);
 
             if (_hammerHeld)
             {
@@ -205,35 +226,58 @@ namespace ForgeTax.Workshop
             }
         }
 
-        private void UpdateCenterAimRaycast()
+        private WorkshopInteractable RaycastCenterAim()
         {
             Camera cam = Camera.main;
-            if (cam == null)
-            {
-                UpdateAimedInteractable(null);
-                return;
-            }
+            if (cam == null) return null;
 
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            WorkshopInteractable found = null;
-            if (Physics.Raycast(ray, out RaycastHit hit, 5.8f))
+            if (Physics.Raycast(ray, out RaycastHit hit, 5.5f))
             {
-                found = hit.collider.GetComponentInParent<WorkshopInteractable>();
+                return hit.collider.GetComponentInParent<WorkshopInteractable>();
             }
-            UpdateAimedInteractable(found);
+            return null;
         }
 
-        private void UpdateAimedInteractable(WorkshopInteractable next)
+        private WorkshopInteractable FindNearestInteractableInRange()
         {
-            if (CurrentAimedInteractable == next) return;
-            CurrentAimedInteractable = next;
+            if (cameraRig == null) return null;
+            Vector3 playerPos = cameraRig.transform.position;
+            float maxDistSq = proximityInteractRadius * proximityInteractRadius;
+            float bestDistSq = maxDistSq;
+            WorkshopInteractable best = null;
+
+            for (int i = 0; i < _allInteractables.Count; i++)
+            {
+                WorkshopInteractable wi = _allInteractables[i];
+                if (wi == null || !wi.gameObject.activeInHierarchy || !wi.enabled) continue;
+                if (wi.kind == InteractableKind.StarterRelic && !NeedsStarterRelicChoice()) continue;
+
+                Vector3 p = wi.transform.position;
+                float dx = p.x - playerPos.x;
+                float dz = p.z - playerPos.z;
+                float distSq = dx * dx + dz * dz;
+                if (distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    best = wi;
+                }
+            }
+            return best;
+        }
+
+        private void UpdateContextualTargets(WorkshopInteractable aimed, WorkshopInteractable nearby)
+        {
+            if (CurrentAimedInteractable == aimed && CurrentProximityInteractable == nearby) return;
+            CurrentAimedInteractable = aimed;
+            CurrentProximityInteractable = nearby;
             if (minimalHud != null)
             {
-                minimalHud.SetAimedInteractable(next, Engine);
+                minimalHud.SetContextualTarget(aimed, nearby, Engine);
             }
         }
 
-        // -------------------- UGUI TouchLookPad Callbacks (100% WXTouchInputOverride safe) --------------------
+        // -------------------- UGUI TouchLookPad & WeChatTouchBridge Callbacks --------------------
 
         public void OnTouchLookDelta(Vector2 delta)
         {
@@ -274,8 +318,8 @@ namespace ForgeTax.Workshop
                 if (hitName.Contains("Furnace")) { OnPreheatClicked(); return; }
                 if (hitName.Contains("TributeBell")) { OnRingBellClicked(); return; }
                 if (hitName.Contains("AltarTable")) { OnToggleAltarClicked(); return; }
-                if (hitName.Contains("VendingSlot")) { OnInsertSwordToVendingClicked(); return; }
-                if (hitName.Contains("GhostCorner"))
+                if (hitName.Contains("VendingSlot") || hitName.Contains("VendingInsert")) { OnInsertSwordToVendingClicked(); return; }
+                if (hitName.Contains("GhostCorner") || hitName.Contains("GhostMerchant"))
                 {
                     if (minimalHud != null) minimalHud.ToggleGhostPanel();
                     return;
@@ -716,7 +760,7 @@ namespace ForgeTax.Workshop
             if (minimalHud != null)
             {
                 minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
-                minimalHud.SetAimedInteractable(CurrentAimedInteractable, Engine);
+                minimalHud.SetContextualTarget(CurrentAimedInteractable, CurrentProximityInteractable, Engine);
             }
         }
 

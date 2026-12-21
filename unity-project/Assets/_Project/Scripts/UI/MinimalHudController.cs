@@ -19,7 +19,6 @@ namespace ForgeTax.UI
         private bool _holding;
         private bool _holdStartedThisPress;
 
-        /// <summary>True if the current press started a hold (pointer-down already struck); clears the flag.</summary>
         public bool ConsumeHoldStarted()
         {
             bool v = _holdStartedThisPress;
@@ -36,20 +35,9 @@ namespace ForgeTax.UI
             OnHoldStart?.Invoke();
         }
 
-        public void OnPointerUp(PointerEventData eventData)
-        {
-            EndHold();
-        }
-
-        public void OnPointerExit(PointerEventData eventData)
-        {
-            EndHold();
-        }
-
-        private void OnDisable()
-        {
-            EndHold();
-        }
+        public void OnPointerUp(PointerEventData eventData) => EndHold();
+        public void OnPointerExit(PointerEventData eventData) => EndHold();
+        private void OnDisable() => EndHold();
 
         private void EndHold()
         {
@@ -60,13 +48,10 @@ namespace ForgeTax.UI
     }
 
     /// <summary>
-    /// Clean mobile-first HUD for the 3D first-person ForgeTax workshop:
-    /// - Full-screen TouchLookPad behind all HUD elements (drag to look, tap to interact with 3D world).
-    /// - Bottom-left MobileVirtualJoystick for free 3D roaming.
-    /// - Subtle center crosshair + compact aim prompt pill when looking at a 3D relic pedestal or station.
-    /// - Non-blocking top starter-relic hint banner (NO giant fullscreen black startup modal!).
-    /// - Bottom-right contextual mobile touch action buttons (zero PC key hints).
-    /// - Full SafeArea + WeChat top-right capsule avoidance.
+    /// Clean, immersive mobile HUD for the 3D first-person ForgeTax workshop:
+    /// - Zero persistent bottom-right buttons when roaming away from stations.
+    /// - Contextual dark-brass pill button(s) appear ONLY when aiming at or standing near a 3D station.
+    /// - Circular translucent joystick bottom-left + tiny circular crosshair dot + safe-area top pills.
     /// </summary>
     public sealed class MinimalHudController : MonoBehaviour
     {
@@ -78,7 +63,7 @@ namespace ForgeTax.UI
         public RectTransform bottomActionBarRect;
         public RectTransform relicActionBarRect;
 
-        [Header("Mobile Touch Controls (100% UGUI EventSystem)")]
+        [Header("Mobile Touch Controls (Dual-Path UGUI + WeChatTouchBridge)")]
         public TouchLookPad touchLookPad;
         public MobileVirtualJoystick virtualJoystick;
 
@@ -91,7 +76,7 @@ namespace ForgeTax.UI
         public Text aimPromptText;
         public Text toastText;
 
-        [Header("Bottom-Right Contextual Action Buttons")]
+        [Header("Contextual Bottom-Right Action Buttons (Hidden While Roaming)")]
         public Button primaryActionButton;
         public Text primaryActionLabel;
         public Button secondaryActionButton;
@@ -135,6 +120,8 @@ namespace ForgeTax.UI
         private ForgeGameController _controller;
         private WorkshopStation _currentStation;
         private WorkshopInteractable _aimedInteractable;
+        private WorkshopInteractable _proximityInteractable;
+        private WorkshopInteractable _activeContextTarget;
         private float _toastTimer;
         private bool _ghostModalOpen;
         private bool _primaryHoldWired;
@@ -176,8 +163,8 @@ namespace ForgeTax.UI
                 HoldStrikeTrigger hold = primaryActionButton.GetComponent<HoldStrikeTrigger>();
                 if (hold == null) hold = primaryActionButton.gameObject.AddComponent<HoldStrikeTrigger>();
                 hold.CanHold = () => _controller != null
-                    && (_aimedInteractable == null || _aimedInteractable.kind == InteractableKind.Anvil)
-                    && _currentStation == WorkshopStation.AnvilAndProbBoard
+                    && _activeContextTarget != null
+                    && _activeContextTarget.kind == InteractableKind.Anvil
                     && !_controller.NeedsStarterRelicChoice()
                     && !_controller.HasBlockingModalOpen();
                 hold.OnHoldStart = () => _controller?.BeginButtonHammerHold();
@@ -283,29 +270,17 @@ namespace ForgeTax.UI
             float topRightOffset = Mathf.Max(rightInset + 18f, capsuleRightClearance);
 
             if (topCornerStripRect != null)
-            {
                 topCornerStripRect.anchoredPosition = new Vector2(18f + leftInset, -(14f + topInset));
-            }
             if (stationLabelRect != null)
-            {
                 stationLabelRect.anchoredPosition = new Vector2(-topRightOffset, -(14f + topInset));
-            }
             if (topBannerRect != null)
-            {
                 topBannerRect.anchoredPosition = new Vector2(0f, -(64f + topInset));
-            }
             if (virtualJoystickRect != null)
-            {
                 virtualJoystickRect.anchoredPosition = new Vector2(36f + leftInset, 28f + bottomInset);
-            }
             if (bottomActionBarRect != null)
-            {
                 bottomActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 22f + bottomInset);
-            }
             if (relicActionBarRect != null)
-            {
-                relicActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 108f + bottomInset);
-            }
+                relicActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 104f + bottomInset);
         }
 
         private static float QueryWeChatCapsuleRightClearance(float canvasW)
@@ -356,21 +331,25 @@ namespace ForgeTax.UI
         }
 #endif
 
-        public void SetAimedInteractable(WorkshopInteractable aimed, ForgeEngine engine)
+        public void SetContextualTarget(WorkshopInteractable aimed, WorkshopInteractable nearby, ForgeEngine engine)
         {
             _aimedInteractable = aimed;
+            _proximityInteractable = nearby;
+            _activeContextTarget = aimed != null ? aimed : nearby;
+
             if (aimPromptRoot != null && aimPromptText != null)
             {
-                bool show = aimed != null && _controller != null && !_controller.HasBlockingModalOpen();
-                aimPromptRoot.SetActive(show);
-                if (show)
+                bool showAim = aimed != null && _controller != null && !_controller.HasBlockingModalOpen();
+                aimPromptRoot.SetActive(showAim);
+                if (showAim)
                 {
                     aimPromptText.text = !string.IsNullOrEmpty(aimed.actionHint) ? aimed.actionHint : aimed.displayName;
                 }
             }
+
             if (engine != null)
             {
-                RefreshBottomButtons(engine, _currentStation);
+                RefreshContextualButtons(engine);
             }
         }
 
@@ -414,7 +393,6 @@ namespace ForgeTax.UI
         {
             _currentStation = station;
             var st = engine.State;
-            var sw = engine.GetSelectedSword();
             bool needStarter = st.StarterRelicChoices != null && st.StarterRelicChoices.Count > 0;
 
             if (cornerInfoText != null)
@@ -440,73 +418,128 @@ namespace ForgeTax.UI
                 starterHintBanner.SetActive(needStarter);
                 if (needStarter && starterHintBannerText != null)
                 {
-                    starterHintBannerText.text = "走向右前方遗物台，点击选择今日免费初始遗物（3选1）";
+                    starterHintBannerText.text = "走向右前方遗物台，点击底座挑选初始遗物";
                 }
             }
 
-            if (cycleSwordButton != null && cycleSwordLabel != null)
-            {
-                cycleSwordButton.gameObject.SetActive(st.Swords.Count > 1);
-                if (sw != null)
-                {
-                    cycleSwordLabel.text = $"选剑 ({st.Swords.Count}把 · +{sw.Level})";
-                }
-            }
-
-            RefreshBottomButtons(engine, station);
+            RefreshContextualButtons(engine);
             RefreshModals(engine);
         }
 
-        private void RefreshBottomButtons(ForgeEngine engine, WorkshopStation station)
+        private void RefreshContextualButtons(ForgeEngine engine)
         {
             var st = engine.State;
             var sw = engine.GetSelectedSword();
             bool needStarter = st.StarterRelicChoices != null && st.StarterRelicChoices.Count > 0;
+            bool blocking = _controller != null && _controller.HasBlockingModalOpen();
 
-            if (_aimedInteractable != null && _aimedInteractable.kind == InteractableKind.StarterRelic && needStarter)
+            // Pure proximity/aim contextual UI: hide ALL bottom-right buttons when roaming away from stations
+            bool hasTarget = !blocking && _activeContextTarget != null;
+            if (bottomActionBarRect != null)
             {
-                SetActionBtn(primaryActionButton, primaryActionLabel, $"拿取：{_aimedInteractable.displayName}", true);
-                SetActionBtn(secondaryActionButton, secondaryActionLabel, "摇杆自由走动", false);
-                SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "划屏看四周", false);
-            }
-            else if (_aimedInteractable != null && _aimedInteractable.kind == InteractableKind.VendingSlot)
-            {
-                int slotIdx = _aimedInteractable.slotIndex;
-                bool canBuy = slotIdx >= 0 && slotIdx < st.ShopRelics.Count && !st.ShopRelics[slotIdx].Bought;
-                SetActionBtn(primaryActionButton, primaryActionLabel, canBuy ? $"购买货架{slotIdx + 1}" : "已售罄", canBuy);
-                SetActionBtn(secondaryActionButton, secondaryActionLabel, $"投剑换币 ({st.VendingSwordCoins})", sw != null);
-                SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"刷新 ({engine.GetRerollCost()}G)", true);
-            }
-            else if (station == WorkshopStation.AnvilAndProbBoard)
-            {
-                string frenzyTag = engine.IsFrenzyActiveOn(sw) ? "入神狂敲!" : "锻造 · 长按连打";
-                SetActionBtn(primaryActionButton, primaryActionLabel, needStarter ? "先选初始遗物" : frenzyTag, sw != null && !sw.OnAltar && !needStarter);
-                SetActionBtn(secondaryActionButton, secondaryActionLabel, "熔炉预热", sw != null && !sw.OnAltar);
-                SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"发条回溯 ({engine.GetItemCount("regret_clock")})", engine.GetItemCount("regret_clock") > 0);
-            }
-            else if (station == WorkshopStation.FurnaceAndCalendar)
-            {
-                SetActionBtn(primaryActionButton, primaryActionLabel, "熔炉预热", sw != null && !sw.OnAltar);
-                SetActionBtn(secondaryActionButton, secondaryActionLabel, $"发条回溯 ({engine.GetItemCount("regret_clock")})", engine.GetItemCount("regret_clock") > 0);
-                SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "锻造一锤", sw != null && !sw.OnAltar && !needStarter);
-            }
-            else if (station == WorkshopStation.DragonAltarAndBell)
-            {
-                bool onAltar = sw != null && sw.OnAltar;
-                SetActionBtn(primaryActionButton, primaryActionLabel, "敲钟交税", !needStarter);
-                SetActionBtn(secondaryActionButton, secondaryActionLabel, onAltar ? "从祭坛取回" : "放上祭坛", sw != null);
-                SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"消怒广告 ({st.DragonRage}/3)", st.DragonRage > 0 && !st.AdRageForgiveUsedInRun);
-            }
-            else
-            {
-                SetActionBtn(primaryActionButton, primaryActionLabel, $"投剑换币 ({st.VendingSwordCoins})", sw != null);
-                SetActionBtn(secondaryActionButton, secondaryActionLabel, $"刷新 ({engine.GetRerollCost()}G)", true);
-                SetActionBtn(tertiaryActionButton, tertiaryActionLabel, st.GhostMerchant.Active ? "幽灵商摊" : "广告刷新", true);
+                bottomActionBarRect.gameObject.SetActive(hasTarget);
             }
 
+            // Default hide all individual buttons first
+            SetBtnVisible(primaryActionButton, false);
+            SetBtnVisible(secondaryActionButton, false);
+            SetBtnVisible(tertiaryActionButton, false);
+            SetBtnVisible(cycleSwordButton, false);
+
+            if (hasTarget)
+            {
+                switch (_activeContextTarget.kind)
+                {
+                    case InteractableKind.StarterRelic:
+                        if (needStarter)
+                        {
+                            SetActionBtn(primaryActionButton, primaryActionLabel, $"拿取：{_activeContextTarget.displayName}", true);
+                        }
+                        else if (bottomActionBarRect != null)
+                        {
+                            bottomActionBarRect.gameObject.SetActive(false);
+                        }
+                        break;
+
+                    case InteractableKind.Anvil:
+                        if (needStarter)
+                        {
+                            SetActionBtn(primaryActionButton, primaryActionLabel, "先挑初始遗物", false);
+                        }
+                        else
+                        {
+                            string forgeLabel = engine.IsFrenzyActiveOn(sw) ? "入神狂敲!" : "打铁锻造";
+                            SetActionBtn(primaryActionButton, primaryActionLabel, forgeLabel, sw != null && !sw.OnAltar);
+                            if (st.Swords.Count > 1 && sw != null)
+                            {
+                                SetActionBtn(cycleSwordButton, cycleSwordLabel, $"选剑 (+{sw.Level})", true);
+                            }
+                            int clocks = engine.GetItemCount("regret_clock");
+                            if (clocks > 0)
+                            {
+                                SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"发条回溯 ({clocks})", true);
+                            }
+                        }
+                        break;
+
+                    case InteractableKind.Furnace:
+                        SetActionBtn(primaryActionButton, primaryActionLabel, "熔炉预热", sw != null && !sw.OnAltar);
+                        break;
+
+                    case InteractableKind.SwordRack:
+                        SetActionBtn(primaryActionButton, primaryActionLabel,
+                            sw != null ? $"切换剑 (+{sw.Level})" : "查看剑架", st.Swords.Count > 1);
+                        break;
+
+                    case InteractableKind.VendingSlot:
+                    {
+                        int slotIdx = _activeContextTarget.slotIndex;
+                        bool valid = slotIdx >= 0 && slotIdx < st.ShopRelics.Count;
+                        bool canBuy = valid && !st.ShopRelics[slotIdx].Bought;
+                        string buyText = canBuy ? $"购买：{_activeContextTarget.displayName}" : "已售罄";
+                        SetActionBtn(primaryActionButton, primaryActionLabel, buyText, canBuy);
+                        SetActionBtn(secondaryActionButton, secondaryActionLabel, $"投剑换币 ({st.VendingSwordCoins})", sw != null);
+                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"刷新 ({engine.GetRerollCost()}G)", true);
+                        break;
+                    }
+
+                    case InteractableKind.VendingInsert:
+                        SetActionBtn(primaryActionButton, primaryActionLabel, $"投剑换币 ({st.VendingSwordCoins})", sw != null);
+                        SetActionBtn(secondaryActionButton, secondaryActionLabel, $"刷新 ({engine.GetRerollCost()}G)", true);
+                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "广告刷新", true);
+                        break;
+
+                    case InteractableKind.GhostMerchant:
+                        SetActionBtn(primaryActionButton, primaryActionLabel, "黑市交易", st.GhostMerchant.Active);
+                        break;
+
+                    case InteractableKind.DragonAltar:
+                    case InteractableKind.TributeBell:
+                    {
+                        bool onAltar = sw != null && sw.OnAltar;
+                        SetActionBtn(primaryActionButton, primaryActionLabel, "敲响纳贡钟", !needStarter);
+                        SetActionBtn(secondaryActionButton, secondaryActionLabel, onAltar ? "取回纳贡剑" : "放上祭坛", sw != null);
+                        if (st.DragonRage > 0 && !st.AdRageForgiveUsedInRun)
+                        {
+                            SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"消怒广告 ({st.DragonRage}/3)", true);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // Relic active buttons only appear near Anvil / DragonAltar when owned
+            bool nearAnvil = hasTarget && _activeContextTarget.kind == InteractableKind.Anvil;
+            bool nearAltar = hasTarget && (_activeContextTarget.kind == InteractableKind.DragonAltar || _activeContextTarget.kind == InteractableKind.TributeBell);
+            bool showCrystal = nearAnvil && st.Relics.Contains("crystal_ball");
+            bool showAltarDiscard = (nearAnvil || nearAltar) && st.Relics.Contains("two_faced_altar");
+
+            if (relicActionBarRect != null)
+            {
+                relicActionBarRect.gameObject.SetActive(showCrystal || showAltarDiscard);
+            }
             if (crystalBallActionButton != null)
             {
-                bool showCrystal = station == WorkshopStation.AnvilAndProbBoard && st.Relics.Contains("crystal_ball");
                 crystalBallActionButton.gameObject.SetActive(showCrystal);
                 if (showCrystal)
                 {
@@ -518,11 +551,8 @@ namespace ForgeTax.UI
                         $"水晶球揭示 ({st.CrystalBallCharges}){revealHint}", canUse);
                 }
             }
-
             if (discardAltarActionButton != null)
             {
-                bool showAltarDiscard = (station == WorkshopStation.AnvilAndProbBoard || station == WorkshopStation.DragonAltarAndBell)
-                    && st.Relics.Contains("two_faced_altar");
                 discardAltarActionButton.gameObject.SetActive(showAltarDiscard);
                 if (showAltarDiscard)
                 {
@@ -532,65 +562,90 @@ namespace ForgeTax.UI
             }
         }
 
+        private static void SetBtnVisible(Button btn, bool visible)
+        {
+            if (btn != null && btn.gameObject.activeSelf != visible)
+            {
+                btn.gameObject.SetActive(visible);
+            }
+        }
+
         private static void SetActionBtn(Button btn, Text label, string text, bool interactable)
         {
-            if (btn != null) btn.interactable = interactable;
+            if (btn != null)
+            {
+                if (!btn.gameObject.activeSelf) btn.gameObject.SetActive(true);
+                btn.interactable = interactable;
+            }
             if (label != null) label.text = text;
         }
 
         private void OnPrimaryAction()
         {
-            if (_controller == null) return;
-            // Pointer-down already struck via HoldStrikeTrigger; release fires onClick too, so don't double-strike.
+            if (_controller == null || _activeContextTarget == null) return;
+
             if (_primaryHoldWired && primaryActionButton != null)
             {
                 HoldStrikeTrigger hold = primaryActionButton.GetComponent<HoldStrikeTrigger>();
                 if (hold != null && hold.ConsumeHoldStarted()) return;
             }
-            if (_aimedInteractable != null && (_aimedInteractable.kind == InteractableKind.StarterRelic || _aimedInteractable.kind == InteractableKind.VendingSlot))
+
+            switch (_activeContextTarget.kind)
             {
-                _controller.InteractWith(_aimedInteractable);
-                return;
+                case InteractableKind.StarterRelic:
+                case InteractableKind.VendingSlot:
+                case InteractableKind.SwordRack:
+                case InteractableKind.Furnace:
+                case InteractableKind.VendingInsert:
+                case InteractableKind.GhostMerchant:
+                    _controller.InteractWith(_activeContextTarget);
+                    break;
+                case InteractableKind.Anvil:
+                    _controller.OnStrikeClicked();
+                    break;
+                case InteractableKind.DragonAltar:
+                case InteractableKind.TributeBell:
+                    _controller.OnRingBellClicked();
+                    break;
             }
-            if (_currentStation == WorkshopStation.AnvilAndProbBoard)
-            {
-                // Tap fallback (e.g. hold refused): still strike once.
-                _controller.OnStrikeClicked();
-            }
-            else if (_currentStation == WorkshopStation.FurnaceAndCalendar) _controller.OnPreheatClicked();
-            else if (_currentStation == WorkshopStation.DragonAltarAndBell) _controller.OnRingBellClicked();
-            else _controller.OnInsertSwordToVendingClicked();
         }
 
         private void OnSecondaryAction()
         {
-            if (_controller == null) return;
-            if (_aimedInteractable != null && _aimedInteractable.kind == InteractableKind.VendingSlot)
+            if (_controller == null || _activeContextTarget == null) return;
+            switch (_activeContextTarget.kind)
             {
-                _controller.OnInsertSwordToVendingClicked();
-                return;
+                case InteractableKind.VendingSlot:
+                    _controller.OnInsertSwordToVendingClicked();
+                    break;
+                case InteractableKind.VendingInsert:
+                    _controller.OnRerollRelicsClicked();
+                    break;
+                case InteractableKind.DragonAltar:
+                case InteractableKind.TributeBell:
+                    _controller.OnToggleAltarClicked();
+                    break;
             }
-            if (_currentStation == WorkshopStation.AnvilAndProbBoard) _controller.OnPreheatClicked();
-            else if (_currentStation == WorkshopStation.FurnaceAndCalendar) _controller.OnUseRegretClockClicked();
-            else if (_currentStation == WorkshopStation.DragonAltarAndBell) _controller.OnToggleAltarClicked();
-            else _controller.OnRerollRelicsClicked();
         }
 
         private void OnTertiaryAction()
         {
-            if (_controller == null) return;
-            if (_aimedInteractable != null && _aimedInteractable.kind == InteractableKind.VendingSlot)
+            if (_controller == null || _activeContextTarget == null) return;
+            switch (_activeContextTarget.kind)
             {
-                _controller.OnRerollRelicsClicked();
-                return;
-            }
-            if (_currentStation == WorkshopStation.AnvilAndProbBoard) _controller.OnUseRegretClockClicked();
-            else if (_currentStation == WorkshopStation.FurnaceAndCalendar) _controller.OnStrikeClicked();
-            else if (_currentStation == WorkshopStation.DragonAltarAndBell) _controller.OnForgiveRageWithAdClicked();
-            else
-            {
-                if (_controller.Engine.State.GhostMerchant.Active) ToggleGhostPanel();
-                else _controller.OnFreeAdRerollClicked();
+                case InteractableKind.Anvil:
+                    _controller.OnUseRegretClockClicked();
+                    break;
+                case InteractableKind.VendingSlot:
+                    _controller.OnRerollRelicsClicked();
+                    break;
+                case InteractableKind.VendingInsert:
+                    _controller.OnFreeAdRerollClicked();
+                    break;
+                case InteractableKind.DragonAltar:
+                case InteractableKind.TributeBell:
+                    _controller.OnForgiveRageWithAdClicked();
+                    break;
             }
         }
 
@@ -616,7 +671,6 @@ namespace ForgeTax.UI
         {
             var st = engine.State;
 
-            // 1. Pending Shatter Rescue Modal
             bool showRescue = st.PendingShatter != null;
             if (shatterRescuePanel != null)
             {
@@ -630,7 +684,6 @@ namespace ForgeTax.UI
                 if (rescueClockButton != null) rescueClockButton.interactable = engine.GetItemCount("regret_clock") > 0;
             }
 
-            // 2. Ghost Merchant Modal (compact)
             bool showGhost = _ghostModalOpen && st.GhostMerchant.Active && !showRescue;
             if (ghostMerchantPanel != null)
             {
@@ -678,7 +731,6 @@ namespace ForgeTax.UI
                 }
             }
 
-            // 3. Day 24 Dragon Boss Panel
             bool showBoss = st.Boss.Active;
             if (bossPanel != null)
             {
@@ -693,7 +745,6 @@ namespace ForgeTax.UI
                 if (bossUltButton != null) bossUltButton.interactable = lv >= 30 && st.Boss.UltCooldown <= 0f;
             }
 
-            // 4. Victory / Game Over Panel
             bool showEnd = st.Phase == GamePhase.Victory || st.GameOver;
             if (endRunPanel != null)
             {

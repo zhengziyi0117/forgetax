@@ -88,7 +88,8 @@ namespace ForgeTax.Editor
 
             // 3. Station 0 (North +Z): Dark Cast-Iron Anvil (no wooden stump) + Sword + Grounded Cast-Iron Hammer + Wall Probability Board + 7x5 Calendar
             GameObject stationAnvil = new GameObject("Station0_AnvilAndProbBoard");
-            CreateAnchorRoot("Anvil", new Vector3(0f, 0f, 2.0f), out GameObject anvilPh, stationAnvil.transform);
+            GameObject anvilRootObj = CreateAnchorRoot("Anvil", new Vector3(0f, 0f, 2.0f), out GameObject anvilPh, stationAnvil.transform);
+            CreateInteractHitVolume(anvilRootObj.transform, "Anvil_InteractHit", new Vector3(0.10f, 0.65f, 0f), new Vector3(1.72f, 1.30f, 1.12f), InteractableKind.Anvil, 0, "铁砧", "点击锻造 · 长按连打");
             // Dark weathered cast-iron anvil body, top working face (y=1.18), and horn — wooden stump Anvil_Base removed completely
             CreatePrimitive("Anvil_Waist", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 0.68f, 0f), new Vector3(0.76f, 0.42f, 0.44f), matAnvilIron);
             GameObject anvilTopObj = CreatePrimitive("Anvil_Top", PrimitiveType.Cube, anvilPh.transform, new Vector3(0f, 1.03f, 0f), new Vector3(1.22f, 0.30f, 0.50f), matAnvilIron);
@@ -179,7 +180,7 @@ namespace ForgeTax.Editor
             }
 
             // Single Angled (-7°) Glowing Red Vertical-Slit Dragon Eye
-            GameObject eyeBall = CreatePrimitive("DragonEye_Glow", PrimitiveType.Sphere, barsPh.transform, new Vector3(0f, 2.02f, 0.40f), new Vector3(0.76f, 0.38f, 0.18f), matDragonRed, new Vector3(0f, 0f, -7f));
+            GameObject eyeBall = CreatePrimitive("DragonEye_Glow", PrimitiveType.Sphere, barsRoot.transform, new Vector3(0f, 2.02f, 0.40f), new Vector3(0.76f, 0.38f, 0.18f), matDragonRed, new Vector3(0f, 0f, -7f));
             GameObject pupil = CreatePrimitive("DragonEye_SlitPupil", PrimitiveType.Cube, eyeBall.transform, new Vector3(0f, 0f, -0.55f), new Vector3(0.20f, 0.88f, 0.25f), matPitchBlack);
             Light dragonEyeLight = CreateLight("DragonEye_RedLight", LightType.Point, new Vector3(0f, 2.02f, -3.05f), Vector3.zero, new Color(1f, 0.08f, 0.05f), 2.2f, 5.5f, stationDragon.transform);
 
@@ -188,7 +189,7 @@ namespace ForgeTax.Editor
             float[] clawHeights = new float[] { 2.36f, 1.96f, 1.56f };
             for (int c = 0; c < 3; c++)
             {
-                GameObject claw = CreateClawMarkCluster("DragonClaw_" + c, barsPh.transform, new Vector3(1.42f, clawHeights[c], -0.35f), matDragonRed);
+                GameObject claw = CreateClawMarkCluster("DragonClaw_" + c, barsRoot.transform, new Vector3(1.42f, clawHeights[c], -0.35f), matDragonRed);
                 clawRenderers[c] = claw.GetComponent<Renderer>();
             }
 
@@ -304,25 +305,33 @@ namespace ForgeTax.Editor
 
             // Save scene & add to EditorBuildSettings
 
-            // Auto-bind sculpted OBJ 3D models from Assets/_Project/Models/.
-            // Anvil, Sword, Hammer, DragonBars, and TributeBell keep their v9 procedural meshes / 2D sprite anchors
-            // so legacy OBJ files do not resurrect the wooden stump, clip the hammer, overlay 3D swords, or hide the dragon eye & carved stone frame.
-            var stationBindings = new (string objName, string modelFile, Material mat)[]
+            // Auto-bind ALL sculpted OBJ 3D models from Assets/_Project/Models/
+            var stationBindings = new (string objName, string modelFile, Material mat, Vector3 localPos, Vector3 localEuler, Vector3 localScale)[]
             {
-                ("Furnace", "Furnace.obj", matDarkForgeStone),
-                ("VendingMachine", "VendingMachine.obj", matVendingBody),
-                ("GhostMerchant", "GhostMerchant.obj", matGhost)
+                ("Anvil", "Anvil.obj", matAnvilIron, Vector3.zero, Vector3.zero, Vector3.one),
+                ("Sword", "Sword.obj", matBlade, Vector3.zero, new Vector3(22f, 0f, 0f), Vector3.one),
+                ("Hammer", "Hammer.obj", matHammerIron, new Vector3(0f, 0.34f, 0f), new Vector3(0f, -24f, -14f), Vector3.one),
+                ("Furnace", "Furnace.obj", matDarkForgeStone, Vector3.zero, Vector3.zero, Vector3.one),
+                ("DragonBars", "DragonBars.obj", matMatteIronBar, Vector3.zero, Vector3.zero, Vector3.one),
+                ("TributeBell", "TributeBell.obj", matBrass, Vector3.zero, Vector3.zero, Vector3.one),
+                ("VendingMachine", "VendingMachine.obj", matVendingBody, Vector3.zero, Vector3.zero, Vector3.one),
+                ("GhostMerchant", "GhostMerchant.obj", matGhost, Vector3.zero, Vector3.zero, Vector3.one)
             };
             foreach (var b in stationBindings)
             {
                 var go = GameObject.Find(b.objName);
                 if (go != null)
                 {
-                var inst = TryAttachObjModel(go.transform, b.modelFile, b.mat, Vector3.zero, Vector3.zero, Vector3.one);
+                    var inst = TryAttachObjModel(go.transform, b.modelFile, b.mat, b.localPos, b.localEuler, b.localScale);
                     var anchor = go.GetComponent<AssetSwapAnchor>();
                     if (inst != null && anchor != null && anchor.placeholderRoot != null)
                     {
                         anchor.placeholderRoot.SetActive(false);
+                    }
+                    if (inst != null && b.objName == "Sword" && anvilVisual != null)
+                    {
+                        var mr = inst.GetComponentInChildren<Renderer>();
+                        if (mr != null) anvilVisual.bladeRenderer = mr;
                     }
                 }
             }
@@ -685,15 +694,18 @@ namespace ForgeTax.Editor
                 col.size = new Vector3(0.48f, 0.92f, 0.48f);
                 AddInteractable(ped, InteractableKind.StarterRelic, i, $"初始遗物 {i + 1}", "点击拿取此初始遗物");
 
-                // Stone & brass plinth
-                CreatePrimitive("PlinthBase_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.06f, 0f), new Vector3(0.34f, 0.06f, 0.34f), matStone);
-                CreatePrimitive("PlinthRing_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.125f, 0f), new Vector3(0.28f, 0.015f, 0.28f), matBrass);
+                // Ornate multi-tier dark-stone & aged-brass pedestal
+                CreatePrimitive("PlinthFoot_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.03f, 0f), new Vector3(0.38f, 0.03f, 0.38f), matStone);
+                CreatePrimitive("PlinthBase_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.09f, 0f), new Vector3(0.28f, 0.055f, 0.28f), matStone);
+                CreatePrimitive("PlinthCollar_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.15f, 0f), new Vector3(0.32f, 0.014f, 0.32f), matBrass);
+                CreatePrimitive("PlinthCup_" + i, PrimitiveType.Cylinder, ped.transform, new Vector3(0f, 0.175f, 0f), new Vector3(0.18f, 0.016f, 0.18f), matBrass);
 
-                // Floating glowing 3D crystal emblem
-                Material matCrystal = CreateUrpMaterial("Mat_StarterRelicCrystal_" + i, crystalColors[i], 0.25f, 0.82f, crystalColors[i] * 1.45f);
-                GameObject crystal = CreatePrimitive("RelicCrystal_" + i, PrimitiveType.Cube, ped.transform, new Vector3(0f, 0.36f, 0f), new Vector3(0.16f, 0.22f, 0.16f), matCrystal, new Vector3(32f, 45f, 24f));
+                // Floating sculpted octahedron diamond relic crystal
+                Material matCrystal = CreateUrpMaterial("Mat_StarterRelicCrystal_" + i, crystalColors[i], 0.30f, 0.88f, crystalColors[i] * 1.65f);
+                GameObject crystal = CreateSculptedCrystal("RelicCrystal_" + i, ped.transform, new Vector3(0f, 0.38f, 0f), new Vector3(0.15f, 0.24f, 0.15f), matCrystal);
 
-                Light pedLight = CreateLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.45f, -0.18f), Vector3.zero, crystalColors[i], 1.8f, 2.4f, ped.transform);
+                // Local-space point light illuminating this pedestal on Station_StarterRelicTable
+                Light pedLight = CreateLocalLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.45f, -0.22f), crystalColors[i], 2.0f, 2.6f, ped.transform);
 
                 // Crisp world-space Chinese plaque above crystal
                 GameObject plaque = CreateWorldCanvas("RelicPlaque_" + i, ped.transform, new Vector3(0f, 0.72f, -0.02f), Vector3.zero, new Vector2(310, 170), 0.00165f, true);
@@ -769,10 +781,15 @@ namespace ForgeTax.Editor
             lookPadImg.raycastTarget = true;
             hud.touchLookPad = lookPadObj.AddComponent<TouchLookPad>();
 
-            // 1. Subtle center aim crosshair dot (non-raycast)
-            GameObject crosshairObj = CreateUiRect("CenterCrosshair", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10, 10), new Vector2(0.5f, 0.5f));
+            Sprite joyRingSprite = LoadUiSprite("Assets/_Project/Resources/UI/JoystickRing.png");
+            Sprite joyKnobSprite = LoadUiSprite("Assets/_Project/Resources/UI/JoystickKnob.png");
+            Sprite crosshairSprite = LoadUiSprite("Assets/_Project/Resources/UI/CrosshairDot.png");
+
+            // 1. Subtle tiny circular aim crosshair dot (non-raycast)
+            GameObject crosshairObj = CreateUiRect("CenterCrosshair", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(14, 14), new Vector2(0.5f, 0.5f));
             Image crosshairImg = crosshairObj.AddComponent<Image>();
-            crosshairImg.color = new Color(1f, 0.94f, 0.78f, 0.78f);
+            crosshairImg.sprite = crosshairSprite;
+            crosshairImg.color = Color.white;
             crosshairImg.raycastTarget = false;
 
             // 2. Compact aim prompt pill just below center crosshair (non-raycast)
@@ -812,25 +829,19 @@ namespace ForgeTax.Editor
             hud.starterHintBannerText = AddText(bannerObj.transform, "StarterHintText", "走向右前方遗物台，点击选择今日免费初始遗物（3选1）", font, 17, TextAnchor.MiddleCenter, new Color(1f, 0.92f, 0.56f), Vector2.zero, new Vector2(596, 36));
             hud.starterHintBannerText.raycastTarget = false;
 
-            // 6. Bottom-Left Translucent Mobile Virtual Joystick (100% UGUI EventSystem)
-            GameObject joyBgObj = CreateUiRect("MobileVirtualJoystick", canvasObj.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(36, 28), new Vector2(150, 150), new Vector2(0, 0));
+            // 6. Bottom-Left Circular Translucent Forged-Iron & Aged-Brass Virtual Joystick (zero square box, zero "移动" text)
+            GameObject joyBgObj = CreateUiRect("MobileVirtualJoystick", canvasObj.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(36, 28), new Vector2(148, 148), new Vector2(0, 0));
             Image joyBgImg = joyBgObj.AddComponent<Image>();
-            joyBgImg.color = new Color(0.10f, 0.12f, 0.16f, 0.46f);
+            joyBgImg.sprite = joyRingSprite;
+            joyBgImg.color = Color.white;
             joyBgImg.raycastTarget = true;
             hud.virtualJoystickRect = joyBgObj.GetComponent<RectTransform>();
 
-            GameObject joyInnerRing = CreateUiRect("JoystickRing", joyBgObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(126, 126), new Vector2(0.5f, 0.5f));
-            Image ringImg = joyInnerRing.AddComponent<Image>();
-            ringImg.color = new Color(0.88f, 0.78f, 0.52f, 0.18f);
-            ringImg.raycastTarget = false;
-
             GameObject joyKnobObj = CreateUiRect("JoystickKnob", joyBgObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(62, 62), new Vector2(0.5f, 0.5f));
             Image knobImg = joyKnobObj.AddComponent<Image>();
-            knobImg.color = new Color(0.95f, 0.78f, 0.36f, 0.82f);
+            knobImg.sprite = joyKnobSprite;
+            knobImg.color = Color.white;
             knobImg.raycastTarget = false;
-
-            Text joyLabel = AddText(joyBgObj.transform, "JoystickHint", "移动", font, 14, TextAnchor.LowerCenter, new Color(1f, 1f, 1f, 0.65f), new Vector2(0, -4), new Vector2(120, 22));
-            joyLabel.raycastTarget = false;
 
             MobileVirtualJoystick joy = joyBgObj.AddComponent<MobileVirtualJoystick>();
             joy.background = joyBgObj.GetComponent<RectTransform>();
@@ -838,13 +849,19 @@ namespace ForgeTax.Editor
             joy.handleRange = 46f;
             hud.virtualJoystick = joy;
 
-            // 7. Bottom-Right Contextual Action Bar (zero PC key hints, thumb-friendly sizing)
+            // Attach WeChatTouchBridge directly on MinimalHUD_Canvas (Path B fallback + post-InitSDK WXTouchInputOverride refresh)
+            WeChatTouchBridge wxBridge = canvasObj.AddComponent<WeChatTouchBridge>();
+            wxBridge.virtualJoystick = hud.virtualJoystick;
+            wxBridge.touchLookPad = hud.touchLookPad;
+
+            // 7. Bottom-Right Contextual Proximity Action Bar (hidden while roaming; dark-brass pills shown only near/aiming at a station)
             GameObject bottomBar = CreateUiRect("BottomActionBar", canvasObj.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-22, 22), new Vector2(650, 74), new Vector2(1, 0));
             hud.bottomActionBarRect = bottomBar.GetComponent<RectTransform>();
-            hud.cycleSwordButton = CreateButton(bottomBar.transform, "CycleSwordBtn", "选剑", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-565, 0), new Vector2(138, 60), new Color(0.20f, 0.24f, 0.32f, 0.90f), out hud.cycleSwordLabel);
-            hud.tertiaryActionButton = CreateButton(bottomBar.transform, "TertiaryActionBtn", "发条回溯", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-412, 0), new Vector2(150, 62), new Color(0.24f, 0.30f, 0.38f, 0.92f), out hud.tertiaryActionLabel);
-            hud.secondaryActionButton = CreateButton(bottomBar.transform, "SecondaryActionBtn", "熔炉预热", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-250, 0), new Vector2(156, 62), new Color(0.76f, 0.36f, 0.12f, 0.94f), out hud.secondaryActionLabel);
-            hud.primaryActionButton = CreateButton(bottomBar.transform, "PrimaryActionBtn", "锻造 · 长按连打", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-84, 0), new Vector2(168, 68), new Color(0.84f, 0.54f, 0.12f, 0.96f), out hud.primaryActionLabel);
+            hud.cycleSwordButton = CreateButton(bottomBar.transform, "CycleSwordBtn", "选剑", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-565, 0), new Vector2(138, 56), new Color(0.14f, 0.16f, 0.22f, 0.86f), out hud.cycleSwordLabel);
+            hud.tertiaryActionButton = CreateButton(bottomBar.transform, "TertiaryActionBtn", "发条回溯", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-412, 0), new Vector2(150, 58), new Color(0.18f, 0.20f, 0.26f, 0.88f), out hud.tertiaryActionLabel);
+            hud.secondaryActionButton = CreateButton(bottomBar.transform, "SecondaryActionBtn", "放上祭坛", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-250, 0), new Vector2(156, 58), new Color(0.42f, 0.26f, 0.12f, 0.90f), out hud.secondaryActionLabel);
+            hud.primaryActionButton = CreateButton(bottomBar.transform, "PrimaryActionBtn", "打铁锻造", font, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-84, 0), new Vector2(168, 64), new Color(0.68f, 0.44f, 0.12f, 0.94f), out hud.primaryActionLabel);
+            bottomBar.SetActive(false);
 
             // 8. Dedicated Relic Active Row (above bottom-right bar, only visible when Crystal Ball or Two-Faced Altar is owned)
             GameObject relicActionBar = CreateUiRect("RelicActionBar", canvasObj.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-22, 108), new Vector2(490, 48), new Vector2(1, 0));
@@ -967,6 +984,75 @@ namespace ForgeTax.Editor
             if (localEuler.HasValue) go.transform.localEulerAngles = localEuler.Value;
             Renderer r = go.GetComponent<Renderer>();
             if (r != null && mat != null) r.sharedMaterial = mat;
+            return go;
+        }
+
+        private static Sprite LoadUiSprite(string assetPath)
+        {
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+            TextureImporter ti = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (ti != null && ti.textureType != TextureImporterType.Sprite)
+            {
+                ti.textureType = TextureImporterType.Sprite;
+                ti.alphaIsTransparency = true;
+                ti.mipmapEnabled = false;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+        }
+
+        private static Light CreateLocalLight(string name, LightType type, Vector3 localPos, Color color, float intensity, float range, Transform parent)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            Light l = go.AddComponent<Light>();
+            l.type = type;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            return l;
+        }
+
+        private static GameObject CreateSculptedCrystal(string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = localScale;
+            MeshFilter mf = go.AddComponent<MeshFilter>();
+            MeshRenderer mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+
+            Mesh mesh = new Mesh { name = name + "_OctaCrystal" };
+            // 8-sided bipyramid crystal for rich specular facets
+            Vector3 top = new Vector3(0f, 1.0f, 0f);
+            Vector3 bot = new Vector3(0f, -1.0f, 0f);
+            const int sides = 6;
+            Vector3[] ring = new Vector3[sides];
+            for (int k = 0; k < sides; k++)
+            {
+                float ang = k * Mathf.PI * 2f / sides;
+                ring[k] = new Vector3(Mathf.Cos(ang) * 0.72f, 0.08f, Mathf.Sin(ang) * 0.72f);
+            }
+            var verts = new System.Collections.Generic.List<Vector3>(sides * 6);
+            var tris = new System.Collections.Generic.List<int>(sides * 6);
+            for (int k = 0; k < sides; k++)
+            {
+                Vector3 a = ring[k];
+                Vector3 b = ring[(k + 1) % sides];
+                int baseIdx = verts.Count;
+                verts.Add(top); verts.Add(b); verts.Add(a);
+                tris.Add(baseIdx); tris.Add(baseIdx + 1); tris.Add(baseIdx + 2);
+                int botIdx = verts.Count;
+                verts.Add(bot); verts.Add(a); verts.Add(b);
+                tris.Add(botIdx); tris.Add(botIdx + 1); tris.Add(botIdx + 2);
+            }
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            mf.sharedMesh = mesh;
             return go;
         }
 
