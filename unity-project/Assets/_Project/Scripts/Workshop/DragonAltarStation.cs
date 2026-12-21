@@ -2,13 +2,15 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using ForgeTax.Core;
+using ForgeTax.VFX;
 
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Controls the pitch-black iron bars with the angled (-7°) glowing red vertical-slit Dragon Eye,
+    /// Controls the pitch-black iron bars with the angled (-7 deg) glowing red vertical-slit Dragon Eye,
     /// 3 jagged red dragon-rage claw scratch marks on the right carved stone pillar (Dragon Rage 0-3),
-    /// hanging wooden tribute sign, smooth lathe brass desk bell, and physical sword resting on the altar counter.
+    /// hanging wooden tribute sign, smooth lathe brass desk bell, unscaled 3D physical sword(s) on the altar,
+    /// and the 3D Dragon Claw Rig + coin burst used during the ~3-second tribute bell cutscene.
     /// </summary>
     public sealed class DragonAltarStation : MonoBehaviour
     {
@@ -22,27 +24,82 @@ namespace ForgeTax.Workshop
         public Text tributeSignText;
         public Text altarStatusText;
 
+        [Header("3D Physical Altar Sword Mount (Unscaled)")]
+        public Transform altarSwordMount;
+        public GameObject[] altarSwordObjects;
+
+        [Header("3D Dragon Claw Cutscene Rig")]
+        public Transform dragonClawRig;
+        public Transform[] clawFingerPivots;
+        public Transform tributeBellTransform;
+        public Transform ironBarsPivot;
+
         private int _currentRage;
         private int _lastAppliedRage = -1;
         private Material _eyeMat;
-        private Material _altarSwordMat;
         private MaterialPropertyBlock _clawBlock;
-        private SpriteRenderer _altarSwordRenderer;
-        private string _altarSwordFormId;
-        private readonly Dictionary<string, Sprite> _altarSpriteCache = new Dictionary<string, Sprite>();
+
+        private Vector3 _mountRestPos;
+        private Vector3 _mountRestScale = Vector3.one;
+        private Vector3 _clawRestPos;
+        private Vector3 _bellRestPos;
+        private Vector3 _pupilRestPos;
+        private Vector3 _barsRestPos;
+        private bool _restCaptured;
+
+        private bool _cutsceneActive;
+        private bool _cutscenePassed;
+        private float _cutsceneEyeColorBlend; // 0 = base crimson, +1 = warm gold, -1 = bright anger flare
+        private ParticleSystem _coinBurst;
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
+        public int VisibleAltarSwordCount
+        {
+            get
+            {
+                if (altarSwordObjects == null) return 0;
+                int count = 0;
+                for (int i = 0; i < altarSwordObjects.Length; i++)
+                {
+                    if (altarSwordObjects[i] != null && altarSwordObjects[i].activeSelf) count++;
+                }
+                return count;
+            }
+        }
+
+        public bool IsClawExtended => dragonClawRig != null && dragonClawRig.gameObject.activeSelf && dragonClawRig.localPosition.z < 0.05f;
+
         private void Awake()
         {
             _clawBlock = new MaterialPropertyBlock();
+            CaptureRestTransforms();
             ApplyDragonEyeAngle();
             if (dragonEyeRenderer != null)
             {
                 _eyeMat = dragonEyeRenderer.material;
             }
+            if (dragonClawRig != null)
+            {
+                dragonClawRig.gameObject.SetActive(false);
+            }
+        }
+
+        private void CaptureRestTransforms()
+        {
+            if (_restCaptured) return;
+            _restCaptured = true;
+            if (altarSwordMount != null)
+            {
+                _mountRestPos = altarSwordMount.localPosition;
+                _mountRestScale = altarSwordMount.localScale;
+            }
+            if (dragonClawRig != null) _clawRestPos = dragonClawRig.localPosition;
+            if (tributeBellTransform != null) _bellRestPos = tributeBellTransform.localPosition;
+            if (dragonPupilTransform != null) _pupilRestPos = dragonPupilTransform.localPosition;
+            if (ironBarsPivot != null) _barsRestPos = ironBarsPivot.localPosition;
         }
 
         private void OnDestroy()
@@ -51,11 +108,6 @@ namespace ForgeTax.Workshop
             {
                 Destroy(_eyeMat);
                 _eyeMat = null;
-            }
-            if (_altarSwordMat != null)
-            {
-                Destroy(_altarSwordMat);
-                _altarSwordMat = null;
             }
         }
 
@@ -70,68 +122,246 @@ namespace ForgeTax.Workshop
 
         public void SetAltarSwordVisual(Sword sword, bool visible)
         {
-            if (_altarSwordRenderer == null)
+            SetAltarSwordCount(visible && sword != null ? 1 : 0);
+        }
+
+        public void SetAltarSwordCount(int count)
+        {
+            if (altarSwordObjects == null) return;
+            int clamped = Mathf.Clamp(count, 0, altarSwordObjects.Length);
+            for (int i = 0; i < altarSwordObjects.Length; i++)
             {
-                Transform table = transform.Find("AltarTable");
-                Transform parent = table != null ? table : transform;
-                GameObject go = new GameObject("AltarSwordVisual");
-                go.transform.SetParent(parent, false);
-                // Rest flat on top of the altar wooden counter beside the brass bell
-                go.transform.localPosition = table != null
-                    ? new Vector3(-0.18f, 0.56f, 0.02f)
-                    : new Vector3(-0.18f, 1.04f, 0.35f);
-                go.transform.localEulerAngles = new Vector3(88f, 0f, -90f);
-                go.transform.localScale = Vector3.one * 0.42f;
-                _altarSwordRenderer = go.AddComponent<SpriteRenderer>();
-                _altarSwordRenderer.sortingOrder = 6;
-                Shader sh = Shader.Find("Sprites/Default");
-                if (sh != null)
+                if (altarSwordObjects[i] != null)
                 {
-                    _altarSwordMat = new Material(sh);
-                    _altarSwordRenderer.sharedMaterial = _altarSwordMat;
+                    altarSwordObjects[i].SetActive(i < clamped);
+                }
+            }
+        }
+
+        public void BeginCutsceneOverride(int altarSwordCount, bool passed)
+        {
+            CaptureRestTransforms();
+            _cutsceneActive = true;
+            _cutscenePassed = passed;
+            _cutsceneEyeColorBlend = 0f;
+            SetAltarSwordCount(Mathf.Max(0, altarSwordCount));
+            if (altarSwordMount != null)
+            {
+                altarSwordMount.localPosition = _mountRestPos;
+                altarSwordMount.localScale = _mountRestScale;
+            }
+            if (dragonClawRig != null)
+            {
+                dragonClawRig.gameObject.SetActive(true);
+                dragonClawRig.localPosition = _clawRestPos;
+            }
+        }
+
+        /// <summary>
+        /// Deterministically poses the dragon claw, altar swords, bell, bars, and dragon eye
+        /// at timeSec (0.0..2.5s) of the tribute cutscene. Used both at runtime and for deterministic captures.
+        /// </summary>
+        public void ApplyCutscenePose(float timeSec, bool passed, int swordCount)
+        {
+            CaptureRestTransforms();
+            _cutsceneActive = true;
+            _cutscenePassed = passed;
+
+            // 1. Bell press & rebound (0.00..0.28s)
+            if (tributeBellTransform != null)
+            {
+                float bellDip = timeSec < 0.28f ? Mathf.Sin((timeSec / 0.28f) * Mathf.PI) * -0.045f : 0f;
+                tributeBellTransform.localPosition = _bellRestPos + new Vector3(0f, bellDip, 0f);
+            }
+
+            // 2. Dragon eye focus downward toward the altar (0.18..2.20s)
+            if (dragonPupilTransform != null)
+            {
+                float focusT = timeSec < 0.18f ? 0f
+                    : (timeSec < 0.42f ? Mathf.SmoothStep(0f, 1f, (timeSec - 0.18f) / 0.24f)
+                    : (timeSec < 2.10f ? 1f : Mathf.SmoothStep(1f, 0f, (timeSec - 2.10f) / 0.30f)));
+                dragonPupilTransform.localPosition = _pupilRestPos + new Vector3(0f, -0.075f * focusT, 0f);
+                float slit = Mathf.Lerp(Mathf.Lerp(0.24f, 0.08f, _currentRage / 3f), passed ? 0.16f : 0.06f, focusT);
+                dragonPupilTransform.localScale = new Vector3(slit, 0.90f, 1f);
+            }
+
+            // 3. Dragon Claw reach through iron bars -> grasp -> drag swords back (0.40..1.48s)
+            Vector3 extendedPos = new Vector3(_clawRestPos.x, 1.14f, -0.78f);
+            float fingerCurl = 0f;
+            bool showClaw = timeSec >= 0.36f && timeSec <= 1.58f;
+
+            if (dragonClawRig != null)
+            {
+                dragonClawRig.gameObject.SetActive(showClaw);
+                if (timeSec < 0.40f)
+                {
+                    dragonClawRig.localPosition = _clawRestPos;
+                    fingerCurl = -24f;
+                }
+                else if (timeSec < 0.92f)
+                {
+                    float u = Mathf.SmoothStep(0f, 1f, (timeSec - 0.40f) / 0.52f);
+                    Vector3 p = Vector3.Lerp(_clawRestPos, extendedPos, u);
+                    p.y += Mathf.Sin(u * Mathf.PI) * 0.09f;
+                    dragonClawRig.localPosition = p;
+                    fingerCurl = Mathf.Lerp(-12f, -30f, u); // spread talons wide over sword
+                }
+                else if (timeSec < 1.08f)
+                {
+                    float u = Mathf.SmoothStep(0f, 1f, (timeSec - 0.92f) / 0.16f);
+                    dragonClawRig.localPosition = extendedPos + new Vector3(0f, -0.045f * u, 0f);
+                    fingerCurl = Mathf.Lerp(-30f, 26f, u); // clench around sword
+                }
+                else if (timeSec < 1.48f)
+                {
+                    float u = Mathf.SmoothStep(0f, 1f, (timeSec - 1.08f) / 0.40f);
+                    Vector3 p = Vector3.Lerp(extendedPos + new Vector3(0f, -0.045f, 0f), _clawRestPos, u);
+                    dragonClawRig.localPosition = p;
+                    fingerCurl = 26f;
+                }
+                else
+                {
+                    dragonClawRig.localPosition = _clawRestPos;
+                    fingerCurl = 0f;
                 }
             }
 
-            bool show = visible && sword != null;
-            _altarSwordRenderer.gameObject.SetActive(show);
-            if (!show) return;
-
-            var form = sword.GetCurrentForm();
-            string formId = form != null ? form.Id : "worn_sword";
-            if (_altarSwordFormId != formId || _altarSwordRenderer.sprite == null)
+            if (clawFingerPivots != null)
             {
-                Sprite spr;
-                if (!_altarSpriteCache.TryGetValue(formId, out spr) || spr == null)
+                for (int i = 0; i < clawFingerPivots.Length; i++)
                 {
-                    spr = Resources.Load<Sprite>("Swords/" + formId);
-                    if (spr == null)
+                    if (clawFingerPivots[i] != null)
                     {
-                        Texture2D tex = Resources.Load<Texture2D>("Swords/" + formId) ?? Resources.Load<Texture2D>("Swords/worn_sword");
-                        if (tex != null)
-                        {
-                            tex.filterMode = FilterMode.Bilinear;
-                            spr = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 256f);
-                        }
+                        float spreadY = (i - 1.5f) * 10f;
+                        clawFingerPivots[i].localEulerAngles = new Vector3(fingerCurl, spreadY, 0f);
                     }
-                    if (spr != null) _altarSpriteCache[formId] = spr;
-                }
-                if (spr != null)
-                {
-                    _altarSwordRenderer.sprite = spr;
-                    _altarSwordFormId = formId;
                 }
             }
+
+            // Subtle iron bar rattle while claw passes through bars
+            if (ironBarsPivot != null)
+            {
+                bool rattling = timeSec >= 0.44f && timeSec <= 1.45f;
+                if (rattling)
+                {
+                    float amp = 0.008f;
+                    ironBarsPivot.localPosition = _barsRestPos + new Vector3(Mathf.Sin(timeSec * 65f) * amp, 0f, Mathf.Cos(timeSec * 52f) * amp * 0.5f);
+                }
+                else
+                {
+                    ironBarsPivot.localPosition = _barsRestPos;
+                }
+            }
+
+            // 4. Altar 3D swords stay on table until grasped, then drag into the pitch-black cage
+            if (altarSwordMount != null)
+            {
+                if (timeSec < 1.08f)
+                {
+                    SetAltarSwordCount(swordCount);
+                    altarSwordMount.localPosition = _mountRestPos;
+                    altarSwordMount.localScale = _mountRestScale;
+                }
+                else if (timeSec < 1.48f)
+                {
+                    SetAltarSwordCount(swordCount);
+                    float u = Mathf.SmoothStep(0f, 1f, (timeSec - 1.08f) / 0.40f);
+                    Vector3 draggedPos = Vector3.Lerp(_mountRestPos, new Vector3(_mountRestPos.x, 1.24f, 0.58f), u);
+                    altarSwordMount.localPosition = draggedPos;
+                    altarSwordMount.localScale = _mountRestScale * Mathf.Lerp(1f, 0.35f, u);
+                }
+                else
+                {
+                    SetAltarSwordCount(0);
+                    altarSwordMount.localPosition = _mountRestPos;
+                    altarSwordMount.localScale = _mountRestScale;
+                }
+            }
+
+            // 5. Reaction glow (1.45..2.20s): warm gold if passed, intense crimson if missed
+            if (timeSec >= 1.45f && timeSec <= 2.20f)
+            {
+                float r = Mathf.Sin(Mathf.Clamp01((timeSec - 1.45f) / 0.75f) * Mathf.PI);
+                _cutsceneEyeColorBlend = passed ? r : -r;
+            }
+            else
+            {
+                _cutsceneEyeColorBlend = 0f;
+            }
+        }
+
+        public void PlayCoinBurst()
+        {
+            if (_coinBurst == null)
+            {
+                Transform parent = altarSwordMount != null ? altarSwordMount.parent : transform;
+                GameObject go = new GameObject("AltarCoinBurst");
+                go.transform.SetParent(parent, false);
+                go.transform.localPosition = new Vector3(0.18f, 1.32f, 0.12f);
+                _coinBurst = go.AddComponent<ParticleSystem>();
+                var main = _coinBurst.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.duration = 0.8f;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.85f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(2.2f, 4.4f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.055f, 0.095f);
+                main.gravityModifier = 1.6f;
+                main.startColor = new Color(1f, 0.84f, 0.24f, 1f);
+                var shape = _coinBurst.shape;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.angle = 28f;
+                shape.radius = 0.15f;
+                go.transform.localEulerAngles = new Vector3(-18f, 180f, 0f);
+                var emission = _coinBurst.emission;
+                emission.enabled = false;
+                var renderer = go.GetComponent<ParticleSystemRenderer>();
+                if (renderer != null)
+                {
+                    Material mat = ForgeVfxAssets.AdditiveParticle;
+                    if (mat != null) renderer.sharedMaterial = mat;
+                }
+            }
+            _coinBurst.Emit(28);
+        }
+
+        public void EndCutsceneOverride()
+        {
+            CaptureRestTransforms();
+            _cutsceneActive = false;
+            _cutsceneEyeColorBlend = 0f;
+            if (dragonClawRig != null)
+            {
+                dragonClawRig.localPosition = _clawRestPos;
+                dragonClawRig.gameObject.SetActive(false);
+            }
+            if (altarSwordMount != null)
+            {
+                altarSwordMount.localPosition = _mountRestPos;
+                altarSwordMount.localScale = _mountRestScale;
+            }
+            if (tributeBellTransform != null) tributeBellTransform.localPosition = _bellRestPos;
+            if (dragonPupilTransform != null) dragonPupilTransform.localPosition = _pupilRestPos;
+            if (ironBarsPivot != null) ironBarsPivot.localPosition = _barsRestPos;
         }
 
         public void Refresh(ForgeEngine engine)
         {
             if (engine == null) return;
+            CaptureRestTransforms();
             _currentRage = engine.State.DragonRage;
             var sum = engine.GetAltarSummary();
             ApplyDragonEyeAngle();
 
-            Sword altarSword = engine.State.Swords.Find(s => s.OnAltar);
-            SetAltarSwordVisual(altarSword, altarSword != null);
+            if (!_cutsceneActive)
+            {
+                int altarCount = 0;
+                for (int i = 0; i < engine.State.Swords.Count; i++)
+                {
+                    if (engine.State.Swords[i].OnAltar) altarCount++;
+                }
+                SetAltarSwordCount(altarCount);
+            }
 
             if (tributeSignText != null)
             {
@@ -168,7 +398,7 @@ namespace ForgeTax.Workshop
                 }
             }
 
-            if (dragonPupilTransform != null)
+            if (!_cutsceneActive && dragonPupilTransform != null)
             {
                 float slitWidth = Mathf.Lerp(0.24f, 0.08f, _currentRage / 3f);
                 dragonPupilTransform.localScale = new Vector3(slitWidth, 0.88f, 1f);
@@ -181,14 +411,28 @@ namespace ForgeTax.Workshop
             float pulse = 0.78f + 0.22f * Mathf.Sin(Time.time * pulseSpeed);
             float intensity = (1.5f + _currentRage * 0.85f) * pulse;
 
+            Color eyeColor = new Color(0.95f, 0.14f, 0.05f);
+            if (_cutsceneActive && _cutsceneEyeColorBlend > 0.01f)
+            {
+                eyeColor = Color.Lerp(eyeColor, new Color(1.0f, 0.78f, 0.22f), _cutsceneEyeColorBlend);
+                intensity *= 1f + 0.8f * _cutsceneEyeColorBlend;
+            }
+            else if (_cutsceneActive && _cutsceneEyeColorBlend < -0.01f)
+            {
+                float anger = -_cutsceneEyeColorBlend;
+                eyeColor = Color.Lerp(eyeColor, new Color(1.0f, 0.04f, 0.02f), anger);
+                intensity *= 1f + 1.4f * anger;
+            }
+
             if (dragonEyeLight != null)
             {
+                dragonEyeLight.color = eyeColor;
                 dragonEyeLight.intensity = intensity * 1.35f;
             }
             if (_eyeMat != null)
             {
                 _eyeMat.EnableKeyword("_EMISSION");
-                _eyeMat.SetColor("_EmissionColor", new Color(0.95f, 0.14f, 0.05f) * intensity);
+                _eyeMat.SetColor("_EmissionColor", eyeColor * intensity);
             }
         }
     }

@@ -86,7 +86,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _AlbedoGain: 3
+    - _AlbedoGain: 2.45
     - _AlphaClip: 0
     - _AlphaToMask: 0
     - _AmbientFloor: 0.045
@@ -105,15 +105,15 @@ Material:
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0
-    - _Metallic: 0.42
+    - _Metallic: 0.3
     - _OcclusionStrength: 1
     - _Parallax: 0.005
     - _QueueOffset: 0
     - _ReceiveShadows: 1
     - _RoughnessMapStrength: 0.45
-    - _Smoothness: 0.36
+    - _Smoothness: 0.18
     - _SmoothnessTextureChannel: 0
-    - _SpecContrast: 1.55
+    - _SpecContrast: 1
     - _SpecularHighlights: 1
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1

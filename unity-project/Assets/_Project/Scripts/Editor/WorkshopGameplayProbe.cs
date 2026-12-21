@@ -294,6 +294,9 @@ namespace ForgeTax.Editor
             {
                 var audioGo = new GameObject("[WorkshopAudioManager_Probe]");
                 audioMgr = audioGo.AddComponent<WorkshopAudioManager>();
+                // In EditMode AddComponent does not invoke Awake(); invoke BuildSources() so _sfxSource is initialized for the volume guard.
+                var buildSourcesMi = typeof(WorkshopAudioManager).GetMethod("BuildSources", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (buildSourcesMi != null) buildSourcesMi.Invoke(audioMgr, null);
             }
             audioMgr.BindMenuMuteToggle();
             Check(WorkshopAudioManager.MutePrefsKey == "ForgeTax_AudioMuted", $"WorkshopAudioManager uses unified mute key ({WorkshopAudioManager.MutePrefsKey})");
@@ -383,6 +386,69 @@ namespace ForgeTax.Editor
             Check(engine.State.Day == 1 && ctrl.SwordLocation == SwordCarryLocation.OnSwordRack && hud.touchLookPad.RaycastEnabled,
                 $"EndRunModal Restart started clean Day 1 run with controls restored (day={engine.State.Day}, loc={ctrl.SwordLocation})");
 
+            // ---------------- 15. v22 3D Physical Swords (Rack + Altar), Delivery Chute, Dragon Claw Cutscene & Matte Shaders ----------------
+            var rackSt = ctrl.swordRackStation ?? UnityEngine.Object.FindObjectOfType<SwordRackStation>(true);
+            var altarSt = ctrl.dragonAltarStation ?? UnityEngine.Object.FindObjectOfType<DragonAltarStation>(true);
+            Check(rackSt != null, "v22 SwordRackStation component present");
+            Check(GameObject.Find("RackSword_Blade_0") == null && GameObject.Find("RackSword_Blade_1") == null,
+                "v22 Legacy horizontal Cube placeholder bars deleted from Sword Rack");
+            Check(rackSt != null && rackSt.slotRoots != null && rackSt.slotRoots.Length == SwordRackStation.MaxRackSlots,
+                $"v22 Sword Rack has {SwordRackStation.MaxRackSlots} real 3D upright slots");
+            Check(rackSt != null && rackSt.VisibleSwordCount == ForgeData.DailyMorningSwords,
+                $"v22 Day 1 Sword Rack visibly displays all {ForgeData.DailyMorningSwords} upright 3D swords (actual={rackSt?.VisibleSwordCount})");
+            Check(GameObject.Find("Station_SwordChute") != null && rackSt != null && rackSt.chuteHatchDoor != null,
+                "v22 Daily Sword Delivery Chute & hinged HatchDoor present on west wall");
+
+            // Picking up a specific sword slot reduces visible rack swords 3 -> 2, and putting it back restores 2 -> 3
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            int slot1Id = rackSt.GetSwordIdAtSlot(1);
+            ctrl.OnPickUpSwordFromRack(1);
+            Check(engine.State.SelectedSwordId == slot1Id && rackSt.VisibleSwordCount == 2,
+                $"v22 Picking slot 1 selects exact sword & reduces visible rack swords 3 -> 2 (visible={rackSt.VisibleSwordCount})");
+            ctrl.OnPickUpSwordFromRack(-1);
+            Check(rackSt.VisibleSwordCount == 3, $"v22 Returning sword restores visible rack swords 2 -> 3 (visible={rackSt.VisibleSwordCount})");
+
+            // Morning delivery animation (normal & angry throw) opens hatch and settles cleanly
+            rackSt.StepDeliveryForTest(0.35f, angryThrow: true);
+            Check(rackSt.IsDeliveryPlaying && rackSt.LastDeliveryWasAngry, "v22 Angry-throw morning delivery activates cleanly");
+            rackSt.FinishDeliveryImmediate();
+            Check(!rackSt.IsDeliveryPlaying && rackSt.VisibleSwordCount == 3, "v22 Morning delivery settles cleanly back to 3 upright slots");
+
+            // Dragon Altar 3D physical sword (unscaled mount, NOT child of non-uniform AltarTable, zero 2D SpriteRenderer)
+            ctrl.OnPickUpSwordFromRack(0);
+            ctrl.OnPlaceSwordOnAltar();
+            Check(altarSt != null && altarSt.altarSwordMount != null && altarSt.altarSwordMount.localScale == Vector3.one,
+                $"v22 AltarSwordMount is unscaled (scale={altarSt?.altarSwordMount?.localScale})");
+            Check(altarSt != null && altarSt.altarSwordMount != null && altarSt.altarSwordMount.parent != null && altarSt.altarSwordMount.parent.name != "AltarTable",
+                $"v22 AltarSwordMount is NOT parented under non-uniform AltarTable (parent={altarSt?.altarSwordMount?.parent?.name})");
+            Check(altarSt != null && altarSt.VisibleAltarSwordCount == 1,
+                $"v22 Dragon Altar displays real 3D physical sword (visible={altarSt?.VisibleAltarSwordCount})");
+            Check(altarSt != null && altarSt.altarSwordMount.GetComponentInChildren<SpriteRenderer>(true) == null,
+                "v22 Legacy squashed 2D SpriteRenderer removed from Dragon Altar");
+
+            // 3D Dragon Claw Cutscene pose: t=0.92s extends claw over 3D sword; t=1.55s drags sword into cage; EndCutsceneOverride hides claw
+            Check(altarSt != null && altarSt.dragonClawRig != null && altarSt.clawFingerPivots != null && altarSt.clawFingerPivots.Length == 4,
+                "v22 3D DragonClawRig with 4 articulated talons present");
+            altarSt.BeginCutsceneOverride(1, true);
+            altarSt.ApplyCutscenePose(0.92f, true, 1);
+            Check(altarSt.IsClawExtended && altarSt.VisibleAltarSwordCount == 1,
+                $"v22 Cutscene t=0.92s extends Dragon Claw over 3D altar sword (extended={altarSt.IsClawExtended}, swords={altarSt.VisibleAltarSwordCount})");
+            altarSt.ApplyCutscenePose(1.55f, true, 1);
+            Check(altarSt.VisibleAltarSwordCount == 0,
+                $"v22 Cutscene t=1.55s drags 3D sword into dragon cage (swords={altarSt.VisibleAltarSwordCount})");
+            altarSt.EndCutsceneOverride();
+            Check(!altarSt.dragonClawRig.gameObject.activeSelf, "v22 EndCutsceneOverride hides DragonClawRig cleanly");
+
+            // Matte PBR material bounds check (#6 de-plasticize)
+            var matStone = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Mat_DarkForgeStone.mat");
+            var matWood = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Mat_AltarDarkWood.mat");
+            var matAnvil = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Mat_AnvilCastIron.mat");
+            var matBrass = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/Mat_Brass.mat");
+            Check(matStone != null && matStone.GetFloat("_Smoothness") <= 0.10f && matWood != null && matWood.GetFloat("_Smoothness") <= 0.14f,
+                $"v22 Matte stone/wood smoothness tuned (stone={matStone?.GetFloat("_Smoothness"):0.00}, wood={matWood?.GetFloat("_Smoothness"):0.00})");
+            Check(matAnvil != null && matAnvil.GetFloat("_Smoothness") <= 0.24f && matBrass != null && matBrass.GetFloat("_AlbedoGain") <= 6.0f,
+                $"v22 Matte cast iron & balanced brass tuned (anvilSmooth={matAnvil?.GetFloat("_Smoothness"):0.00}, brassGain={matBrass?.GetFloat("_AlbedoGain"):0.0})");
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
         }
@@ -467,6 +533,111 @@ namespace ForgeTax.Editor
             Debug.Log($"[V21Shots] menu open={hud.IsMenuModalOpen} restartLabel='{(hud.menuRestartLabel != null ? hud.menuRestartLabel.text : "null")}' audioLabel='{(hud.menuAudioToggleLabel != null ? hud.menuAudioToggleLabel.text : "null")}'");
             Snap("03_menu_restart_confirm.jpg");
             hud.CloseMenuPanel();
+
+            mainCam.targetTexture = null;
+            hudCanvas.renderMode = origMode;
+            hudCanvas.worldCamera = origCam;
+            hudCanvas.planeDistance = origPlane;
+            UnityEngine.Object.DestroyImmediate(rt);
+        }
+
+        [MenuItem("ForgeTax/Capture v22 20:9 Verification Shots")]
+        public static void CaptureV22Shots()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            const int W = 1600;
+            const int H = 720;
+            const string shotDir = "/workspace/forge-fix-round/v22_shots";
+            Directory.CreateDirectory(shotDir);
+
+            Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
+            ForgeGameController ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>(true);
+            MinimalHudController hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>(true);
+            WorkshopCameraRig camRig = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true);
+            DragonAltarStation altarSt = UnityEngine.Object.FindObjectOfType<DragonAltarStation>(true);
+            SwordRackStation rackSt = UnityEngine.Object.FindObjectOfType<SwordRackStation>(true);
+            Camera mainCam = Camera.main ?? UnityEngine.Object.FindObjectOfType<Camera>();
+            if (hudCanvas == null || ctrl == null || hud == null || camRig == null || altarSt == null || rackSt == null || mainCam == null)
+                throw new Exception("[V22Shots] Missing core scene components");
+
+            var origMode = hudCanvas.renderMode;
+            var origCam = hudCanvas.worldCamera;
+            var origPlane = hudCanvas.planeDistance;
+
+            RenderTexture rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.antiAliasing = 4;
+            mainCam.targetTexture = rt;
+            mainCam.aspect = (float)W / H;
+
+            hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+            hudCanvas.worldCamera = mainCam;
+            hudCanvas.planeDistance = 0.5f;
+
+            void Snap(string fileName)
+            {
+                Canvas.ForceUpdateCanvases();
+                mainCam.Render();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+                byte[] jpg = tex.EncodeToJPG(82);
+                UnityEngine.Object.DestroyImmediate(tex);
+                string outPath = Path.Combine(shotDir, fileName);
+                File.WriteAllBytes(outPath, jpg);
+                Debug.Log($"[V22Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
+            }
+
+            var engine = new ForgeEngine(new SystemRng(42));
+            hud.Bind(ctrl);
+            hud.ApplySafeArea();
+            ctrl.InitializeForProbe(engine);
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+
+            // Shot 1: Standing in front of Sword Rack showing all 3 upright 3D physical swords + west-wall Delivery Chute/Hatch
+            rackSt.FinishDeliveryImmediate();
+            ctrl.RefreshAll();
+            camRig.transform.position = new Vector3(-1.45f, 1.56f, -1.45f);
+            camRig.transform.rotation = Quaternion.Euler(4f, 270f, 0f);
+            ctrl.SetContextualTargetsForTest(rackSt.slotInteractables[1], rackSt.slotInteractables[1]);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("01_sword_rack_3d_swords.jpg");
+
+            // Shot 2: Standing in front of Dragon Altar with a real 3D physical sword placed cleanly on the altar table
+            ctrl.OnPickUpSwordFromRack(0);
+            ctrl.OnPlaceSwordOnAltar();
+            ctrl.RefreshAll();
+            camRig.transform.position = new Vector3(1.52f, 1.62f, -1.05f);
+            camRig.transform.rotation = Quaternion.Euler(14f, 180f, 0f);
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("02_dragon_altar_3d_sword.jpg");
+
+            // Shot 3: Mid-cutscene frame (t = 0.92s) of the 3-second bell-ring dragon sequence:
+            // 3D Dragon Claw reaching OUT through the iron bars over the 3D sword on the altar + Dragon Eyes locked on!
+            altarSt.BeginCutsceneOverride(1, true);
+            altarSt.ApplyCutscenePose(0.92f, true, 1);
+            camRig.transform.position = new Vector3(1.38f, 1.64f, -0.92f);
+            camRig.transform.rotation = Quaternion.Euler(12f, 174f, 0f);
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("03_dragon_tribute_claw_cutscene.jpg");
+            altarSt.EndCutsceneOverride();
+
+            // Shot 4: De-plasticized matte anvil, stone walls, and wood in warm forge light
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            camRig.transform.position = new Vector3(-0.74f, 1.66f, 0.72f);
+            camRig.transform.rotation = Quaternion.Euler(15f, 0f, 0f);
+            ctrl.SetContextualTargetsForTest(null, null);
+            ctrl.RefreshAll();
+            Snap("04_matte_anvil_workshop.jpg");
 
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;

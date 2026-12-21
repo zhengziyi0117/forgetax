@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -32,6 +33,7 @@ namespace ForgeTax.Workshop
         public DragonAltarStation dragonAltarStation;
         public VendingMachineStation vendingMachineStation;
         public StarterRelicTableStation starterRelicTable;
+        public SwordRackStation swordRackStation;
 
         [Header("UI & Platform")]
         public MinimalHudController minimalHud;
@@ -50,6 +52,7 @@ namespace ForgeTax.Workshop
         public static bool TestSimulateHardwarePress;
 
         public bool IsHammerHeld => _hammerHeld || _holdFromUiButton || _holdFromSpace;
+        public bool IsTributeCutscenePlaying => _isTributeCutscenePlaying;
         public int TotalStrikesExecuted { get; private set; }
 
         [Header("Hammer Timing & Proximity")]
@@ -62,9 +65,8 @@ namespace ForgeTax.Workshop
         private bool _holdFromSpace;
         private bool _holdFromUiButton;
         private float _holdRepeatTimer;
-        private GameObject _rackActiveSwordObj;
-        private GameObject _rackGuardObj;
-        private GameObject _rackGripObj;
+        private bool _isTributeCutscenePlaying;
+        private Coroutine _tributeCutsceneRoutine;
         private Transform _rackTransform;
         private Transform _anvilHitTransform;
         private Transform _tributeBellTransform;
@@ -120,6 +122,10 @@ namespace ForgeTax.Workshop
                 bridge.touchLookPad = minimalHud.touchLookPad;
             }
             RefreshAll();
+            if (Application.isPlaying && swordRackStation != null && Engine != null && Engine.State != null && Engine.State.Day == 1)
+            {
+                swordRackStation.PlayMorningDelivery(false, cameraRig);
+            }
         }
 
         public void InitializeForProbe(ForgeEngine engine)
@@ -181,19 +187,11 @@ namespace ForgeTax.Workshop
             if (rack != null)
             {
                 _rackTransform = rack.transform;
-                Transform blade = _rackTransform.Find("RackSword_Blade_0");
-                _rackActiveSwordObj = blade != null ? blade.gameObject : null;
-                Transform g0 = _rackTransform.Find("RackSword_Guard_0");
-                _rackGuardObj = g0 != null ? g0.gameObject : null;
-                Transform gr0 = _rackTransform.Find("RackSword_Grip_0");
-                _rackGripObj = gr0 != null ? gr0.gameObject : null;
+                if (swordRackStation == null) swordRackStation = rack.GetComponent<SwordRackStation>();
             }
             else
             {
                 _rackTransform = null;
-                _rackActiveSwordObj = null;
-                _rackGuardObj = null;
-                _rackGripObj = null;
             }
 
             GameObject anvilHit = GameObject.Find("Anvil_InteractHit");
@@ -206,19 +204,11 @@ namespace ForgeTax.Workshop
             _tributeVfx = FindObjectOfType<TributeVfxController>(true);
         }
 
-        private void UpdateRackSwordVisual(bool visible)
+        private void RefreshRackSwords()
         {
-            if (_rackActiveSwordObj != null && _rackActiveSwordObj.activeSelf != visible)
+            if (swordRackStation != null)
             {
-                _rackActiveSwordObj.SetActive(visible);
-            }
-            if (_rackGuardObj != null && _rackGuardObj.activeSelf != visible)
-            {
-                _rackGuardObj.SetActive(visible);
-            }
-            if (_rackGripObj != null && _rackGripObj.activeSelf != visible)
-            {
-                _rackGripObj.SetActive(visible);
+                swordRackStation.RefreshRackSwords(Engine, SwordLocation);
             }
         }
 
@@ -382,7 +372,7 @@ namespace ForgeTax.Workshop
                 _realtimeUiTimer = 0f;
             }
 
-            if (HasBlockingModalOpen())
+            if (_isTributeCutscenePlaying || HasBlockingModalOpen())
             {
                 if (_hammerHeld) StopHammering();
                 if (cameraRig != null) cameraRig.SetMoveInput(Vector2.zero);
@@ -636,7 +626,7 @@ namespace ForgeTax.Workshop
                     OnRingBellClicked();
                     break;
                 case InteractableKind.SwordRack:
-                    OnPickUpSwordFromRack();
+                    OnPickUpSwordFromRack(wi.slotIndex);
                     break;
                 case InteractableKind.VendingInsert:
                     OnInsertSwordToVendingClicked();
@@ -807,35 +797,52 @@ namespace ForgeTax.Workshop
 
         // -------------------- 1:1 Physical Sword Carry Actions (P0-2) --------------------
 
-        public void OnPickUpSwordFromRack()
+        public void OnPickUpSwordFromRack(int slotIndex = -1)
         {
+            if (_isTributeCutscenePlaying) return;
             if (NeedsStarterRelicChoice())
             {
                 ShowToast("请先前往西墙遗物架选择 1 件免费初始遗物！");
                 return;
             }
             EnsureFreshSwordAvailable();
-            var sw = Engine.GetSelectedSword();
-            if (sw == null) return;
 
-            if (SwordLocation == SwordCarryLocation.OnSwordRack)
-            {
-                SwordLocation = SwordCarryLocation.InPlayerHand;
-                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
-                ShowToast($"已拿起 +{sw.Level} 铁剑，前往北墙铁砧放下锻造");
-                RefreshAll();
-            }
-            else if (SwordLocation == SwordCarryLocation.InPlayerHand)
+            if (SwordLocation == SwordCarryLocation.InPlayerHand)
             {
                 SwordLocation = SwordCarryLocation.OnSwordRack;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
                 ShowToast("已将铁剑放回剑架");
                 RefreshAll();
+                return;
             }
-            else
+
+            if (SwordLocation == SwordCarryLocation.OnSwordRack || SwordLocation == SwordCarryLocation.OnDragonAltar)
             {
-                ShowToast("当前铁剑已在铁砧或祭坛上");
+                int pickedId = swordRackStation != null ? swordRackStation.GetSwordIdAtSlot(slotIndex) : -1;
+                if (pickedId >= 0)
+                {
+                    Engine.SelectSword(pickedId);
+                }
+                else
+                {
+                    var fallback = Engine.State.Swords.Find(s => !s.OnAltar);
+                    if (fallback != null) Engine.SelectSword(fallback.Id);
+                    else
+                    {
+                        ShowToast("剑架上已无剩余铁剑");
+                        return;
+                    }
+                }
+                var sw = Engine.GetSelectedSword();
+                if (sw == null) return;
+                SwordLocation = SwordCarryLocation.InPlayerHand;
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
+                ShowToast($"已拿起 +{sw.Level} 铁剑，前往北墙铁砧放下锻造");
+                RefreshAll();
+                return;
             }
+
+            ShowToast("当前铁剑已在铁砧上");
         }
 
         public void OnPlaceSwordOnAnvil()
@@ -1080,28 +1087,124 @@ namespace ForgeTax.Workshop
 
         public void OnRingBellClicked()
         {
+            if (_isTributeCutscenePlaying) return;
             StopHammering();
-            var res = Engine.RingTributeBell();
-            if (res.Ok)
+
+            // Snapshot how many 3D swords are resting on the altar BEFORE Engine settles & clears them
+            int altarCountSnapshot = 0;
+            if (Engine != null && Engine.State != null && Engine.State.Swords != null)
             {
-                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayBell();
-                else if (workshopAudio != null) workshopAudio.PlayBellChime();
-                if (!res.Passed || res.BossStarted)
+                for (int i = 0; i < Engine.State.Swords.Count; i++)
                 {
-                    if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayDragonGrowl();
-                    else if (workshopAudio != null) workshopAudio.PlayDragonGrowl();
+                    if (Engine.State.Swords[i].OnAltar) altarCountSnapshot++;
                 }
             }
-            if (res.Ok)
-            {
-                if (_tributeVfx != null) _tributeVfx.PlayBellStrike(res);
-            }
+
+            var res = Engine.RingTributeBell();
             if (!res.Ok)
             {
                 ShowToast(res.Reason);
                 return;
             }
 
+            // Runtime PlayMode: play the full ~3.0s dragon tribute cutscene + next-morning 3-sword delivery
+            if (Application.isPlaying && isActiveAndEnabled)
+            {
+                if (_tributeCutsceneRoutine != null) StopCoroutine(_tributeCutsceneRoutine);
+                _tributeCutsceneRoutine = StartCoroutine(PlayTributeCutsceneRoutine(res, altarCountSnapshot));
+                return;
+            }
+
+            // EditMode / headless probe fallback: immediate audio + VFX + settlement
+            if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayBell();
+            else if (workshopAudio != null) workshopAudio.PlayBellChime();
+            if (!res.Passed || res.BossStarted)
+            {
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayDragonGrowl();
+                else if (workshopAudio != null) workshopAudio.PlayDragonGrowl();
+            }
+            if (_tributeVfx != null) _tributeVfx.PlayBellStrike(res);
+            CompleteTributeSettlement(res, triggerMorningDelivery: false);
+        }
+
+        private IEnumerator PlayTributeCutsceneRoutine(BellSettlementResult res, int altarCountSnapshot)
+        {
+            _isTributeCutscenePlaying = true;
+            if (cameraRig != null) cameraRig.SetMoveInput(Vector2.zero);
+
+            // 0.0s: Bell strike sound + shockwave + lock altar visuals to pre-settlement sword snapshot
+            if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayBell();
+            else if (workshopAudio != null) workshopAudio.PlayBellChime();
+            if (_tributeVfx != null) _tributeVfx.PlayBellStrike(res);
+            if (dragonAltarStation != null)
+            {
+                dragonAltarStation.BeginCutsceneOverride(altarCountSnapshot, res.Passed);
+            }
+
+            bool reactionPlayed = false;
+            bool fadeTriggered = false;
+            bool settled = false;
+            float elapsed = 0f;
+            const float totalDuration = 3.05f;
+
+            while (elapsed < totalDuration)
+            {
+                elapsed += Time.deltaTime;
+
+                if (dragonAltarStation != null && !settled)
+                {
+                    dragonAltarStation.ApplyCutscenePose(elapsed, res.Passed, altarCountSnapshot);
+                }
+
+                // 1.45s: Dragon reaction (gold coin spray if passed, growl + shake + red seal if missed)
+                if (!reactionPlayed && elapsed >= 1.45f)
+                {
+                    reactionPlayed = true;
+                    if (res.Passed)
+                    {
+                        if (dragonAltarStation != null) dragonAltarStation.PlayCoinBurst();
+                        ShowToast($"巨龙收下贡品！+{ForgeData.FormatGold(res.GoldEarned)} G");
+                    }
+                    else
+                    {
+                        if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayDragonGrowl();
+                        else if (workshopAudio != null) workshopAudio.PlayDragonGrowl();
+                        if (cameraRig != null) cameraRig.TriggerShake(0.18f, 0.35f);
+                        if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
+                        ShowToast($"纳贡不足！巨龙震怒 ({res.DragonRage}/3)");
+                    }
+                }
+
+                // 2.15s: 0.35s black screen fade to next morning
+                if (!fadeTriggered && elapsed >= 2.15f)
+                {
+                    fadeTriggered = true;
+                    if (minimalHud != null) minimalHud.PlayRestartFadeTransition(0.45f);
+                }
+
+                // 2.48s: Settle next-day state & kick off morning 3-sword delivery (angry throw if missed quota!)
+                if (!settled && elapsed >= 2.48f)
+                {
+                    settled = true;
+                    if (dragonAltarStation != null) dragonAltarStation.EndCutsceneOverride();
+                    CompleteTributeSettlement(res, triggerMorningDelivery: !res.GameOver && !res.BossStarted);
+                }
+
+                yield return null;
+            }
+
+            if (!settled)
+            {
+                if (dragonAltarStation != null) dragonAltarStation.EndCutsceneOverride();
+                CompleteTributeSettlement(res, triggerMorningDelivery: !res.GameOver && !res.BossStarted);
+            }
+
+            _isTributeCutscenePlaying = false;
+            _tributeCutsceneRoutine = null;
+        }
+
+        private void CompleteTributeSettlement(BellSettlementResult res, bool triggerMorningDelivery)
+        {
             EnsureFreshSwordAvailable();
             SwordLocation = SwordCarryLocation.OnSwordRack;
 
@@ -1121,7 +1224,12 @@ namespace ForgeTax.Workshop
             {
                 ShowToast($"纳贡未达标！巨龙怒气 {res.DragonRage}/3，进入第 {res.NextDay} 天");
             }
+
             SaveAndRefresh();
+            if (triggerMorningDelivery && swordRackStation != null)
+            {
+                swordRackStation.PlayMorningDelivery(!res.Passed, cameraRig);
+            }
         }
 
         public void OnInsertSwordToVendingClicked()
@@ -1247,6 +1355,10 @@ namespace ForgeTax.Workshop
             // 1. Always restore unpaused timeScale first so restarting from a paused/Game-Over state works immediately.
             Time.timeScale = 1f;
             StopHammering();
+            if (_tributeCutsceneRoutine != null) { StopCoroutine(_tributeCutsceneRoutine); _tributeCutsceneRoutine = null; }
+            _isTributeCutscenePlaying = false;
+            if (dragonAltarStation != null) dragonAltarStation.EndCutsceneOverride();
+            if (swordRackStation != null) swordRackStation.FinishDeliveryImmediate();
 
             // 2. Clear any stuck touch/hold/drag states across mobile controls.
             if (minimalHud != null)
@@ -1289,6 +1401,7 @@ namespace ForgeTax.Workshop
             }
             ShowToast("已重新开始第 1 天");
             SaveAndRefresh();
+            if (Application.isPlaying && swordRackStation != null) swordRackStation.PlayMorningDelivery(false, cameraRig);
         }
 
         private void MarkSaveDirty(bool metaDirty = false)
@@ -1351,7 +1464,7 @@ namespace ForgeTax.Workshop
                 HeldSwordVisual.UpdateHeldSword(sw, showHeld);
             }
 
-            UpdateRackSwordVisual(SwordLocation == SwordCarryLocation.OnSwordRack && sw != null);
+            RefreshRackSwords();
 
             if (wallProbBoard != null) wallProbBoard.Refresh(Engine);
             if (calendarBoard != null) calendarBoard.Refresh(Engine);
