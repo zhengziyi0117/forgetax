@@ -18,8 +18,11 @@ namespace ForgeTax.UI
     /// </summary>
     public sealed class TouchLookPad : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
     {
-        public float tapMaxDragPixels = 20f;
-        public float tapMaxDuration = 0.36f;
+        [Tooltip("Camera look rotation only starts once the pointer travels at least this far from the touch-down point.")]
+        public float dragDeadzonePx = 12f;
+        [Tooltip("A release counts as a 3D tap when total travel from touch-down stays below this.")]
+        public float tapMaxDragPixels = 18f;
+        public float tapMaxDuration = 0.35f;
         public float holdTriggerDelay = 0.28f;
 
         public Action<Vector2> OnLookDelta;
@@ -83,9 +86,10 @@ namespace ForgeTax.UI
 
             Vector2 delta = pos - _lastPos;
             _lastPos = pos;
-            _totalDrag += delta.magnitude;
+            // Travel measured from the touch-down point so small finger tremor never accumulates into a drag.
+            _totalDrag = Mathf.Max(_totalDrag, (pos - _downPos).magnitude);
 
-            if (!_draggingLook && _totalDrag >= tapMaxDragPixels)
+            if (!_draggingLook && _totalDrag >= Mathf.Max(1f, dragDeadzonePx))
             {
                 _draggingLook = true;
                 if (_holdingWorld)
@@ -104,7 +108,8 @@ namespace ForgeTax.UI
         private void ReleaseLook(int pointerId, Vector2 pos)
         {
             if (pointerId != _activePointerId) return;
-            bool isShortTap = !_draggingLook && !_holdingWorld
+            _totalDrag = Mathf.Max(_totalDrag, (pos - _downPos).magnitude);
+            bool isShortTap = !_holdingWorld
                 && _totalDrag < tapMaxDragPixels
                 && (Time.unscaledTime - _downTime) <= tapMaxDuration;
             EndPointer();

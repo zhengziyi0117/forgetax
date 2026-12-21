@@ -47,8 +47,8 @@ namespace ForgeTax.Editor
             Material matDarkForgeStone = CreateUrpMaterial("Mat_DarkForgeStone", new Color(0.68f, 0.58f, 0.50f), 0.04f, 0.20f);
             BindPbrMaps(matDarkForgeStone, "brick", 0.04f, 0.22f, new Vector2(3.6f, 1.9f), 0.34f);
 
-            Material matFloorStone = CreateUrpMaterial("Mat_FloorForgeStone", new Color(0.46f, 0.41f, 0.37f), 0.06f, 0.20f);
-            BindPbrMaps(matFloorStone, "brick", 0.06f, 0.20f, new Vector2(4.2f, 4.2f), 0.16f);
+            Material matFloorStone = CreateUrpMaterial("Mat_FloorForgeStone", new Color(0.62f, 0.66f, 0.74f), 0.04f, 0.22f);
+            BindPbrMaps(matFloorStone, "slate", 0.04f, 0.22f, new Vector2(5.0f, 5.0f), 0.10f);
 
             Material matCeilingStone = CreateUrpMaterial("Mat_CeilingForgeStone", new Color(0.30f, 0.27f, 0.25f), 0.04f, 0.16f);
             BindPbrMaps(matCeilingStone, "brick", 0.04f, 0.16f, new Vector2(3.5f, 3.5f));
@@ -84,8 +84,8 @@ namespace ForgeTax.Editor
             Material matFurnaceGlow = CreateUrpMaterial("Mat_FurnaceEmbers", new Color(0.98f, 0.36f, 0.06f), 0.0f, 0.12f, new Color(1f, 0.38f, 0.08f) * 2.6f);
             Material matDragonRed = CreateUrpMaterial("Mat_DragonRed", new Color(0.88f, 0.06f, 0.05f), 0.0f, 0.40f, new Color(1f, 0.08f, 0.05f) * 2.5f);
 
-            Material matVendingBody = CreateUrpMaterial("Mat_VendingIndustrial", new Color(0.34f, 0.44f, 0.46f), 0.62f, 0.42f);
-            BindPbrMaps(matVendingBody, "metal", 0.62f, 0.42f, new Vector2(2.0f, 2.0f));
+            Material matVendingBody = CreateUrpMaterial("Mat_VendingIndustrial", new Color(0.22f, 0.24f, 0.27f), 0.55f, 0.30f);
+            BindPbrMaps(matVendingBody, "slate", 0.55f, 0.30f, new Vector2(2.0f, 2.0f));
 
             Material matVendingGlass = CreateUrpMaterial("Mat_VendingGlassBay", new Color(0.88f, 0.78f, 0.56f), 0.10f, 0.65f, new Color(0.95f, 0.82f, 0.52f) * 0.65f);
             Material matGhost = CreateUrpMaterial("Mat_GhostMerchant", new Color(0.55f, 0.80f, 0.95f), 0.0f, 0.35f, new Color(0.35f, 0.65f, 0.85f) * 0.9f);
@@ -94,12 +94,12 @@ namespace ForgeTax.Editor
             CreateAnchorRoot("WorkshopRoom", Vector3.zero, out GameObject roomPlaceholder);
             GameObject[] shellParts = new GameObject[]
             {
-                CreatePrimitive("Floor", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, -0.1f, 0), new Vector3(9f, 0.2f, 9f), matFloorStone),
+                CreatePrimitive("Floor", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, -0.1f, 0), new Vector3(10.6f, 0.2f, 10.6f), matFloorStone),
                 CreatePrimitive("Ceiling", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 4.1f, 0), new Vector3(9f, 0.2f, 9f), matCeilingStone),
                 CreatePrimitive("Wall_North_Anvil", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, 4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone),
                 CreatePrimitive("Wall_West_Furnace", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(-4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 9f), matDarkForgeStone),
                 CreatePrimitive("Wall_South_Dragon", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(0, 2f, -4.4f), new Vector3(9f, 4.2f, 0.2f), matDarkForgeStone),
-                CreatePrimitive("Wall_East_Vending", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 9f), matDarkForgeStone)
+                CreatePrimitive("Wall_East_Vending", PrimitiveType.Cube, roomPlaceholder.transform, new Vector3(4.4f, 2f, 0), new Vector3(0.2f, 4.2f, 11.0f), matDarkForgeStone)
             };
             foreach (GameObject sp in shellParts)
             {
@@ -183,7 +183,7 @@ namespace ForgeTax.Editor
             mainFill.shadows = LightShadows.None;
             CreateLight("Anvil_RimSpotLight", LightType.Spot, new Vector3(-0.20f, 3.1f, 1.05f), new Vector3(60f, 4f, 0f), new Color(1f, 0.86f, 0.64f), 11.5f, 12f, stationAnvil.transform);
             CreateLight("NorthWall_ForgeGlow", LightType.Point, new Vector3(0.0f, 2.25f, 2.55f), Vector3.zero, new Color(1.0f, 0.78f, 0.52f), 4.5f, 10.0f, stationAnvil.transform);
-            CreateLight("RelicTable_WarmKeyLight", LightType.Point, new Vector3(1.75f, 1.95f, 1.05f), Vector3.zero, new Color(1.0f, 0.90f, 0.74f), 4.5f, 7.5f, stationAnvil.transform);
+            CreateLight("RelicTable_WarmKeyLight", LightType.Point, new Vector3(1.75f, 1.95f, 1.05f), Vector3.zero, new Color(1.0f, 0.90f, 0.74f), 3.0f, 7.5f, stationAnvil.transform);
             Light swordLight = CreateLight("Sword_GlowLight", LightType.Point, new Vector3(-0.10f, 1.40f, 1.95f), Vector3.zero, new Color(1f, 0.62f, 0.28f), 1.55f, 4.5f, stationAnvil.transform);
 
             AnvilSwordVisual anvilVisual = stationAnvil.AddComponent<AnvilSwordVisual>();
@@ -470,31 +470,44 @@ namespace ForgeTax.Editor
             board.headerText = AddText(canvasObj.transform, "HeaderSummary", "", font, 16, TextAnchor.MiddleCenter, new Color(0.75f, 0.72f, 0.68f, 0.0f), new Vector2(0, 224), new Vector2(840, 26));
 
             // Row 2: TRIBUTE VALUE + GREAT +2 / +X G · 2.5x (left)  |  Large Gold Value (right)
-            board.tributeHeaderText = AddText(canvasObj.transform, "TributeHeader", "TRIBUTE VALUE", font, 19, TextAnchor.MiddleLeft, new Color(0.70f, 0.66f, 0.60f), new Vector2(-240, 132), new Vector2(360, 36));
+            board.tributeHeaderText = AddText(canvasObj.transform, "TributeHeader", "纳贡价值", font, 22, TextAnchor.MiddleLeft, new Color(0.70f, 0.66f, 0.60f), new Vector2(-240, 132), new Vector2(360, 36));
             board.tributeHeaderText.verticalOverflow = VerticalWrapMode.Overflow;
             board.tributeValueText = AddText(canvasObj.transform, "TributeValue", "320 G", font, 52, TextAnchor.MiddleRight, Color.white, new Vector2(180, 114), new Vector2(480, 86));
             board.tributeValueText.verticalOverflow = VerticalWrapMode.Overflow;
 
-            board.greatBadgeText = AddText(canvasObj.transform, "GreatBadge", "GREAT +2", font, 24, TextAnchor.MiddleLeft, new Color(0.82f, 0.66f, 1.00f), new Vector2(-240, 92), new Vector2(360, 44));
+            board.greatBadgeText = AddText(canvasObj.transform, "GreatBadge", "大成功 +2", font, 26, TextAnchor.MiddleLeft, new Color(0.82f, 0.66f, 1.00f), new Vector2(-240, 92), new Vector2(360, 44));
             board.greatBadgeText.verticalOverflow = VerticalWrapMode.Overflow;
             board.greatBonusText = AddText(canvasObj.transform, "GreatBonus", "+192 G  ·  2.5x", font, 21, TextAnchor.MiddleLeft, new Color(0.92f, 0.89f, 0.84f), new Vector2(-240, 54), new Vector2(420, 40));
             board.greatBonusText.verticalOverflow = VerticalWrapMode.Overflow;
 
             // Row 3: Glowing green FRENZY label + timer/charge readout + 10-pip Frenzy bar (right)
-            board.frenzyBannerText = AddText(canvasObj.transform, "FrenzyBanner", "FRENZY", font, 28, TextAnchor.MiddleCenter, new Color(0.50f, 0.96f, 0.66f), new Vector2(10, 56), new Vector2(180, 36));
+            board.frenzyBannerText = AddText(canvasObj.transform, "FrenzyBanner", "入神", font, 28, TextAnchor.MiddleCenter, new Color(0.50f, 0.96f, 0.66f), new Vector2(10, 56), new Vector2(180, 36));
             board.frenzyBannerText.gameObject.SetActive(false);
-            board.frenzyLabelText = AddText(canvasObj.transform, "FrenzyLabel", "0 / 10", font, 21, TextAnchor.MiddleRight, new Color(0.78f, 0.75f, 0.71f), new Vector2(280, 62), new Vector2(280, 30));
+            board.frenzyLabelText = AddText(canvasObj.transform, "FrenzyLabel", "0 / 10", font, 24, TextAnchor.MiddleRight, new Color(1.0f, 0.88f, 0.56f), new Vector2(280, 62), new Vector2(280, 30));
 
             board.frenzyPipImages = new Image[10];
             for (int i = 0; i < 10; i++)
             {
+                // Warm amber/gold bordered pip: outer border image + inner slot (larger & brighter than v16)
+                GameObject border = new GameObject("FrenzyPipBorder_" + i);
+                border.transform.SetParent(canvasObj.transform, false);
+                RectTransform brt = border.AddComponent<RectTransform>();
+                brt.sizeDelta = new Vector2(29, 23);
+                brt.anchoredPosition = new Vector2(140 + i * 31, 30);
+                Image bimg = border.AddComponent<Image>();
+                bimg.color = new Color(0.82f, 0.62f, 0.28f, 0.95f);
+                bimg.raycastTarget = false;
+
                 GameObject pip = new GameObject("FrenzyPip_" + i);
-                pip.transform.SetParent(canvasObj.transform, false);
+                pip.transform.SetParent(border.transform, false);
                 RectTransform rt = pip.AddComponent<RectTransform>();
-                rt.sizeDelta = new Vector2(24, 16);
-                rt.anchoredPosition = new Vector2(146 + i * 30, 32);
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = new Vector2(3, 3);
+                rt.offsetMax = new Vector2(-3, -3);
                 Image img = pip.AddComponent<Image>();
-                img.color = new Color(0.23f, 0.20f, 0.17f);
+                img.color = new Color(0.50f, 0.37f, 0.17f, 0.96f);
+                img.raycastTarget = false;
                 board.frenzyPipImages[i] = img;
             }
 
@@ -538,8 +551,8 @@ namespace ForgeTax.Editor
                 board.probBarSegments[i] = simg;
             }
 
-            // Bottom subtle status line
-            board.statusBadgeText = AddText(canvasObj.transform, "StatusBadge", "点「熔炉预热」前3锤免碎  ·  点铁砧或「锻造」落锤", font, 20, TextAnchor.MiddleCenter, new Color(0.78f, 0.80f, 0.84f), new Vector2(0, -182), new Vector2(840, 38));
+            // Bottom status line (only used for frenzy / preheat shield states; idle text removed).
+            board.statusBadgeText = AddText(canvasObj.transform, "StatusBadge", "", font, 20, TextAnchor.MiddleCenter, new Color(0.78f, 0.80f, 0.84f), new Vector2(0, -182), new Vector2(840, 38));
             return board;
         }
 
@@ -550,7 +563,19 @@ namespace ForgeTax.Editor
             AddPanelBg(canvasObj.transform, new Color(0.88f, 0.83f, 0.73f, 0.97f));
 
             DiegeticCalendarBoard cal = canvasObj.AddComponent<DiegeticCalendarBoard>();
-            cal.titleText = AddText(canvasObj.transform, "Title", "巨龙契约日历 · 第 1 天", font, 24, TextAnchor.MiddleCenter, new Color(0.16f, 0.11f, 0.08f), new Vector2(0, 272), new Vector2(720, 44));
+            // Crisp dark header strip across the top of the calendar (high-contrast warm gold text)
+            GameObject calHeaderStrip = new GameObject("CalendarHeaderStrip");
+            calHeaderStrip.transform.SetParent(canvasObj.transform, false);
+            RectTransform calHeaderRt = calHeaderStrip.AddComponent<RectTransform>();
+            calHeaderRt.anchoredPosition = new Vector2(0f, 266f);
+            calHeaderRt.sizeDelta = new Vector2(744f, 70f);
+            Image calHeaderImg = calHeaderStrip.AddComponent<Image>();
+            calHeaderImg.color = new Color(0.13f, 0.09f, 0.06f, 0.96f);
+            calHeaderImg.raycastTarget = false;
+            cal.titleText = AddText(canvasObj.transform, "Title", "第 1 天 · 目标 1,800G", font, 40, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.46f), new Vector2(0, 266), new Vector2(720, 64));
+            cal.titleText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            cal.titleText.verticalOverflow = VerticalWrapMode.Overflow;
+            cal.titleText.fontStyle = FontStyle.Bold;
 
             int totalDays = DiegeticCalendarBoard.TotalCalendarDays; // 30
             int cols = DiegeticCalendarBoard.CalendarColumns;        // 7
@@ -566,7 +591,7 @@ namespace ForgeTax.Editor
             float stepY = 98f;
 
             // Dedicated START label positioned cleanly above Day 1
-            cal.startLabelText = AddText(canvasObj.transform, "StartLabel", "START", font, 16, TextAnchor.MiddleCenter, new Color(0.73f, 0.11f, 0.11f), new Vector2(startX, startY + 52f), new Vector2(94, 22));
+            cal.startLabelText = AddText(canvasObj.transform, "StartLabel", "起点", font, 16, TextAnchor.MiddleCenter, new Color(0.73f, 0.11f, 0.11f), new Vector2(startX, startY + 52f), new Vector2(94, 22));
 
             for (int i = 0; i < totalDays; i++)
             {
@@ -782,26 +807,23 @@ namespace ForgeTax.Editor
                 GameObject artifact = CreateCraftedRelicArtifact(i, ped.transform, new Vector3(0f, 0.36f, 0f), matRelicIron, matBrass, matStone, matCore, out Renderer coreRenderer);
 
                 // Local-space point light illuminating this pedestal on Station_StarterRelicTable
-                Light pedLight = CreateLocalLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.50f, -0.26f), Color.Lerp(crystalColors[i], new Color(1f, 0.86f, 0.62f), 0.45f), 2.0f, 2.6f, ped.transform);
+                Light pedLight = CreateLocalLight("RelicLight_" + i, LightType.Point, new Vector3(0f, 0.50f, -0.26f), Color.Lerp(crystalColors[i], new Color(1f, 0.86f, 0.62f), 0.45f), 1.4f, 2.6f, ped.transform);
 
                 // Crisp world-space Chinese plaque above artifact (pre-populated with real starter relic fallback; live-updated on Frame 1)
                 RelicDef previewDef = i < ForgeData.Relics.Length ? ForgeData.Relics[i] : null;
                 string defaultName = previewDef != null ? previewDef.Name : "工坊遗物";
                 string defaultDesc = previewDef != null ? previewDef.ShortDesc : "点击底座拿取此遗物";
 
-                GameObject plaque = CreateWorldCanvas("RelicPlaque_" + i, ped.transform, new Vector3(0f, 0.78f, -0.02f), Vector3.zero, new Vector2(310, 170), 0.00165f, true);
+                // Name-only 3D plaque: big crisp relic name, BestFit, clean padding (full effect lives in the 2D inspect card)
+                GameObject plaque = CreateWorldCanvas("RelicPlaque_" + i, ped.transform, new Vector3(0f, 0.74f, -0.02f), Vector3.zero, new Vector2(320, 92), 0.00175f, true);
                 AddPanelBg(plaque.transform, new Color(0.08f, 0.07f, 0.09f, 0.92f));
-                Text nameTxt = AddText(plaque.transform, "RelicName", defaultName, font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.40f), new Vector2(0f, 46f), new Vector2(290f, 50f));
+                Text nameTxt = AddText(plaque.transform, "RelicName", defaultName, font, 44, TextAnchor.MiddleCenter, new Color(1f, 0.88f, 0.40f), Vector2.zero, new Vector2(296f, 76f));
                 nameTxt.resizeTextForBestFit = true;
-                nameTxt.resizeTextMinSize = 16;
-                nameTxt.resizeTextMaxSize = 24;
-
-                Text descTxt = AddText(plaque.transform, "RelicDesc", defaultDesc, font, 18, TextAnchor.UpperCenter, Color.white, new Vector2(0f, -24f), new Vector2(288f, 96f));
-                descTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
-                descTxt.verticalOverflow = VerticalWrapMode.Truncate;
-                descTxt.resizeTextForBestFit = true;
-                descTxt.resizeTextMinSize = 13;
-                descTxt.resizeTextMaxSize = 18;
+                nameTxt.resizeTextMinSize = 26;
+                nameTxt.resizeTextMaxSize = 46;
+                nameTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
+                nameTxt.verticalOverflow = VerticalWrapMode.Truncate;
+                Text descTxt = null;
 
                 st.pedestalRoots[i] = ped;
                 st.floatingCrystals[i] = artifact.transform;
@@ -862,6 +884,13 @@ namespace ForgeTax.Editor
             lookPadImg.raycastTarget = true;
             hud.touchLookPad = lookPadObj.AddComponent<TouchLookPad>();
 
+            // 0b. Left-side dynamic floating joystick capture zone (left 40%, lower 78%), above TouchLookPad, behind buttons
+            GameObject floatZoneObj = CreateUiRect("JoystickFloatZone", canvasObj.transform, new Vector2(0f, 0f), new Vector2(0.40f, 0.78f), Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
+            Image floatZoneImg = floatZoneObj.AddComponent<Image>();
+            floatZoneImg.color = new Color(0f, 0f, 0f, 0f);
+            floatZoneImg.raycastTarget = true;
+            FloatingJoystickZone floatZone = floatZoneObj.AddComponent<FloatingJoystickZone>();
+
             Sprite joyRingSprite = LoadUiSprite("Assets/_Project/Resources/UI/JoystickRing.png");
             Sprite joyKnobSprite = LoadUiSprite("Assets/_Project/Resources/UI/JoystickKnob.png");
             Sprite crosshairSprite = LoadUiSprite("Assets/_Project/Resources/UI/CrosshairDot.png");
@@ -889,7 +918,7 @@ namespace ForgeTax.Editor
             aimPrompt.SetActive(false);
 
             // 3. Top-Left compact auto-sized status pill (merges Day + Station + Gold + Relics + Rage so Top-Right stays 100% empty for WeChat capsule!)
-            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(18, -14), new Vector2(460, 36), new Vector2(0, 1));
+            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -18), new Vector2(460, 36), new Vector2(0, 1));
             Image topBarBg = topBar.AddComponent<Image>();
             topBarBg.color = new Color(0.06f, 0.05f, 0.07f, 0.68f);
             topBarBg.raycastTarget = false;
@@ -924,8 +953,8 @@ namespace ForgeTax.Editor
             hud.starterHintBannerText = AddText(bannerObj.transform, "StarterHintText", "前往遗物台 · 3选1", font, 16, TextAnchor.MiddleCenter, new Color(0.98f, 0.89f, 0.56f), Vector2.zero, new Vector2(232, 28));
             hud.starterHintBannerText.raycastTarget = false;
 
-            // 6. Bottom-Left Low-Saturation Translucent Circular Joystick (generous safe margin at 140,130; subtle 34% idle alpha -> 80% when pressed)
-            GameObject joyBgObj = CreateUiRect("MobileVirtualJoystick", canvasObj.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(140, 130), new Vector2(140, 140), new Vector2(0.5f, 0.5f));
+            // 6. Bottom-Left Low-Saturation Translucent Circular Joystick resting in the thumb zone at (210,175) + left-half dynamic floating touch
+            GameObject joyBgObj = CreateUiRect("MobileVirtualJoystick", canvasObj.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(210, 175), new Vector2(140, 140), new Vector2(0.5f, 0.5f));
             Image joyBgImg = joyBgObj.AddComponent<Image>();
             joyBgImg.sprite = joyRingSprite;
             joyBgImg.color = new Color(0.84f, 0.78f, 0.68f, 0.34f);
@@ -946,7 +975,32 @@ namespace ForgeTax.Editor
             joy.idleAlpha = 0.34f;
             joy.activeAlpha = 0.80f;
             joy.handleRange = 44f;
+            joy.floatZone = floatZoneObj.GetComponent<RectTransform>();
+            floatZone.joystick = joy;
             hud.virtualJoystick = joy;
+
+            // 6b. Starter Relic 2D Contextual Inspect Card (lower-center/right; hidden unless aiming at / near a starter relic)
+            GameObject card = CreateUiRect("RelicInspectCard", canvasObj.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(170f, 26f), new Vector2(600f, 150f), new Vector2(0.5f, 0f));
+            Image cardBorder = card.AddComponent<Image>();
+            cardBorder.color = new Color(0.72f, 0.55f, 0.26f, 0.92f);
+            cardBorder.raycastTarget = false;
+            GameObject cardInner = CreateUiRect("CardInner", card.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
+            RectTransform innerRt = cardInner.GetComponent<RectTransform>();
+            innerRt.offsetMin = new Vector2(3f, 3f);
+            innerRt.offsetMax = new Vector2(-3f, -3f);
+            Image cardBg = cardInner.AddComponent<Image>();
+            cardBg.color = new Color(0.07f, 0.07f, 0.09f, 0.90f);
+            cardBg.raycastTarget = false;
+            hud.relicInspectCard = card;
+            hud.relicInspectCardRect = card.GetComponent<RectTransform>();
+            hud.relicInspectNameText = AddText(card.transform, "InspectName", "遗物名称", font, 28, TextAnchor.MiddleLeft, new Color(1f, 0.84f, 0.40f), new Vector2(-88f, 44f), new Vector2(380f, 44f));
+            hud.relicInspectNameText.verticalOverflow = VerticalWrapMode.Overflow;
+            hud.relicInspectDescText = AddText(card.transform, "InspectDesc", "遗物效果说明", font, 21, TextAnchor.UpperLeft, new Color(0.97f, 0.95f, 0.90f), new Vector2(-88f, -24f), new Vector2(380f, 92f));
+            hud.relicInspectDescText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            hud.relicInspectDescText.verticalOverflow = VerticalWrapMode.Overflow;
+            hud.relicInspectTakeButton = CreateButton(card.transform, "InspectTakeBtn", "拿取遗物", font, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-92f, 0f), new Vector2(150f, 84f), new Color(0.70f, 0.46f, 0.14f, 0.96f), out hud.relicInspectTakeLabel);
+            hud.relicInspectTakeLabel.fontSize = 24;
+            card.SetActive(false);
 
             // Attach WeChatTouchBridge directly on MinimalHUD_Canvas (Path B fallback + post-InitSDK WXTouchInputOverride refresh)
             WeChatTouchBridge wxBridge = canvasObj.AddComponent<WeChatTouchBridge>();
