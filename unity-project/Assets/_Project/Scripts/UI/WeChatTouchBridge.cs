@@ -13,9 +13,9 @@ namespace ForgeTax.UI
     /// Bulletproof WeChat Mini Game runtime bootstrap & dual-path touch bridge.
     /// 1. Calls WX.InitSDK on startup and re-enables WXTouchInputOverride on EventSystem so
     ///    official UGUI touch events are guaranteed registered AFTER SDK initialization.
-    /// 2. Subscribes directly to WX.OnTouchStart/Move/End/Cancel as Path B fallback: if UGUI
-    ///    did not consume a touch on the current frame, drives MobileVirtualJoystick, UGUI Buttons,
-    ///    and TouchLookPad directly so real-phone touch can NEVER silently fail.
+    /// 2. Subscribes directly to WX.OnTouchStart/Move/End/Cancel as Path B fallback:
+    ///    ALWAYS routes interactive UGUI Buttons (especially modal Restart/Menu buttons) BEFORE
+    ///    virtual joystick or TouchLookPad, and respects TouchLookPad.RaycastEnabled when modals are open.
     /// </summary>
     public sealed class WeChatTouchBridge : MonoBehaviour
     {
@@ -119,15 +119,8 @@ namespace ForgeTax.UI
                 int id = t.identifier;
                 Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
 
-                // 1. Virtual joystick check
-                if (virtualJoystick != null && virtualJoystick.ContainsScreenPoint(pos))
-                {
-                    _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Joystick, LastPos = pos };
-                    virtualJoystick.ExternalPointerDown(id, pos);
-                    continue;
-                }
-
-                // 2. Interactive UGUI Button check
+                // 1. Interactive UGUI Button ALWAYS takes highest priority (prevents joystick/lookpad
+                //    from ever swallowing clicks on EndRunRestartBtn, MenuModal, or HUD buttons).
                 GameObject btnObj = RaycastButtonAt(pos);
                 if (btnObj != null)
                 {
@@ -137,8 +130,22 @@ namespace ForgeTax.UI
                     continue;
                 }
 
+                // If TouchLookPad raycast is disabled, a blocking modal is open — do not route to joystick or lookpad.
+                if (touchLookPad != null && !touchLookPad.RaycastEnabled)
+                {
+                    continue;
+                }
+
+                // 2. Virtual joystick check
+                if (virtualJoystick != null && virtualJoystick.isActiveAndEnabled && virtualJoystick.ContainsScreenPoint(pos))
+                {
+                    _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Joystick, LastPos = pos };
+                    virtualJoystick.ExternalPointerDown(id, pos);
+                    continue;
+                }
+
                 // 3. Open screen -> TouchLookPad (camera drag + 3D world tap + Anvil hold)
-                if (touchLookPad != null)
+                if (touchLookPad != null && touchLookPad.isActiveAndEnabled && touchLookPad.RaycastEnabled)
                 {
                     _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.LookPad, LastPos = pos };
                     touchLookPad.ExternalPointerDown(id, pos);

@@ -107,6 +107,70 @@ namespace ForgeTax.UI
         }
     }
 
+
+    /// <summary>
+    /// Crisp 0.94x press scale feedback for primary HUD & modal buttons (works even when Time.timeScale == 0).
+    /// Safely triggers a subtle WeChat haptic tap on real phones when available.
+    /// </summary>
+    public sealed class ButtonPressFeedback : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    {
+        public float pressedScale = 0.94f;
+        private Vector3 _baseScale = Vector3.one;
+        private bool _captured;
+
+        private void Awake()
+        {
+            _baseScale = transform.localScale;
+            _captured = true;
+        }
+
+        private void OnDisable()
+        {
+            if (_captured) transform.localScale = _baseScale;
+        }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (!_captured) { _baseScale = transform.localScale; _captured = true; }
+            Button btn = GetComponent<Button>();
+            if (btn != null && !btn.interactable) return;
+            transform.localScale = _baseScale * pressedScale;
+            TryVibrateShort();
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            if (_captured) transform.localScale = _baseScale;
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            if (_captured) transform.localScale = _baseScale;
+        }
+
+        private static void TryVibrateShort()
+        {
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+            try
+            {
+                Type wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
+                if (wxType == null) return;
+                MethodInfo m = wxType.GetMethod("VibrateShort", BindingFlags.Public | BindingFlags.Static);
+                if (m == null) return;
+                var parms = m.GetParameters();
+                if (parms.Length == 1)
+                {
+                    object opt = Activator.CreateInstance(parms[0].ParameterType);
+                    FieldInfo tf = parms[0].ParameterType.GetField("type", BindingFlags.Public | BindingFlags.Instance);
+                    if (tf != null && tf.FieldType == typeof(string)) tf.SetValue(opt, "light");
+                    m.Invoke(null, new[] { opt });
+                }
+            }
+            catch { /* Ignore haptic errors on unsupported devices */ }
+#endif
+        }
+    }
+
     /// <summary>
     /// Clean, immersive mobile HUD for the 3D first-person ForgeTax workshop:
     /// - Zero persistent bottom-right buttons when roaming away from stations.
@@ -125,6 +189,7 @@ namespace ForgeTax.UI
 
         [Header("Mobile Touch Controls (Dual-Path UGUI + WeChatTouchBridge)")]
         public TouchLookPad touchLookPad;
+        public FloatingJoystickZone floatingJoystickZone;
         public MobileVirtualJoystick virtualJoystick;
 
         [Header("Top & Center HUD")]
@@ -136,7 +201,22 @@ namespace ForgeTax.UI
         public Text aimPromptText;
         public Image crosshairImage;
         public RectTransform crosshairRect;
+        public Sprite crosshairDotSprite;
+        public Sprite crosshairRingSprite;
         public Text toastText;
+
+        [Header("Top-Left Menu & Day-1 Edge Arrows & Restart Fade")]
+        public RectTransform menuButtonRect;
+        public Button menuButton;
+        public GameObject menuPanel;
+        public Button menuRestartButton;
+        public Text menuRestartLabel;
+        public Button menuAudioToggleButton;
+        public Text menuAudioToggleLabel;
+        public Button menuCloseButton;
+        public GameObject leftTurnArrow;
+        public GameObject rightTurnArrow;
+        public Image fadeOverlayImage;
 
         [Header("Starter Relic 2D Contextual Inspect Card")]
         public GameObject relicInspectCard;
@@ -185,7 +265,14 @@ namespace ForgeTax.UI
         public Text endRunPrimaryLabel;
         public Button endRunRestartButton;
 
+        private const string AudioMutedPrefsKey = "ForgeTax_AudioMuted";
+        public static bool AudioMuted { get; private set; }
+        public static event Action<bool> OnAudioMutedChanged;
+
         public bool IsGhostModalOpen => _ghostModalOpen;
+        public bool IsMenuModalOpen => _menuModalOpen;
+        public bool IsCrosshairHoverActive => _crosshairHoverActive;
+        public string CurrentHoverPromptText => aimPromptRoot != null && aimPromptRoot.activeSelf && aimPromptText != null ? aimPromptText.text : string.Empty;
 
         private ForgeGameController _controller;
         private WorkshopStation _currentStation;
@@ -194,9 +281,27 @@ namespace ForgeTax.UI
         private WorkshopInteractable _activeContextTarget;
         private float _toastTimer;
         private bool _ghostModalOpen;
+        private bool _menuModalOpen;
+        private bool _menuRestartConfirmPending;
+        private bool _crosshairHoverActive;
         private bool _primaryHoldWired;
+        private float _fadeTimer;
+        private float _fadeDuration;
         private int _lastScreenW;
         private int _lastScreenH;
+
+        private void Awake()
+        {
+            AudioMuted = PlayerPrefs.GetInt(AudioMutedPrefsKey, 0) == 1;
+            if (crosshairDotSprite == null && crosshairImage != null)
+            {
+                crosshairDotSprite = crosshairImage.sprite;
+            }
+            if (crosshairRingSprite == null)
+            {
+                crosshairRingSprite = Resources.Load<Sprite>("UI/JoystickRing");
+            }
+        }
 
         private void Start()
         {
@@ -325,6 +430,126 @@ namespace ForgeTax.UI
                 endRunRestartButton.onClick.RemoveAllListeners();
                 endRunRestartButton.onClick.AddListener(() => _controller.OnRestartRunClicked());
             }
+            if (menuButton != null)
+            {
+                menuButton.onClick.RemoveAllListeners();
+                menuButton.onClick.AddListener(ToggleMenuPanel);
+            }
+            if (menuRestartButton != null)
+            {
+                menuRestartButton.onClick.RemoveAllListeners();
+                menuRestartButton.onClick.AddListener(OnMenuRestartClicked);
+            }
+            if (menuAudioToggleButton != null)
+            {
+                menuAudioToggleButton.onClick.RemoveAllListeners();
+                menuAudioToggleButton.onClick.AddListener(OnMenuAudioToggleClicked);
+            }
+            if (menuCloseButton != null)
+            {
+                menuCloseButton.onClick.RemoveAllListeners();
+                menuCloseButton.onClick.AddListener(CloseMenuPanel);
+            }
+            RefreshMenuAudioLabel();
+        }
+
+        public void ToggleMenuPanel()
+        {
+            _menuModalOpen = !_menuModalOpen;
+            _menuRestartConfirmPending = false;
+            RefreshMenuModalVisuals();
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        public void CloseMenuPanel()
+        {
+            if (!_menuModalOpen) return;
+            _menuModalOpen = false;
+            _menuRestartConfirmPending = false;
+            RefreshMenuModalVisuals();
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        private void OnMenuRestartClicked()
+        {
+            if (!_menuRestartConfirmPending)
+            {
+                _menuRestartConfirmPending = true;
+                RefreshMenuModalVisuals();
+                return;
+            }
+            _menuRestartConfirmPending = false;
+            _menuModalOpen = false;
+            RefreshMenuModalVisuals();
+            if (_controller != null) _controller.OnRestartRunClicked();
+        }
+
+        private void OnMenuAudioToggleClicked()
+        {
+            AudioMuted = !AudioMuted;
+            try
+            {
+                PlayerPrefs.SetInt(AudioMutedPrefsKey, AudioMuted ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+            catch { /* Ignore PlayerPrefs error */ }
+            RefreshMenuAudioLabel();
+            OnAudioMutedChanged?.Invoke(AudioMuted);
+            ShowToast(AudioMuted ? "已静音音效 / BGM" : "已开启音效 / BGM");
+        }
+
+        private void RefreshMenuAudioLabel()
+        {
+            if (menuAudioToggleLabel != null)
+            {
+                menuAudioToggleLabel.text = AudioMuted ? "音效 / BGM：关" : "音效 / BGM：开";
+            }
+        }
+
+        private void RefreshMenuModalVisuals()
+        {
+            if (menuPanel != null)
+            {
+                menuPanel.SetActive(_menuModalOpen);
+                if (_menuModalOpen) menuPanel.transform.SetAsLastSibling();
+            }
+            if (menuRestartLabel != null)
+            {
+                menuRestartLabel.text = _menuRestartConfirmPending ? "确认重开？（再次点击）" : "重新开始本局";
+            }
+            RefreshMenuAudioLabel();
+        }
+
+        public void CloseAllModalsForRestart()
+        {
+            _ghostModalOpen = false;
+            _menuModalOpen = false;
+            _menuRestartConfirmPending = false;
+            if (menuPanel != null) menuPanel.SetActive(false);
+            if (ghostMerchantPanel != null) ghostMerchantPanel.SetActive(false);
+            if (endRunPanel != null) endRunPanel.SetActive(false);
+            if (shatterRescuePanel != null) shatterRescuePanel.SetActive(false);
+            if (bossPanel != null) bossPanel.SetActive(false);
+            if (relicInspectCard != null) relicInspectCard.SetActive(false);
+            if (leftTurnArrow != null) leftTurnArrow.SetActive(false);
+            if (rightTurnArrow != null) rightTurnArrow.SetActive(false);
+            SetTouchInterceptionBlocked(false);
+        }
+
+        public void PlayRestartFadeTransition(float duration = 0.35f)
+        {
+            if (fadeOverlayImage == null) return;
+            _fadeDuration = Mathf.Max(0.15f, duration);
+            _fadeTimer = _fadeDuration;
+            fadeOverlayImage.gameObject.SetActive(true);
+            fadeOverlayImage.transform.SetAsLastSibling();
+            fadeOverlayImage.color = new Color(0f, 0f, 0f, 0.92f);
+        }
+
+        private void SetTouchInterceptionBlocked(bool blocked)
+        {
+            if (touchLookPad != null) touchLookPad.SetRaycastEnabled(!blocked);
+            if (floatingJoystickZone != null) floatingJoystickZone.SetRaycastEnabled(!blocked);
         }
 
         public void ApplySafeArea()
@@ -352,8 +577,10 @@ namespace ForgeTax.UI
             float capsuleRightClearance = QueryWeChatCapsuleRightClearance(canvasW);
             float topRightOffset = Mathf.Max(rightInset + 18f, capsuleRightClearance);
 
+            if (menuButtonRect != null)
+                menuButtonRect.anchoredPosition = new Vector2(24f + leftInset, -(14f + topInset));
             if (topCornerStripRect != null)
-                topCornerStripRect.anchoredPosition = new Vector2(24f + leftInset, -(18f + topInset));
+                topCornerStripRect.anchoredPosition = new Vector2(menuButtonRect != null ? (78f + leftInset) : (24f + leftInset), -(18f + topInset));
             if (stationLabelRect != null)
                 stationLabelRect.gameObject.SetActive(false); // Keep top-right 100% clear for WeChat capsule
             if (topBannerRect != null)
@@ -487,23 +714,31 @@ namespace ForgeTax.UI
             _activeContextTarget = aimed != null ? aimed : nearby;
 
             bool hasAim = aimed != null && (_controller == null || !_controller.HasBlockingModalOpen());
+            _crosshairHoverActive = hasAim;
             if (crosshairRect != null)
             {
-                crosshairRect.localScale = hasAim ? Vector3.one * 1.45f : Vector3.one;
+                crosshairRect.sizeDelta = hasAim ? new Vector2(28f, 28f) : new Vector2(13f, 13f);
+                crosshairRect.localScale = Vector3.one;
             }
             if (crosshairImage != null)
             {
+                if (hasAim && crosshairRingSprite != null)
+                    crosshairImage.sprite = crosshairRingSprite;
+                else if (crosshairDotSprite != null)
+                    crosshairImage.sprite = crosshairDotSprite;
+
                 crosshairImage.color = hasAim
-                    ? new Color(1.0f, 0.88f, 0.46f, 0.95f)
-                    : new Color(1.0f, 1.0f, 1.0f, 0.55f);
+                    ? new Color(1.0f, 0.82f, 0.40f, 0.96f) // Crisp bright forge-gold (#FFD166)
+                    : new Color(1.0f, 0.96f, 0.80f, 0.65f); // Soft pale-yellow idle dot
             }
             if (aimPromptRoot != null && aimPromptText != null)
             {
-                bool showPrompt = hasAim && aimed.kind != InteractableKind.Anvil && !string.IsNullOrEmpty(aimed.actionHint);
+                string hoverTag = hasAim ? BuildHoverPromptLabel(aimed, engine) : string.Empty;
+                bool showPrompt = hasAim && !string.IsNullOrEmpty(hoverTag);
                 aimPromptRoot.SetActive(showPrompt);
                 if (showPrompt)
                 {
-                    aimPromptText.text = aimed.actionHint;
+                    aimPromptText.text = hoverTag;
                 }
             }
 
@@ -575,6 +810,47 @@ namespace ForgeTax.UI
             _toastTimer = 2.6f;
         }
 
+        private string BuildHoverPromptLabel(WorkshopInteractable aimed, ForgeEngine engine)
+        {
+            if (aimed == null) return string.Empty;
+            SwordCarryLocation loc = _controller != null ? _controller.SwordLocation : SwordCarryLocation.OnSwordRack;
+            var sw = engine != null ? engine.GetSelectedSword() : null;
+            bool needStarter = engine != null && engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
+
+            switch (aimed.kind)
+            {
+                case InteractableKind.StarterRelic:
+                    return needStarter ? "初始遗物 · 点击查看" : string.Empty;
+                case InteractableKind.SwordRack:
+                    if (needStarter) return "工坊剑架 · 先挑初始遗物";
+                    return loc == SwordCarryLocation.InPlayerHand ? "工坊剑架 · 放回铁剑" : "工坊剑架 · 拿起铁剑";
+                case InteractableKind.Anvil:
+                    if (needStarter) return "工坊铁砧 · 先挑初始遗物";
+                    if (loc == SwordCarryLocation.InPlayerHand) return "工坊铁砧 · 放上铁剑";
+                    if (loc == SwordCarryLocation.OnAnvil) return "工坊铁砧 · 挥锤锻造";
+                    return "工坊铁砧 · 先去剑架拿剑";
+                case InteractableKind.Furnace:
+                    if (sw != null && sw.Preheated) return "工坊熔炉 · 已完成预热";
+                    return "工坊熔炉 · 熔炉加热";
+                case InteractableKind.VendingInsert:
+                    return loc == SwordCarryLocation.InPlayerHand ? "遗物售货机 · 投入实体剑" : "遗物售货机 · 拿剑投入换币";
+                case InteractableKind.VendingSlot:
+                    return "遗物售货机 · 查看/购买遗物";
+                case InteractableKind.GhostMerchant:
+                    return "幽灵商摊 · 查看商品";
+                case InteractableKind.DragonAltar:
+                    if (loc == SwordCarryLocation.InPlayerHand) return "巨龙祭坛 · 放上铁剑";
+                    if (loc == SwordCarryLocation.OnDragonAltar) return "巨龙祭坛 · 敲钟纳贡";
+                    return "巨龙祭坛 · 拿剑来纳贡";
+                case InteractableKind.TributeBell:
+                    return "纳贡金钟 · 敲响纳贡钟";
+                default:
+                    return !string.IsNullOrEmpty(aimed.displayName) && !string.IsNullOrEmpty(aimed.actionHint)
+                        ? $"{aimed.displayName} · {aimed.actionHint}"
+                        : aimed.actionHint ?? string.Empty;
+            }
+        }
+
         private void Update()
         {
             if (Screen.width != _lastScreenW || Screen.height != _lastScreenH)
@@ -582,12 +858,28 @@ namespace ForgeTax.UI
                 ApplySafeArea();
             }
 
+            float udt = Time.unscaledDeltaTime;
             if (_toastTimer > 0f)
             {
-                _toastTimer -= Time.deltaTime;
+                _toastTimer -= udt;
                 if (_toastTimer <= 0f && toastText != null)
                 {
                     toastText.gameObject.SetActive(false);
+                }
+            }
+
+            if (_fadeTimer > 0f && fadeOverlayImage != null)
+            {
+                _fadeTimer -= udt;
+                if (_fadeTimer <= 0f)
+                {
+                    fadeOverlayImage.color = new Color(0f, 0f, 0f, 0f);
+                    fadeOverlayImage.gameObject.SetActive(false);
+                }
+                else
+                {
+                    float t = Mathf.Clamp01(_fadeTimer / Mathf.Max(0.01f, _fadeDuration));
+                    fadeOverlayImage.color = new Color(0f, 0f, 0f, t * 0.92f);
                 }
             }
         }
@@ -626,26 +918,66 @@ namespace ForgeTax.UI
             }
         }
 
+        /// <summary>
+        /// Returns 1..5 during Day 1 first-sword onboarding, or 0 once Day 1 tribute is complete (Day >= 2).
+        /// </summary>
+        public int GetDay1OnboardingStep(ForgeEngine engine)
+        {
+            if (engine == null || engine.State == null) return 0;
+            var st = engine.State;
+            if (st.Day > 1 || st.GameOver || st.Phase != GamePhase.Workshop) return 0;
+
+            bool needStarter = st.StarterRelicChoices != null && st.StarterRelicChoices.Count > 0;
+            if (needStarter) return 1;
+
+            SwordCarryLocation loc = _controller != null ? _controller.SwordLocation : SwordCarryLocation.OnSwordRack;
+            var sw = engine.GetSelectedSword();
+            if (loc == SwordCarryLocation.OnSwordRack) return 2;
+            if (loc == SwordCarryLocation.InPlayerHand && (sw == null || sw.Strikes == 0)) return 3;
+            if (loc == SwordCarryLocation.OnAnvil) return 4;
+            return 5;
+        }
+
         private string GetObjectiveGuidanceText(ForgeEngine engine, bool needStarter)
         {
-            if (needStarter) return "前往西墙遗物架 · 3选1";
+            int step = GetDay1OnboardingStep(engine);
+            switch (step)
+            {
+                case 1: return "[1/5] 选 1 件免费初始遗物";
+                case 2: return "[2/5] 去剑架拿起第一把铁剑";
+                case 3: return "[3/5] 去铁砧放下铁剑";
+                case 4: return "[4/5] 点按挥锤锻造，完成后拿起铁剑";
+                case 5: return "[5/5] 放上龙祭坛并敲响金钟（可先去熔炉预热）";
+            }
+
+            if (needStarter) return "挑选 1 件免费初始遗物";
             SwordCarryLocation loc = _controller != null ? _controller.SwordLocation : SwordCarryLocation.OnSwordRack;
             var sw = engine.GetSelectedSword();
             switch (loc)
             {
                 case SwordCarryLocation.OnSwordRack:
-                    return "前往西南剑架 · 拿起铁剑";
+                    return "去剑架拿起铁剑";
                 case SwordCarryLocation.InPlayerHand:
-                    return (sw == null || sw.Level == 0)
-                        ? "前往北墙铁砧 · 放下铁剑"
-                        : "前往熔炉 / 售货机 / 南墙龙祭坛";
+                    return (sw == null || sw.Strikes == 0)
+                        ? "去铁砧放下铁剑"
+                        : "去熔炉 / 售货机 / 巨龙祭坛";
                 case SwordCarryLocation.OnAnvil:
-                    return "点击挥锤锻造 · 完成后拿起铁剑";
+                    return "点按挥锤锻造 · 完成后拿起铁剑";
                 case SwordCarryLocation.OnDragonAltar:
                     return "敲响金钟 · 完成纳贡";
                 default:
-                    return "前往西南剑架 · 拿起铁剑";
+                    return "去剑架拿起铁剑";
             }
+        }
+
+        public void UpdateEdgeDirectionArrows(bool onboardingActive, float signedHorizontalAngleDeg)
+        {
+            bool blocking = _controller != null && _controller.HasBlockingModalOpen();
+            bool inspectOpen = relicInspectCard != null && relicInspectCard.activeSelf;
+            bool showLeft = onboardingActive && !blocking && !inspectOpen && signedHorizontalAngleDeg < -36f;
+            bool showRight = onboardingActive && !blocking && !inspectOpen && signedHorizontalAngleDeg > 36f;
+            if (leftTurnArrow != null && leftTurnArrow.activeSelf != showLeft) leftTurnArrow.SetActive(showLeft);
+            if (rightTurnArrow != null && rightTurnArrow.activeSelf != showRight) rightTurnArrow.SetActive(showRight);
         }
 
         private void RefreshContextualButtons(ForgeEngine engine)
@@ -1054,6 +1386,22 @@ namespace ForgeTax.UI
                         endRunPrimaryLabel.text = !st.AdRageForgiveUsedInRun ? "激励视频：巨龙息怒复活（局限1次）" : "重新开始";
                 }
             }
+
+            bool showMenu = _menuModalOpen && !showRescue && !showEnd;
+            if (menuPanel != null)
+            {
+                menuPanel.SetActive(showMenu);
+                if (showMenu) menuPanel.transform.SetAsLastSibling();
+            }
+            if (showMenu)
+            {
+                RefreshMenuModalVisuals();
+            }
+
+            // Modal click-through protection: disable TouchLookPad & FloatingJoystickZone raycasts
+            // whenever ANY blocking modal is open so WeChat taps on modal buttons are NEVER swallowed.
+            bool anyBlockingModal = showRescue || showGhost || showBoss || showEnd || showMenu;
+            SetTouchInterceptionBlocked(anyBlockingModal);
         }
     }
 }

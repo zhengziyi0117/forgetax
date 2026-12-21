@@ -37,6 +37,7 @@ namespace ForgeTax.Workshop
         public RelicTriggerPopupController relicTriggerPopups;
         public WeChatAdService adService;
         public WorkshopAudio workshopAudio;
+        public WorkshopHoverAndBeacon hoverAndBeacon;
 
         public ForgeEngine Engine { get; private set; }
         public WorkshopInteractable CurrentAimedInteractable { get; private set; }
@@ -87,6 +88,7 @@ namespace ForgeTax.Workshop
             EnsureEventSystemReady();
             CacheInteractables();
             EnsureHeldSwordVisual();
+            EnsureHoverAndBeacon();
 
             if (cameraRig != null)
             {
@@ -112,6 +114,7 @@ namespace ForgeTax.Workshop
             StopHammering();
             CacheInteractables();
             EnsureHeldSwordVisual();
+            EnsureHoverAndBeacon();
             SyncInitialSwordLocation();
             RefreshAll();
         }
@@ -255,7 +258,7 @@ namespace ForgeTax.Workshop
                 || st.Boss.Active
                 || st.Phase == GamePhase.Victory
                 || st.GameOver
-                || (minimalHud != null && minimalHud.IsGhostModalOpen);
+                || (minimalHud != null && (minimalHud.IsGhostModalOpen || minimalHud.IsMenuModalOpen));
         }
 
         private void Update()
@@ -322,6 +325,7 @@ namespace ForgeTax.Workshop
             WorkshopInteractable aimed = RaycastCenterAim();
             WorkshopInteractable nearby = FindNearestInteractableInRange();
             UpdateContextualTargets(aimed, nearby);
+            UpdateOnboardingGuidanceVisuals();
 
             if (_hammerHeld || _holdFromUiButton || _holdFromSpace)
             {
@@ -369,15 +373,26 @@ namespace ForgeTax.Workshop
             return best;
         }
 
+        public WorkshopHoverAndBeacon EnsureHoverAndBeacon()
+        {
+            if (hoverAndBeacon == null)
+            {
+                hoverAndBeacon = GetComponent<WorkshopHoverAndBeacon>() ?? gameObject.AddComponent<WorkshopHoverAndBeacon>();
+            }
+            return hoverAndBeacon;
+        }
+
         public void SetContextualTargetsForTest(WorkshopInteractable aimed, WorkshopInteractable nearby)
         {
             CurrentAimedInteractable = aimed;
             CurrentProximityInteractable = nearby;
+            EnsureHoverAndBeacon().SetHoveredInteractable(HasBlockingModalOpen() ? null : aimed);
             if (minimalHud != null)
             {
                 minimalHud.SetContextualTarget(aimed, nearby, Engine);
                 minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
             }
+            UpdateOnboardingGuidanceVisuals();
         }
 
         private void UpdateContextualTargets(WorkshopInteractable aimed, WorkshopInteractable nearby)
@@ -385,9 +400,57 @@ namespace ForgeTax.Workshop
             if (CurrentAimedInteractable == aimed && CurrentProximityInteractable == nearby) return;
             CurrentAimedInteractable = aimed;
             CurrentProximityInteractable = nearby;
+            EnsureHoverAndBeacon().SetHoveredInteractable(HasBlockingModalOpen() ? null : aimed);
             if (minimalHud != null)
             {
                 minimalHud.SetContextualTarget(aimed, nearby, Engine);
+            }
+        }
+
+        public void UpdateOnboardingGuidanceVisuals()
+        {
+            int step = minimalHud != null ? minimalHud.GetDay1OnboardingStep(Engine) : 0;
+            bool active = step > 0 && !HasBlockingModalOpen();
+            Vector3 targetPos = ResolveOnboardingTargetWorldPos(step);
+            EnsureHoverAndBeacon().UpdateOnboardingBeacon(targetPos, active);
+            if (minimalHud != null && cameraRig != null)
+            {
+                float angle = active ? cameraRig.ComputeHorizontalAngleTo(targetPos) : 0f;
+                minimalHud.UpdateEdgeDirectionArrows(active, angle);
+            }
+        }
+
+        private Vector3 ResolveOnboardingTargetWorldPos(int step)
+        {
+            switch (step)
+            {
+                case 1:
+                    if (starterRelicTable != null) return starterRelicTable.transform.position + new Vector3(0.18f, 2.02f, 0f);
+                    return new Vector3(-3.54f, 2.02f, 1.35f);
+                case 2:
+                {
+                    GameObject rack = GameObject.Find("Station_SwordRack");
+                    if (rack != null) return rack.transform.position + new Vector3(0.18f, 2.05f, 0f);
+                    return new Vector3(-3.54f, 2.05f, -1.45f);
+                }
+                case 3:
+                case 4:
+                {
+                    GameObject anvilHit = GameObject.Find("Anvil_InteractHit");
+                    if (anvilHit != null) return anvilHit.transform.position + new Vector3(0f, 0.95f, 0f);
+                    return new Vector3(-0.74f, 1.95f, 2.48f);
+                }
+                case 5:
+                    if (SwordLocation == SwordCarryLocation.OnDragonAltar)
+                    {
+                        GameObject bell = GameObject.Find("TributeBell");
+                        if (bell != null) return bell.transform.position + new Vector3(0f, 0.95f, 0f);
+                        return new Vector3(2.38f, 1.85f, -2.68f);
+                    }
+                    if (dragonAltarStation != null) return dragonAltarStation.transform.position + new Vector3(0f, 1.85f, 0.35f);
+                    return new Vector3(1.42f, 1.85f, -3.15f);
+                default:
+                    return Vector3.zero;
             }
         }
 
@@ -1061,11 +1124,50 @@ namespace ForgeTax.Workshop
 
         public void OnRestartRunClicked()
         {
+            // 1. Always restore unpaused timeScale first so restarting from a paused/Game-Over state works immediately.
+            Time.timeScale = 1f;
             StopHammering();
+
+            // 2. Clear any stuck touch/hold/drag states across mobile controls.
+            if (minimalHud != null)
+            {
+                if (minimalHud.primaryActionButton != null)
+                {
+                    HoldStrikeTrigger hold = minimalHud.primaryActionButton.GetComponent<HoldStrikeTrigger>();
+                    if (hold != null) hold.EndHold();
+                }
+                if (minimalHud.touchLookPad != null) minimalHud.touchLookPad.ForceEndPointer();
+                if (minimalHud.virtualJoystick != null) minimalHud.virtualJoystick.ResetStick();
+                minimalHud.CloseAllModalsForRestart();
+            }
+
+            // 3. Clear save & reset core engine cleanly to Day 1.
             SaveService.ClearSave();
             Engine.StartNewRun();
+            TotalStrikesExecuted = 0;
+
+            // 4. Reset physical sword carry loop, visuals, hover highlight, and contextual targets.
             SyncInitialSwordLocation();
-            ShowToast("新轮回开启：请到西墙遗物架选择免费初始遗物");
+            CurrentAimedInteractable = null;
+            CurrentProximityInteractable = null;
+            EnsureHoverAndBeacon().ClearHoverHighlight();
+
+            EnsureHeldSwordVisual();
+            if (HeldSwordVisual != null) HeldSwordVisual.UpdateHeldSword(null, false);
+            if (anvilSwordVisual != null) anvilSwordVisual.SetSwordVisible(false);
+
+            // 5. Reset player spawn position & camera yaw/pitch facing Step 1 (Starter Relic Shelf).
+            if (cameraRig != null)
+            {
+                cameraRig.ResetToSpawn(290f, 6f);
+            }
+
+            // 6. Crisp 0.35s black fade transition + clear Toast confirmation.
+            if (minimalHud != null)
+            {
+                minimalHud.PlayRestartFadeTransition(0.35f);
+            }
+            ShowToast("已重新开始第 1 天");
             SaveAndRefresh();
         }
 
@@ -1110,6 +1212,7 @@ namespace ForgeTax.Workshop
                 minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
                 minimalHud.SetContextualTarget(CurrentAimedInteractable, CurrentProximityInteractable, Engine);
             }
+            UpdateOnboardingGuidanceVisuals();
         }
 
         private void ShowToast(string message)

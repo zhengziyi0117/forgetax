@@ -22,8 +22,8 @@ namespace ForgeTax.Workshop
     {
         [Header("First-Person Spawn & Movement")]
         [SerializeField] private Vector3 _spawnPosition = new Vector3(-0.62f, 1.66f, 0.22f);
-        [SerializeField] private float _spawnYaw = 0f;
-        [SerializeField] private float _spawnPitch = 5f;
+        [SerializeField] private float _spawnYaw = 290f; // Faces Step 1 (Starter Relic Shelf) cleanly on Day 1
+        [SerializeField] private float _spawnPitch = 6f;
         [SerializeField] private float _moveSpeed = 2.65f;
         [SerializeField] private float _lookSensitivity = 0.22f;
         [SerializeField] private float _minPitch = -35f;
@@ -66,22 +66,58 @@ namespace ForgeTax.Workshop
         private float _targetPitch;
 
         public WorkshopStation CurrentStation => _currentStation;
+        public Vector3 SpawnPosition => _spawnPosition;
+        public float Yaw => _yaw;
+        public float Pitch => _pitch;
         public Action<WorkshopStation> OnStationChanged;
 
         private void Awake()
         {
             _cam = GetComponentInChildren<Camera>();
             if (_cam == null) _cam = Camera.main;
+            ResetToSpawn(_spawnYaw, _spawnPitch);
+        }
+
+        public void ResetToSpawn(float? overrideYaw = null, float? overridePitch = null)
+        {
+            if (_cam == null)
+            {
+                _cam = GetComponentInChildren<Camera>();
+                if (_cam == null) _cam = Camera.main;
+            }
 
             transform.position = _spawnPosition;
-            _yaw = _spawnYaw;
-            _pitch = _spawnPitch;
+            _yaw = Mathf.Repeat(overrideYaw ?? _spawnYaw, 360f);
+            _pitch = Mathf.Clamp(overridePitch ?? _spawnPitch, _minPitch, _maxPitch);
+            _moveInput = Vector2.zero;
+            _hasLookTarget = false;
+            _shakeTimeLeft = 0f;
+            _shakeMagnitude = 0f;
+            _frenzyActive = false;
             transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
 
             if (_cam != null)
             {
                 _cam.fieldOfView = _baseFov;
             }
+
+            UpdateCurrentStation(InferContextualStation());
+        }
+
+        /// <summary>
+        /// Returns signed horizontal angle (-180..+180 deg) from current camera XZ forward to target worldPos.
+        /// Negative = target is to the player's left; positive = target is to the player's right.
+        /// </summary>
+        public float ComputeHorizontalAngleTo(Vector3 targetWorldPos)
+        {
+            Vector2 toTarget = new Vector2(targetWorldPos.x - transform.position.x, targetWorldPos.z - transform.position.z);
+            if (toTarget.sqrMagnitude < 0.0004f) return 0f;
+            Vector3 fwd = transform.forward;
+            float currentYaw = (fwd.x * fwd.x + fwd.z * fwd.z) > 0.0004f
+                ? Mathf.Atan2(fwd.x, fwd.z) * Mathf.Rad2Deg
+                : _yaw;
+            float targetYaw = Mathf.Atan2(toTarget.x, toTarget.y) * Mathf.Rad2Deg;
+            return Mathf.DeltaAngle(currentYaw, targetYaw);
         }
 
         public void SetMoveInput(Vector2 input)

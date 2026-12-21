@@ -159,8 +159,8 @@ namespace ForgeTax.Editor
             Check(anvilVis.IsSwordVisibleOnAnvil, "Sword is visibly lying flat on Anvil");
             Check(hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起铁剑",
                 $"Anvil buttons are '挥锤锻造' + '拿起铁剑' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}')");
-            Check(hud.aimPromptRoot == null || !hud.aimPromptRoot.activeSelf,
-                "No 3D floating aimPrompt banner slicing across the anvil sword");
+            Check(hud.aimPromptRoot != null && hud.aimPromptRoot.activeSelf && hud.aimPromptText.text == "工坊铁砧 · 挥锤锻造",
+                $"Compact 1-line crosshair hover tag active on Anvil (actual='{hud.aimPromptText?.text}')");
 
             // ---------------- 6. P0-1 Single-Tap Anti-Stuck Test + Hammer Swing ----------------
             var holdTrigger = hud.primaryActionButton.GetComponent<HoldStrikeTrigger>();
@@ -248,8 +248,193 @@ namespace ForgeTax.Editor
                 $"Fresh sword blank spawned on SwordRack after vending insert (swords={engine.State.Swords.Count}, loc={ctrl.SwordLocation})");
             Check(!ctrl.HeldSwordVisual.IsVisible, "Hands empty after inserting sword into vending machine");
 
+
+            // ---------------- 11. v21 Crosshair Hover Ring + Station Highlight + Empty-Wall Clear ----------------
+            var hoverCtrl = ctrl.EnsureHoverAndBeacon();
+            ctrl.SetContextualTargetsForTest(anvilWi, anvilWi);
+            Check(hud.IsCrosshairHoverActive, "Crosshair hover ring active when aiming at Anvil");
+            Check(hud.crosshairImage != null && hud.crosshairImage.sprite == hud.crosshairRingSprite,
+                "Crosshair sprite morphed to bright-gold ring on hover");
+            Check(!string.IsNullOrEmpty(hud.CurrentHoverPromptText) && hud.CurrentHoverPromptText.Contains("工坊铁砧"),
+                $"Crosshair hover tag shows Anvil action (actual='{hud.CurrentHoverPromptText}')");
+            Check(hoverCtrl != null && hoverCtrl.IsHighlightActive && hoverCtrl.HighlightedTarget == anvilWi,
+                "Soft warm-gold MaterialPropertyBlock highlight active on aimed Anvil");
+
+            ctrl.SetContextualTargetsForTest(null, null);
+            Check(!hud.IsCrosshairHoverActive && string.IsNullOrEmpty(hud.CurrentHoverPromptText),
+                "Crosshair hover ring & tag clear when aiming at empty wall");
+            Check(hud.crosshairImage != null && hud.crosshairImage.sprite == hud.crosshairDotSprite,
+                "Crosshair sprite restored to idle dot on empty wall");
+            Check(hoverCtrl != null && !hoverCtrl.IsHighlightActive,
+                "Station hover highlight cleanly restored when looking away (zero material leak)");
+
+            // ---------------- 12. v21 In-Run Menu (☰) Restart + 1-Tap Confirm + Full State/Camera Reset ----------------
+            // Dirty player position, yaw, sword state, and Day before clicking Menu -> Restart
+            var camRig = ctrl.cameraRig;
+            camRig.transform.position = new Vector3(1.80f, 1.66f, -1.20f);
+            camRig.AddLookDelta(new Vector2(220f, -20f));
+            Check(hud.menuButton != null && hud.menuPanel != null && hud.menuRestartButton != null,
+                "Top-left Menu button & MenuModal wired");
+            hud.menuButton.onClick.Invoke();
+            Check(hud.IsMenuModalOpen && hud.menuPanel.activeSelf, "Clicking ☰ opens MenuModal");
+            Check(!hud.touchLookPad.RaycastEnabled && (hud.floatingJoystickZone == null || !hud.floatingJoystickZone.RaycastEnabled),
+                "Opening MenuModal disables TouchLookPad & FloatingJoystickZone raycast interception");
+
+            // Audio mute toggle works & persists
+            bool muteBefore = MinimalHudController.AudioMuted;
+            hud.menuAudioToggleButton.onClick.Invoke();
+            Check(MinimalHudController.AudioMuted != muteBefore, "Menu Audio/BGM toggle flips AudioMuted");
+            hud.menuAudioToggleButton.onClick.Invoke();
+            Check(MinimalHudController.AudioMuted == muteBefore, "Menu Audio/BGM toggle restores AudioMuted");
+
+            // 1st click on MenuRestartBtn enters anti-misclick confirm state; does NOT wipe yet
+            hud.menuRestartButton.onClick.Invoke();
+            Check(engine.State.Day == 2 && hud.menuRestartLabel.text.Contains("确认"),
+                $"1st click on MenuRestartBtn shows confirm state without wiping (day={engine.State.Day}, label='{hud.menuRestartLabel.text}')");
+
+            // 2nd click executes full restart
+            hud.menuRestartButton.onClick.Invoke();
+            Check(!hud.IsMenuModalOpen && !hud.menuPanel.activeSelf, "MenuModal closed after in-run restart");
+            Check(hud.touchLookPad.RaycastEnabled, "TouchLookPad raycast re-enabled after MenuModal closes");
+            Check(engine.State.Day == 1 && engine.State.Gold == 0 && engine.State.Relics.Count == 0 && engine.State.DragonRage == 0,
+                $"In-run Restart reset core run state (day={engine.State.Day}, gold={engine.State.Gold}, relics={engine.State.Relics.Count}, rage={engine.State.DragonRage})");
+            Check(ctrl.SwordLocation == SwordCarryLocation.OnSwordRack && !ctrl.HeldSwordVisual.IsVisible && !anvilVis.IsSwordVisibleOnAnvil,
+                "In-run Restart reset physical sword loop (OnSwordRack, hands empty, anvil empty)");
+            Check(Vector3.Distance(camRig.transform.position, camRig.SpawnPosition) < 0.05f && Mathf.Abs(Mathf.DeltaAngle(camRig.Yaw, 290f)) < 2f,
+                $"In-run Restart reset player position & camera yaw facing Step 1 (pos={camRig.transform.position}, yaw={camRig.Yaw:0.0})");
+            Check(hud.toastText != null && hud.toastText.gameObject.activeSelf && hud.toastText.text.Contains("已重新开始第 1 天"),
+                $"Restart shows visual Toast confirmation (actual='{hud.toastText?.text}')");
+
+            // ---------------- 13. v21 Day 1 5-Step Onboarding Progression (Steps 1 -> 2 -> 3 -> 4 -> 5 -> Done) ----------------
+            Check(hud.GetDay1OnboardingStep(engine) == 1 && hud.starterHintBannerText.text.StartsWith("[1/5]"),
+                $"Onboarding Step 1 active after restart (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+            Check(hoverCtrl.IsBeaconVisible, "Warm-gold pulsing diamond beacon visible on Day 1 Step 1");
+
+            // Step 1 -> 2: pick starter relic
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            Check(hud.GetDay1OnboardingStep(engine) == 2 && hud.starterHintBannerText.text.StartsWith("[2/5]"),
+                $"Onboarding Step 2 active after starter relic (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+
+            // Step 2 -> 3: pick up sword from rack
+            ctrl.SetContextualTargetsForTest(rackWi, rackWi);
+            hud.primaryActionButton.onClick.Invoke();
+            Check(hud.GetDay1OnboardingStep(engine) == 3 && hud.starterHintBannerText.text.StartsWith("[3/5]"),
+                $"Onboarding Step 3 active after picking up sword (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+
+            // Step 3 -> 4: place sword on anvil
+            ctrl.SetContextualTargetsForTest(anvilWi, anvilWi);
+            hud.primaryActionButton.onClick.Invoke();
+            Check(hud.GetDay1OnboardingStep(engine) == 4 && hud.starterHintBannerText.text.StartsWith("[4/5]"),
+                $"Onboarding Step 4 active after placing sword on anvil (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+
+            // Forge 1 strike & pick up sword -> Step 5
+            ctrl.ExecuteSingleForgeStrike();
+            ctrl.OnPickUpSwordFromAnvil();
+            Check(hud.GetDay1OnboardingStep(engine) == 5 && hud.starterHintBannerText.text.StartsWith("[5/5]"),
+                $"Onboarding Step 5 active after forging & picking up sword (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+
+            // Place on Dragon Altar & ring bell -> Day 2, onboarding complete (Step 0) & beacon hidden
+            ctrl.OnPlaceSwordOnAltar();
+            ctrl.OnRingBellClicked();
+            Check(engine.State.Day == 2 && hud.GetDay1OnboardingStep(engine) == 0 && !hoverCtrl.IsBeaconVisible,
+                $"Day 1 tribute completes onboarding and hides beacon (day={engine.State.Day}, step={hud.GetDay1OnboardingStep(engine)}, beacon={hoverCtrl.IsBeaconVisible})");
+
+            // ---------------- 14. v21 EndRunModal (Game Over) Restart with Time.timeScale == 0 ----------------
+            engine.State.GameOver = true;
+            engine.State.DragonRage = 3;
+            Time.timeScale = 0f;
+            ctrl.RefreshAll();
+            Check(hud.endRunPanel != null && hud.endRunPanel.activeSelf, "EndRunModal visible on GameOver");
+            Check(!hud.touchLookPad.RaycastEnabled && (hud.floatingJoystickZone == null || !hud.floatingJoystickZone.RaycastEnabled),
+                "EndRunModal disables TouchLookPad & FloatingJoystickZone raycasts so taps cannot be swallowed");
+
+            hud.endRunRestartButton.onClick.Invoke();
+            Check(Mathf.Approximately(Time.timeScale, 1f), $"EndRunModal Restart restored Time.timeScale=1 (actual={Time.timeScale})");
+            Check(!engine.State.GameOver && !hud.endRunPanel.activeSelf, "EndRunModal closed & GameOver cleared after restart");
+            Check(engine.State.Day == 1 && ctrl.SwordLocation == SwordCarryLocation.OnSwordRack && hud.touchLookPad.RaycastEnabled,
+                $"EndRunModal Restart started clean Day 1 run with controls restored (day={engine.State.Day}, loc={ctrl.SwordLocation})");
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
+        }
+
+        [MenuItem("ForgeTax/Capture v21 20:9 Verification Shots")]
+        public static void CaptureV21Shots()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            const int W = 1600;
+            const int H = 720;
+            const string shotDir = "/workspace/forge-fix-round/v21_shots";
+            Directory.CreateDirectory(shotDir);
+
+            Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
+            ForgeGameController ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>(true);
+            MinimalHudController hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>(true);
+            WorkshopCameraRig camRig = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true);
+            Camera mainCam = Camera.main ?? UnityEngine.Object.FindObjectOfType<Camera>();
+            if (hudCanvas == null || ctrl == null || hud == null || camRig == null || mainCam == null)
+                throw new Exception("[V21Shots] Missing core scene components");
+
+            var origMode = hudCanvas.renderMode;
+            var origCam = hudCanvas.worldCamera;
+            var origPlane = hudCanvas.planeDistance;
+
+            RenderTexture rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.antiAliasing = 4;
+            mainCam.targetTexture = rt;
+            mainCam.aspect = (float)W / H;
+
+            hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+            hudCanvas.worldCamera = mainCam;
+            hudCanvas.planeDistance = 0.5f;
+
+            void Snap(string fileName)
+            {
+                Canvas.ForceUpdateCanvases();
+                mainCam.Render();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+                byte[] jpg = tex.EncodeToJPG(82);
+                UnityEngine.Object.DestroyImmediate(tex);
+                string outPath = Path.Combine(shotDir, fileName);
+                File.WriteAllBytes(outPath, jpg);
+                Debug.Log($"[V21Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
+            }
+
+            // Initialize fresh run
+            var engine = new ForgeEngine(new SystemRng(42));
+            hud.Bind(ctrl);
+            hud.ApplySafeArea();
+            ctrl.InitializeForProbe(engine);
+
+            // Shot 1: Day 1 Step 3/4 — holding sword facing North Anvil with gold crosshair ring, hover tag, warm-gold anvil highlight, and diamond beacon!
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            ctrl.OnPickUpSwordFromRack();
+            camRig.transform.position = new Vector3(-0.74f, 1.66f, 0.72f);
+            camRig.transform.rotation = Quaternion.Euler(14f, 0f, 0f);
+            var anvilWi = GameObject.Find("Anvil_InteractHit")?.GetComponent<WorkshopInteractable>();
+            ctrl.SetContextualTargetsForTest(anvilWi, anvilWi);
+            hud.Refresh(engine, WorkshopStation.AnvilAndProbBoard);
+            ctrl.UpdateOnboardingGuidanceVisuals();
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("01_onboarding_hover_anvil.jpg");
+
+            // Shot 2: Immediately after clicking Restart — clean Day 1 spawn facing Starter Relic Shelf with [1/5] banner, diamond beacon, ☰ menu button, and Toast!
+            ctrl.OnRestartRunClicked();
+            // Clear black fade overlay so the screenshot shows the crisp post-restart Day 1 frame
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            ctrl.RefreshAll();
+            Snap("02_post_restart_clean_day1.jpg");
+
+            mainCam.targetTexture = null;
+            hudCanvas.renderMode = origMode;
+            hudCanvas.worldCamera = origCam;
+            hudCanvas.planeDistance = origPlane;
+            UnityEngine.Object.DestroyImmediate(rt);
         }
 
         private static void Finish()

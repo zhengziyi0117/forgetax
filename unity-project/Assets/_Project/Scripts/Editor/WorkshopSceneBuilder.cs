@@ -421,6 +421,7 @@ namespace ForgeTax.Editor
             controller.minimalHud = hud;
             controller.relicTriggerPopups = relicPopups;
             controller.adService = adService;
+            controller.hoverAndBeacon = managerObj.AddComponent<WorkshopHoverAndBeacon>();
 
             // Save scene & add to EditorBuildSettings
 
@@ -1063,35 +1064,78 @@ namespace ForgeTax.Editor
             floatZoneImg.color = new Color(0f, 0f, 0f, 0f);
             floatZoneImg.raycastTarget = true;
             FloatingJoystickZone floatZone = floatZoneObj.AddComponent<FloatingJoystickZone>();
+            hud.floatingJoystickZone = floatZone;
 
             Sprite joyRingSprite = LoadUiSprite("Assets/_Project/Resources/UI/JoystickRing.png");
             Sprite joyKnobSprite = LoadUiSprite("Assets/_Project/Resources/UI/JoystickKnob.png");
             Sprite crosshairSprite = LoadUiSprite("Assets/_Project/Resources/UI/CrosshairDot.png");
 
-            // 1. Subtle tiny circular aim crosshair dot (non-raycast; scales & warms when aiming at a 3D interactable)
+            // 1. Subtle pale-yellow circular aim crosshair dot -> morphs into crisp bright-gold ring on hover
             GameObject crosshairObj = CreateUiRect("CenterCrosshair", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(13, 13), new Vector2(0.5f, 0.5f));
             Image crosshairImg = crosshairObj.AddComponent<Image>();
             crosshairImg.sprite = crosshairSprite;
-            crosshairImg.color = new Color(1f, 1f, 1f, 0.55f);
+            crosshairImg.color = new Color(1f, 0.96f, 0.80f, 0.65f);
             crosshairImg.raycastTarget = false;
             hud.crosshairImage = crosshairImg;
             hud.crosshairRect = crosshairObj.GetComponent<RectTransform>();
+            hud.crosshairDotSprite = crosshairSprite;
+            hud.crosshairRingSprite = joyRingSprite;
 
-            // 2. Compact aim prompt pill just below center crosshair (non-raycast)
-            GameObject aimPrompt = CreateUiRect("AimPromptPill", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -46), new Vector2(540, 44), new Vector2(0.5f, 0.5f));
+            // 2. Compact 1-line hover tag right below center crosshair (non-raycast, zero overlap)
+            GameObject aimPrompt = CreateUiRect("AimPromptPill", canvasObj.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -40), new Vector2(360, 34), new Vector2(0.5f, 0.5f));
             Image aimBg = aimPrompt.AddComponent<Image>();
-            aimBg.color = new Color(0.05f, 0.06f, 0.10f, 0.78f);
+            aimBg.color = new Color(0.05f, 0.06f, 0.09f, 0.78f);
             aimBg.raycastTarget = false;
+            Outline aimOutline = aimPrompt.AddComponent<Outline>();
+            aimOutline.effectColor = new Color(0.76f, 0.62f, 0.30f, 0.65f);
+            aimOutline.effectDistance = new Vector2(1f, -1f);
             hud.aimPromptRoot = aimPrompt;
-            hud.aimPromptText = AddText(aimPrompt.transform, "AimPromptText", "", font, 18, TextAnchor.MiddleCenter, new Color(1f, 0.90f, 0.45f), Vector2.zero, new Vector2(516, 38));
+            hud.aimPromptText = AddText(aimPrompt.transform, "AimPromptText", "", font, 16, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.44f), Vector2.zero, new Vector2(340, 28));
             hud.aimPromptText.raycastTarget = false;
             hud.aimPromptText.resizeTextForBestFit = true;
-            hud.aimPromptText.resizeTextMinSize = 13;
-            hud.aimPromptText.resizeTextMaxSize = 18;
+            hud.aimPromptText.resizeTextMinSize = 12;
+            hud.aimPromptText.resizeTextMaxSize = 16;
             aimPrompt.SetActive(false);
 
+            // 2b. Lightweight semi-transparent Day-1 off-screen direction arrows (non-raycast)
+            GameObject leftArrowObj = CreateUiRect("LeftTurnArrow", canvasObj.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(34f, 24f), new Vector2(44f, 56f), new Vector2(0.5f, 0.5f));
+            Text leftArrowTxt = leftArrowObj.AddComponent<Text>();
+            leftArrowTxt.font = font;
+            leftArrowTxt.text = "◀";
+            leftArrowTxt.fontSize = 30;
+            leftArrowTxt.alignment = TextAnchor.MiddleCenter;
+            leftArrowTxt.color = new Color(1f, 0.84f, 0.40f, 0.72f);
+            leftArrowTxt.raycastTarget = false;
+            leftArrowObj.SetActive(false);
+            hud.leftTurnArrow = leftArrowObj;
+
+            GameObject rightArrowObj = CreateUiRect("RightTurnArrow", canvasObj.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-34f, 24f), new Vector2(44f, 56f), new Vector2(0.5f, 0.5f));
+            Text rightArrowTxt = rightArrowObj.AddComponent<Text>();
+            rightArrowTxt.font = font;
+            rightArrowTxt.text = "▶";
+            rightArrowTxt.fontSize = 30;
+            rightArrowTxt.alignment = TextAnchor.MiddleCenter;
+            rightArrowTxt.color = new Color(1f, 0.84f, 0.40f, 0.72f);
+            rightArrowTxt.raycastTarget = false;
+            rightArrowObj.SetActive(false);
+            hud.rightTurnArrow = rightArrowObj;
+
+            // 2c. Top-Left Menu button (☰, 46x44px, 100% clear of WeChat top-right capsule)
+            GameObject menuBtnObj = CreateUiRect("TopLeftMenuBtn", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -14), new Vector2(46, 44), new Vector2(0, 1));
+            Image menuBtnImg = menuBtnObj.AddComponent<Image>();
+            menuBtnImg.color = new Color(0.10f, 0.10f, 0.12f, 0.84f);
+            Outline menuBtnOutline = menuBtnObj.AddComponent<Outline>();
+            menuBtnOutline.effectColor = new Color(0.68f, 0.58f, 0.38f, 0.85f);
+            menuBtnOutline.effectDistance = new Vector2(1.2f, -1.2f);
+            Button menuBtn = menuBtnObj.AddComponent<Button>();
+            menuBtn.targetGraphic = menuBtnImg;
+            menuBtnObj.AddComponent<ButtonPressFeedback>();
+            AddText(menuBtnObj.transform, "Label", "☰", font, 22, TextAnchor.MiddleCenter, new Color(0.98f, 0.90f, 0.70f), Vector2.zero, new Vector2(40, 36));
+            hud.menuButton = menuBtn;
+            hud.menuButtonRect = menuBtnObj.GetComponent<RectTransform>();
+
             // 3. Top-Left compact auto-sized status pill (merges Day + Station + Gold + Relics + Rage so Top-Right stays 100% empty for WeChat capsule!)
-            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -18), new Vector2(460, 36), new Vector2(0, 1));
+            GameObject topBar = CreateUiRect("TopCornerStrip", canvasObj.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(78, -18), new Vector2(420, 36), new Vector2(0, 1));
             Image topBarBg = topBar.AddComponent<Image>();
             topBarBg.color = new Color(0.07f, 0.07f, 0.08f, 0.78f);
             Outline topBarBorder = topBar.AddComponent<Outline>();
@@ -1119,18 +1163,21 @@ namespace ForgeTax.Editor
             hud.stationNameText.raycastTarget = false;
             stationLbl.SetActive(false);
 
-            // 5. Slim Top-Center Guide Banner (high near top edge, NEVER touches WallProbBoard, auto-hides after picking starter relic)
-            GameObject bannerObj = CreateUiRect("StarterHintBanner", canvasObj.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(248, 34), new Vector2(0.5f, 1));
+            // 5. Slim Top-Center 5-Step Onboarding & Objective Banner (high near top edge, NEVER overlaps WallProbBoard)
+            GameObject bannerObj = CreateUiRect("StarterHintBanner", canvasObj.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(420, 36), new Vector2(0.5f, 1));
             Image bannerBg = bannerObj.AddComponent<Image>();
-            bannerBg.color = new Color(0.07f, 0.07f, 0.08f, 0.78f);
+            bannerBg.color = new Color(0.07f, 0.07f, 0.08f, 0.82f);
             Outline bannerBorder = bannerObj.AddComponent<Outline>();
-            bannerBorder.effectColor = new Color(0.62f, 0.56f, 0.44f, 0.85f);
+            bannerBorder.effectColor = new Color(0.70f, 0.60f, 0.40f, 0.88f);
             bannerBorder.effectDistance = new Vector2(1.2f, -1.2f);
             bannerBg.raycastTarget = false;
             hud.topBannerRect = bannerObj.GetComponent<RectTransform>();
             hud.starterHintBanner = bannerObj;
-            hud.starterHintBannerText = AddText(bannerObj.transform, "StarterHintText", "前往遗物台 · 3选1", font, 16, TextAnchor.MiddleCenter, new Color(0.98f, 0.89f, 0.56f), Vector2.zero, new Vector2(232, 28));
+            hud.starterHintBannerText = AddText(bannerObj.transform, "StarterHintText", "[1/5] 选 1 件免费初始遗物", font, 16, TextAnchor.MiddleCenter, new Color(0.99f, 0.89f, 0.54f), Vector2.zero, new Vector2(400, 30));
             hud.starterHintBannerText.raycastTarget = false;
+            hud.starterHintBannerText.resizeTextForBestFit = true;
+            hud.starterHintBannerText.resizeTextMinSize = 12;
+            hud.starterHintBannerText.resizeTextMaxSize = 16;
 
             // 6. Bottom-Left Low-Saturation Translucent Circular Joystick resting in the thumb zone at (210,175) + left-half dynamic floating touch
             GameObject joyBgObj = CreateUiRect("MobileVirtualJoystick", canvasObj.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(210, 175), new Vector2(140, 140), new Vector2(0.5f, 0.5f));
@@ -1253,6 +1300,21 @@ namespace ForgeTax.Editor
             hud.endRunPrimaryButton = CreateButton(hud.endRunPanel.transform, "EndRunPrimaryBtn", "继续", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-148, -74), new Vector2(270, 62), new Color(0.20f, 0.52f, 0.26f, 0.96f), out hud.endRunPrimaryLabel);
             hud.endRunRestartButton = CreateButton(hud.endRunPanel.transform, "EndRunRestartBtn", "开启新轮回", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(156, -74), new Vector2(240, 62), new Color(0.32f, 0.22f, 0.22f, 0.96f), out _);
             hud.endRunPanel.SetActive(false);
+
+            // Modal E: Compact In-Run Menu (Restart with 1-tap confirm + Audio/BGM toggle + Resume)
+            hud.menuPanel = CreateModalBox(canvasObj.transform, "MenuModal", "工坊菜单", font, new Vector2(460, 310));
+            hud.menuRestartButton = CreateButton(hud.menuPanel.transform, "MenuRestartBtn", "重新开始本局", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 42), new Vector2(320, 56), new Color(0.58f, 0.22f, 0.16f, 0.96f), out hud.menuRestartLabel);
+            hud.menuAudioToggleButton = CreateButton(hud.menuPanel.transform, "MenuAudioToggleBtn", "音效 / BGM：开", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -28), new Vector2(320, 54), new Color(0.18f, 0.22f, 0.28f, 0.96f), out hud.menuAudioToggleLabel);
+            hud.menuCloseButton = CreateButton(hud.menuPanel.transform, "MenuCloseBtn", "继续游戏", font, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -98), new Vector2(240, 50), new Color(0.24f, 0.36f, 0.24f, 0.96f), out _);
+            hud.menuPanel.SetActive(false);
+
+            // Full-screen black fade overlay for crisp 0.35s Restart transition (non-raycast)
+            GameObject fadeObj = CreateUiRect("RestartFadeOverlay", canvasObj.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
+            Image fadeImg = fadeObj.AddComponent<Image>();
+            fadeImg.color = new Color(0f, 0f, 0f, 0f);
+            fadeImg.raycastTarget = false;
+            fadeObj.SetActive(false);
+            hud.fadeOverlayImage = fadeImg;
 
             return hud;
         }
@@ -1477,6 +1539,7 @@ namespace ForgeTax.Editor
             img.color = bgColor;
             Button btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            go.AddComponent<ButtonPressFeedback>();
             labelText = AddText(go.transform, "Label", label, font, 18, TextAnchor.MiddleCenter, Color.white, Vector2.zero, size - new Vector2(12, 8));
             return btn;
         }
