@@ -7,7 +7,9 @@ using WeChatWASM;
 namespace ForgeTax.Platform
 {
     /// <summary>
-    /// WeChat Mini Game (AppID: wx8e52128359dceac9) optional IAA Rewarded Video Ad wrapper.
+    /// WeChat Mini Game (AppID: wx8e52128359dceac9) official WXSDK bootstrapper + IAA Rewarded Video Ad wrapper.
+    /// Verified against com.qq.weixin.minigame (Runtime/WXBase.cs):
+    ///   WX.InitSDK(Action&lt;int&gt;), WX.CreateRewardedVideoAd(WXCreateRewardedVideoAdParam).
     /// Falls back to an instant mock reward in Unity Editor so the full loop is testable locally.
     /// </summary>
     public sealed class WeChatAdService : MonoBehaviour, IAdService
@@ -17,16 +19,25 @@ namespace ForgeTax.Platform
         [SerializeField] private string _rageForgiveAdUnitId = "adunit-rage-placeholder";
         [SerializeField] private string _bonusGoldAdUnitId = "adunit-gold-placeholder";
 
-        public bool IsSupported
+        private static bool _sdkInitialized;
+
+        public bool IsSupported => true;
+
+        private void Awake()
         {
-            get
-            {
+            EnsureSdkInitialized();
+        }
+
+        public static void EnsureSdkInitialized()
+        {
+            if (_sdkInitialized) return;
+            _sdkInitialized = true;
 #if WEIXINMINIGAME && !UNITY_EDITOR
-                return true;
-#else
-                return true; // Editor mock fallback enabled
+            WX.InitSDK((int code) =>
+            {
+                Debug.Log("[WeChatAdService] WX.InitSDK finished, code=" + code);
+            });
 #endif
-            }
         }
 
         private string GetAdUnitId(AdPlacement placement)
@@ -42,6 +53,7 @@ namespace ForgeTax.Platform
 
         public void ShowRewardedVideo(AdPlacement placement, Action onRewarded, Action<string> onFailedOrClosed = null)
         {
+            EnsureSdkInitialized();
 #if WEIXINMINIGAME && !UNITY_EDITOR
             string unitId = GetAdUnitId(placement);
             try

@@ -20,6 +20,9 @@ namespace ForgeTax.Editor
         private const string ScenePath = "Assets/_Project/Scenes/WorkshopMain.unity";
         private const string SettingsDir = "Assets/_Project/Settings";
         private const string MaterialsDir = "Assets/_Project/Materials";
+        private const string TexturesDir = "Assets/_Project/Textures";
+        private const string ModelsDir = "Assets/_Project/Models";
+        private const string ConfigDir = "Assets/_Project/Config";
 
         [MenuItem("ForgeTax/1. 一键生成工坊主场景 (Build Workshop Scene)", false, 1)]
         public static void BuildWorkshopScene()
@@ -48,6 +51,7 @@ namespace ForgeTax.Editor
             Material matFurnaceGlow = CreateUrpMaterial("Mat_FurnaceEmbers", new Color(0.95f, 0.30f, 0.05f), 0.0f, 0.1f, new Color(1f, 0.35f, 0.06f) * 2.5f);
             Material matDragonRed = CreateUrpMaterial("Mat_DragonRed", new Color(0.85f, 0.05f, 0.05f), 0.0f, 0.4f, new Color(1f, 0.08f, 0.05f) * 2.5f);
             Material matVendingBody = CreateUrpMaterial("Mat_VendingIndustrial", new Color(0.18f, 0.24f, 0.26f), 0.65f, 0.40f);
+            Material matGhost = CreateUrpMaterial("Mat_GhostMerchant", new Color(0.55f, 0.80f, 0.95f), 0.0f, 0.35f, new Color(0.35f, 0.65f, 0.85f) * 0.9f);
 
             // 1. Workshop Room Shell
             GameObject roomRoot = CreateAnchorRoot("WorkshopRoom", Vector3.zero, out GameObject roomPlaceholder);
@@ -193,6 +197,33 @@ namespace ForgeTax.Editor
             controller.adService = adService;
 
             // Save scene & add to EditorBuildSettings
+
+            // Auto-bind all 8 sculpted OBJ 3D models from Assets/_Project/Models/ (with AssetSwapAnchor preserved)
+            var stationBindings = new (string objName, string modelFile, Material mat)[]
+            {
+                ("Anvil", "Anvil.obj", matIron),
+                ("Sword", "Sword.obj", matBlade),
+                ("Hammer", "Hammer.obj", matIron),
+                ("Furnace", "Furnace.obj", matStone),
+                ("DragonBars", "DragonBars.obj", matIron),
+                ("TributeBell", "TributeBell.obj", matBrass),
+                ("VendingMachine", "VendingMachine.obj", matVendingBody),
+                ("GhostMerchant", "GhostMerchant.obj", matGhost)
+            };
+            foreach (var b in stationBindings)
+            {
+                var go = GameObject.Find(b.objName);
+                if (go != null)
+                {
+                    var inst = TryAttachObjModel(go.transform, b.modelFile, b.mat, Vector3.zero, Vector3.zero, Vector3.one);
+                    var anchor = go.GetComponent<AssetSwapAnchor>();
+                    if (inst != null && anchor != null && anchor.placeholderRoot != null)
+                    {
+                        anchor.placeholderRoot.SetActive(false);
+                    }
+                }
+            }
+
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
@@ -569,6 +600,134 @@ namespace ForgeTax.Editor
             }
             AssetDatabase.CreateAsset(mat, path);
             return mat;
+        }
+
+
+        [MenuItem("ForgeTax/3. 写入微信小游戏转换配置 (wx8e52128359dceac9)")]
+        public static void ConfigureWeChatMiniGamePreset()
+        {
+            EnsureFolder(ConfigDir);
+            PlayerSettings.companyName = "ForgeTax";
+            PlayerSettings.productName = ForgeData.GameTitle;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.defaultWebScreenWidth = 1280;
+            PlayerSettings.defaultWebScreenHeight = 720;
+
+            string defines = PlayerSettings.GetScriptingDefineSymbolsForGroup(BuildTargetGroup.WebGL);
+            if (string.IsNullOrEmpty(defines)) defines = "WEIXINMINIGAME";
+            else if (!defines.Contains("WEIXINMINIGAME")) defines += ";WEIXINMINIGAME";
+            PlayerSettings.SetScriptingDefineSymbolsForGroup(BuildTargetGroup.WebGL, defines);
+
+            string cfgJson = "{\n" +
+                "  \"appId\": \"" + ForgeData.WeChatAppId + "\",\n" +
+                "  \"projectName\": \"" + ForgeData.GameTitle + "\",\n" +
+                "  \"orientation\": \"landscape\",\n" +
+                "  \"resolution\": \"1280x720\",\n" +
+                "  \"upmPackage\": \"com.qq.weixin.minigame\",\n" +
+                "  \"upmUrl\": \"https://github.com/wechat-miniprogram/minigame-tuanjie-transform-sdk.git\",\n" +
+                "  \"scriptingDefine\": \"WEIXINMINIGAME\"\n" +
+                "}\n";
+            File.WriteAllText(ConfigDir + "/WeChatMiniGameConfig.json", cfgJson);
+
+            // If com.qq.weixin.minigame Editor assembly is loaded, pre-populate WXConvertCore.config via reflection
+            try
+            {
+                var convType = System.Type.GetType("WeChatWASM.WXConvertCore, wx-editor")
+                            ?? System.Type.GetType("WeChatWASM.WXConvertCore, Assembly-CSharp-Editor");
+                if (convType != null)
+                {
+                    var cfgProp = convType.GetProperty("config", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    object cfg = cfgProp != null ? cfgProp.GetValue(null) : null;
+                    if (cfg != null)
+                    {
+                        var projField = cfg.GetType().GetField("ProjectConf");
+                        object proj = projField != null ? projField.GetValue(cfg) : null;
+                        if (proj != null)
+                        {
+                            var appidF = proj.GetType().GetField("Appid");
+                            if (appidF != null) appidF.SetValue(proj, ForgeData.WeChatAppId);
+                            var nameF = proj.GetType().GetField("projectName");
+                            if (nameF != null) nameF.SetValue(proj, ForgeData.GameTitle);
+                            EditorUtility.SetDirty((UnityEngine.Object)cfg);
+                        }
+                    }
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.Log("[ForgeTax] WXConvertCore reflection note: " + ex.Message);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[ForgeTax] 已写入微信小游戏转换预设: AppID=" + ForgeData.WeChatAppId + ", 横屏 1280x720, WEIXINMINIGAME 宏已启用。");
+        }
+
+        private static Texture2D LoadPbrTexture(string fileName, bool isNormalMap)
+        {
+            string path = TexturesDir + "/" + fileName;
+            if (isNormalMap)
+            {
+                var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (importer != null && importer.textureType != TextureImporterType.NormalMap)
+                {
+                    importer.textureType = TextureImporterType.NormalMap;
+                    importer.SaveAndReimport();
+                }
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        private static void BindPbrMaps(Material mat, string prefix, float metallic, float smoothness, Vector2 tiling)
+        {
+            if (mat == null) return;
+            Texture2D albedo = LoadPbrTexture(prefix + "_albedo.jpg", false);
+            Texture2D normal = LoadPbrTexture(prefix + "_normal.jpg", true);
+            if (albedo != null)
+            {
+                if (mat.HasProperty("_BaseMap")) { mat.SetTexture("_BaseMap", albedo); mat.SetTextureScale("_BaseMap", tiling); }
+                if (mat.HasProperty("_MainTex")) { mat.SetTexture("_MainTex", albedo); mat.SetTextureScale("_MainTex", tiling); }
+            }
+            if (normal != null && mat.HasProperty("_BumpMap"))
+            {
+                mat.EnableKeyword("_NORMALMAP");
+                mat.SetTexture("_BumpMap", normal);
+                if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 1.15f);
+            }
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            EditorUtility.SetDirty(mat);
+        }
+
+        private static GameObject TryAttachObjModel(Transform parent, string objFileName, Material fallbackMat, Vector3 localPos, Vector3 localEuler, Vector3 localScale)
+        {
+            string path = ModelsDir + "/" + objFileName;
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab == null) return null;
+            GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            if (inst == null) inst = UnityEngine.Object.Instantiate(prefab, parent);
+            inst.name = Path.GetFileNameWithoutExtension(objFileName) + "_Model";
+            inst.transform.localPosition = localPos;
+            inst.transform.localEulerAngles = localEuler;
+            inst.transform.localScale = localScale;
+            if (fallbackMat != null)
+            {
+                foreach (var r in inst.GetComponentsInChildren<MeshRenderer>())
+                {
+                    r.sharedMaterial = fallbackMat;
+                }
+            }
+            // Attach to AssetSwapAnchor on parent if present so user can still 1-click swap later
+            var anchor = parent.GetComponent<AssetSwapAnchor>();
+            if (anchor != null)
+            {
+                anchor.customModelPrefab = prefab;
+            }
+            return inst;
         }
 
         private static void EnsureFolder(string assetPath)

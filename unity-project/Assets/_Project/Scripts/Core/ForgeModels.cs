@@ -36,7 +36,8 @@ namespace ForgeTax.Core
         Shield,
         Fallback,
         Frenzy,
-        Econ
+        Deck,
+        Duplicate
     }
 
     public interface IRng
@@ -112,6 +113,8 @@ namespace ForgeTax.Core
         public RelicArchetype Archetype;
         public RelicRarity Rarity;
         public int CostSwords;
+        public int UnlockDay;
+        public bool IsOriginal;
         public string Icon;
         public string ShortDesc;
         public string Description;
@@ -122,6 +125,8 @@ namespace ForgeTax.Core
             RelicArchetype archetype,
             RelicRarity rarity,
             int costSwords,
+            int unlockDay,
+            bool isOriginal,
             string icon,
             string shortDesc,
             string description)
@@ -131,6 +136,8 @@ namespace ForgeTax.Core
             Archetype = archetype;
             Rarity = rarity;
             CostSwords = costSwords;
+            UnlockDay = unlockDay;
+            IsOriginal = isOriginal;
             Icon = icon;
             ShortDesc = shortDesc;
             Description = description;
@@ -173,14 +180,19 @@ namespace ForgeTax.Core
         public int Id;
         public int Level;
         public int BaseValue;
+        public double FlatBonusValue;
         public double GreatMult = 1.0;
+        public double ValueMult = 1.0;
         public int Strikes;
         public bool Preheated;
         public int PreheatLeft;
         public int FrenzyPips;
         public int DamageStacks;
-        public bool PainBuff;
+        public int StoredGreatLevels;
+        public int ConsecutiveSuccesses;
+        public bool PhoenixAshUsed;
         public bool UnyieldingUsed;
+        public bool HungryMolarBuff;
         public long PeakValue;
         public bool OnAltar;
         public bool Inherited;
@@ -192,14 +204,19 @@ namespace ForgeTax.Core
                 Id = Id,
                 Level = Level,
                 BaseValue = BaseValue,
+                FlatBonusValue = FlatBonusValue,
                 GreatMult = GreatMult,
+                ValueMult = ValueMult,
                 Strikes = Strikes,
                 Preheated = Preheated,
                 PreheatLeft = PreheatLeft,
                 FrenzyPips = FrenzyPips,
                 DamageStacks = DamageStacks,
-                PainBuff = PainBuff,
+                StoredGreatLevels = StoredGreatLevels,
+                ConsecutiveSuccesses = ConsecutiveSuccesses,
+                PhoenixAshUsed = PhoenixAshUsed,
                 UnyieldingUsed = UnyieldingUsed,
+                HungryMolarBuff = HungryMolarBuff,
                 PeakValue = PeakValue,
                 OnAltar = OnAltar,
                 Inherited = Inherited
@@ -270,6 +287,7 @@ namespace ForgeTax.Core
         public int SwordId;
         public int Level;
         public long PeakValue;
+        public bool InFrenzy;
     }
 
     [Serializable]
@@ -284,6 +302,8 @@ namespace ForgeTax.Core
         public bool WireSheathUsedToday;
         public int TwinCountToday;
         public int PendingInheritLevel;
+        public int PendingInheritPips;
+        public bool PendingHungryMolar;
         public FrenzyState Frenzy = new FrenzyState();
     }
 
@@ -326,6 +346,10 @@ namespace ForgeTax.Core
         public int TwinCountToday;
         public int SmithWillLeft = 2;
         public int PendingInheritLevel;
+        public int PendingInheritPips;
+        public bool PendingHungryMolar;
+        public bool TwinMoldUsedToday;
+        public bool MirrorAnvilUsedRun;
 
         public Dictionary<string, int> Items = new Dictionary<string, int>();
         public FrenzyState Frenzy = new FrenzyState();

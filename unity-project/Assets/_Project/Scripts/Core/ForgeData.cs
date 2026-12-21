@@ -4,14 +4,14 @@ using System.Collections.Generic;
 namespace ForgeTax.Core
 {
     /// <summary>
-    /// Verified ForgeTax (铸剑纳贡) numerical tables, relics, Ghost Merchant items, and Boss constants.
-    /// Exact match with docs/forgetax_data.md and minigame/src/data.js.
+    /// 1:1 Verified ForgeTax (铸剑纳贡) numerical tables, all 24 original relics (+ 2 duplication relics),
+    /// Ghost Merchant items, and Day-24 Dragon Boss constants.
+    /// Digit-for-digit match with docs/forgetax_data.md.
     /// </summary>
     public static class ForgeData
     {
         public const int BaseSwordValue = 320;
         public const double BaseValueMult = 1.5;
-        public const double RoyalSealValueMult = 1.56;
         public const double GreatSuccessMult = 2.5;
         public const int MaxRelicSlots = 8;
         public const int MaxDragonRage = 3;
@@ -22,11 +22,13 @@ namespace ForgeTax.Core
         public const int DailyMorningSwords = 3;
         public const int DragonBossMaxHp = 4000;
         public const int PlayerBossMaxHp = 1000;
+        public const int GlassHourglassGreatLevels = 3; // Configurable: 3 per relic list (5 per frenzy guide)
         public const string WeChatAppId = "wx8e52128359dceac9";
         public const string GameTitle = "铁匠造剑铺";
 
         /// <summary>
         /// Exact 31-row 1000-ticket probability table (+0 to +30). Every row sums to 1000.
+        /// Base non-destroy deck ratio is 3:5:11:2 (21 tickets).
         /// </summary>
         public static readonly TicketRow[] BaseTicketTable = new TicketRow[]
         {
@@ -66,90 +68,121 @@ namespace ForgeTax.Core
         /// <summary>Zero-shatter tickets used during Preheat and Frenzy (3:5:11:2 ratio).</summary>
         public static readonly TicketRow ZeroShatterTickets = new TicketRow(0, 143, 238, 524, 95);
 
-        /// <summary>Verified 24-day Dragon Tribute targets (Day 1 = 1,800 -> Day 8 = 13,200 -> Day 16 = 400,000 -> Day 24 = 4,000,000).</summary>
+        /// <summary>Verified 24-day Dragon Tribute targets (Day 1 = 1,800 -> Day 24 = 4,000,000).</summary>
         public static readonly long[] DailyTributes = new long[]
         {
             1800,    // Day 1
             2100,    // Day 2
             2600,    // Day 3 (Ghost Merchant)
-            3350,    // Day 4
-            4350,    // Day 5
-            5700,    // Day 6 (Ghost Merchant)
-            8700,    // Day 7
-            13200,   // Day 8 (Checkpoint 1)
-            21000,   // Day 9 (Ghost Merchant)
-            32000,   // Day 10
-            49000,   // Day 11
-            75000,   // Day 12 (Ghost Merchant)
-            115000,  // Day 13
-            175000,  // Day 14
-            265000,  // Day 15 (Ghost Merchant)
-            400000,  // Day 16 (Checkpoint 2)
-            580000,  // Day 17
-            800000,  // Day 18 (Ghost Merchant)
-            1100000, // Day 19
-            1450000, // Day 20
-            1900000, // Day 21 (Ghost Merchant)
-            2450000, // Day 22
-            3150000, // Day 23
-            4000000  // Day 24 (Final Tribute -> Dragon Boss)
+            3400,    // Day 4
+            4600,    // Day 5
+            6400,    // Day 6 (Ghost Merchant)
+            9200,    // Day 7
+            13200,   // Day 8
+            24000,   // Day 9 (Ghost Merchant)
+            39000,   // Day 10
+            64000,   // Day 11
+            98000,   // Day 12 (Ghost Merchant)
+            148000,  // Day 13
+            215000,  // Day 14
+            300000,  // Day 15 (Ghost Merchant)
+            400000,  // Day 16
+            550000,  // Day 17
+            750000,  // Day 18 (Ghost Merchant)
+            1000000, // Day 19
+            1300000, // Day 20
+            1700000, // Day 21 (Ghost Merchant)
+            2250000, // Day 22
+            3000000, // Day 23
+            4000000  // Day 24 (Ghost Merchant + Dragon Boss Finale)
         };
 
-        /// <summary>20 verified relics across 5 archetypes (4 each).</summary>
+        /// <summary>
+        /// All 24 original Steam ForgeTax relics (exact IDs, official Simplified Chinese names,
+        /// rarities, sword-coin costs &amp; unlock days) + 2 duplication relics (26 total).
+        /// </summary>
         public static readonly RelicDef[] Relics = new RelicDef[]
         {
-            // Damage archetype (损伤流)
-            new RelicDef("cracked_joint", "开裂的接合片", RelicArchetype.Damage, RelicRarity.Rare, 1, "裂",
-                "损伤降破坏率15%(上限60%)", "当前剑每受1次损伤，其破坏率相对降低15%（最高4层共-60%）。"),
-            new RelicDef("giant_spine", "巨人脊骨", RelicArchetype.Damage, RelicRarity.Legendary, 2, "脊",
-                "每2次损伤存1盾免碎转损伤", "每累计触发2次损伤，储存1层脊骨盾（上限3层），抵挡下次破坏并转为损伤。"),
-            new RelicDef("split_crown", "裂冠", RelicArchetype.Damage, RelicRarity.Rare, 1, "冠",
-                "损伤返还50%基础价值金币", "锻打触发损伤掉级时，立即返还该剑基础价值50%的金币。"),
-            new RelicDef("pain_temper", "败王玉玺", RelicArchetype.Damage, RelicRarity.Rare, 1, "玺",
-                "损伤后下锤大成功+120签", "剑胚触发损伤后，该剑下一锤大成功签牌+120（+12.0%）。"),
+            // --- 损伤流 (Damage Archetype) ---
+            new RelicDef("patched_apron", "补过的围裙", RelicArchetype.Damage, RelicRarity.Common, 1, 2, true, "裙",
+                "损伤剑值+300G", "每次损伤：剑值固定 +300 G。"),
+            new RelicDef("cracked_splice", "开裂的接合片", RelicArchetype.Damage, RelicRarity.Rare, 2, 2, true, "裂",
+                "损伤叠减破坏率", "每次损伤使本剑破坏率相对 -15%，最多叠加 4 层（-60%）。"),
+            new RelicDef("unbroken_oath", "不屈誓言", RelicArchetype.Damage, RelicRarity.Rare, 2, 2, true, "誓",
+                "损伤70%+1级", "每次损伤有 70% 概率反而 +1 级（不掉级）。"),
+            new RelicDef("cracked_crown", "裂冠", RelicArchetype.Damage, RelicRarity.Rare, 1, 2, true, "冠",
+                "掉级返50%价值", "损伤掉级时，把损失等级对应价值的 50% 作为固定加值返还到剑上（+0 无效）。"),
+            new RelicDef("defeated_kings_seal", "败王玉玺", RelicArchetype.Damage, RelicRarity.Rare, 2, 8, true, "玺",
+                "损伤蓄大成功级", "每次损伤为下一次大成功储存 +1 级（无上限）；存满 ≥10 级时该剑大成功签 +4，大成功后清空。"),
+            new RelicDef("abyssal_pearl", "深海之珠", RelicArchetype.Damage, RelicRarity.Legendary, 4, 8, true, "珠",
+                "损伤签+4成功-4", "基础牌组改造：损伤签 +4，成功签 -4（3→7 / 11→7）。"),
 
-            // Shield archetype (保碎流)
-            new RelicDef("unyielding_stone", "不倒基石", RelicArchetype.Shield, RelicRarity.Legendary, 2, "基",
-                "每把新剑首次破坏转维持", "每把剑首次触发破坏时，强制免碎并转为维持。"),
-            new RelicDef("wire_sheath", "铁丝缠鞘", RelicArchetype.Shield, RelicRarity.Rare, 2, "鞘",
-                "每日首碎抵消并+1级", "每天首次触发破坏被完全抵消，并使该剑逆势强化+1级。"),
-            new RelicDef("ember_armor", "余烬护甲", RelicArchetype.Shield, RelicRarity.Common, 1, "烬",
-                "熔炉预热免碎+2锤(共5锤)", "熔炉预热提供的免碎保护从前3锤提升至前5锤。"),
-            new RelicDef("steady_anvil", "黑色绳结", RelicArchetype.Shield, RelicRarity.Common, 1, "结",
-                "基础破坏签牌-60转维持", "所有锻打的基础破坏签牌-60（-6.0%），转移至维持。"),
+            // --- 保碎流 (Shield Archetype) ---
+            new RelicDef("black_knot", "黑色绳结", RelicArchetype.Shield, RelicRarity.Common, 1, 2, true, "结",
+                "破坏率-15%", "所有剑的破坏率相对 -15%。"),
+            new RelicDef("iron_comb", "铁梳", RelicArchetype.Shield, RelicRarity.Common, 1, 2, true, "梳",
+                "基础破坏签-1", "基础破坏签 -1（约减少 4.8% 绝对破坏率）。"),
+            new RelicDef("wirebound_scabbard", "铁丝缠鞘", RelicArchetype.Shield, RelicRarity.Rare, 2, 2, true, "鞘",
+                "每日首碎改损伤", "每天第一次破坏改为损伤（任意剑），每天重置。"),
+            new RelicDef("phoenix_ash", "凤凰之灰", RelicArchetype.Shield, RelicRarity.Rare, 3, 2, true, "凰",
+                "每剑免碎价值-30%", "每把剑一次：取消一次破坏，等级不变，剑值 -30%。"),
+            new RelicDef("unyielding_cornerstone", "不倒基石", RelicArchetype.Shield, RelicRarity.Legendary, 4, 8, true, "石",
+                "每剑首碎改损伤", "每把剑的第一次破坏改为损伤。"),
+            new RelicDef("giants_spine", "巨人脊骨", RelicArchetype.Shield, RelicRarity.Legendary, 4, 16, true, "骨",
+                "3伤存1护盾", "每累计 3 次损伤储存 1 次保护（最多存 1 次），将下次破坏改为损伤；保护触发的损伤不计充能。"),
 
-            // Fallback archetype (兜底流)
-            new RelicDef("undertaker_chalice", "送葬人的圣杯", RelicArchetype.Fallback, RelicRarity.Rare, 2, "杯",
-                "碎剑30%峰值价值计入贡额", "剑碎裂时，将其历史最高价值的30%直接计入今日纳贡额度。"),
-            new RelicDef("broken_excalibur", "折断的圣剑", RelicArchetype.Fallback, RelicRarity.Rare, 2, "圣",
-                "碎剑40%等级继承给下把新剑", "剑碎裂时，将其40%强化等级（至少+1）继承给下一把未敲新剑。"),
-            new RelicDef("ash_tax", "灰烬税契", RelicArchetype.Fallback, RelicRarity.Common, 1, "契",
-                "碎剑获20%峰值价值金币", "剑碎裂时，获得该剑历史最高价值20%的金币补偿。"),
-            new RelicDef("smith_will", "铁匠遗嘱", RelicArchetype.Fallback, RelicRarity.Common, 1, "嘱",
-                "缺口≤15%免怒气(局限2次)", "摇铃交贡时若缺口不超过15%，免除本次巨龙怒气（每局最多2次）。"),
+            // --- 兜底继承流 (Fallback / Inheritance Archetype) ---
+            new RelicDef("undertakers_chalice", "送葬人的圣杯", RelicArchetype.Fallback, RelicRarity.Rare, 1, 2, true, "杯",
+                "碎剑返30%残值", "剑破坏时，按其历史峰值剑值的 30% 计入本日贡品；入神期间破坏则 40%。"),
+            new RelicDef("broken_holy_sword", "折断的圣剑", RelicArchetype.Fallback, RelicRarity.Rare, 1, 2, true, "圣",
+                "碎剑传30%级+3充能", "破坏剑等级的 30% 传给下一把从未敲过的剑，并给它 3 格入神充能；与黎明之鞘同时持有时融合为「重获黎明的圣剑」。"),
+            new RelicDef("dawn_scabbard", "黎明之鞘", RelicArchetype.Fallback, RelicRarity.Legendary, 3, 8, true, "黎",
+                "碎剑传40%级+4充能", "破坏剑等级的 40% 传给下一把从未敲过的剑，并给它 4 格入神充能；与折断的圣剑融合后叠加为 70% + 7 格充能。"),
+            new RelicDef("hungry_molar", "饥饿臼齿", RelicArchetype.Fallback, RelicRarity.Common, 1, 2, true, "齿",
+                "+4碎下剑成功+6", "+4 及以上的剑破坏时，下一把未锻造的 +0 剑终生成功签 +6。"),
 
-            // Frenzy archetype (入神流)
-            new RelicDef("zealot_bellows", "余烬吊坠", RelicArchetype.Frenzy, RelicRarity.Rare, 2, "坠",
-                "入神充能减2锤(8锤触发)", "入神槽所需充能锤数由10锤降至8锤。"),
-            new RelicDef("focus_censer", "玻璃沙漏", RelicArchetype.Frenzy, RelicRarity.Rare, 1, "漏",
-                "入神时长+1.5秒(共5.5秒)", "入神狂敲持续时间从4.0秒延长至5.5秒。"),
-            new RelicDef("swift_arm", "完美魔力核", RelicArchetype.Frenzy, RelicRarity.Legendary, 1, "核",
-                "入神期间大成功+100签", "入神状态期间，大成功签牌+100（+10.0%）。"),
-            new RelicDef("star_hammer", "铃铛项圈", RelicArchetype.Frenzy, RelicRarity.Rare, 1, "铃",
-                "入神无损伤结束时+1级", "入神结束时，若期间未触发任何损伤，该剑额外+1级。"),
+            // --- 入神/大成功流 (Frenzy / Great Success Archetype) ---
+            new RelicDef("double_knot", "双重绳结", RelicArchetype.Frenzy, RelicRarity.Common, 1, 2, true, "双",
+                "连成偶数次x1.15", "连续第 2、4、6… 次成功/大成功：剑值 ×1.15（永久留在剑上）；维持/损伤/破坏重置计数。"),
+            new RelicDef("ember_locket", "余烬吊坠", RelicArchetype.Frenzy, RelicRarity.Rare, 2, 2, true, "烬",
+                "首锤+2入神充能", "每把剑第一次普通敲击额外 +2 入神充能（首锤计 3 格，8 锤即可入神）。"),
+            new RelicDef("glass_hourglass", "玻璃沙漏", RelicArchetype.Frenzy, RelicRarity.Rare, 2, 2, true, "漏",
+                "入神大成功+3级", "入神期间的大成功变为 +3 级（原作列表为 +3）。"),
+            new RelicDef("perfect_mana_core", "完美魔力核", RelicArchetype.Frenzy, RelicRarity.Legendary, 4, 8, true, "核",
+                "入神大成功签+10", "入神期间基础牌组大成功签 +10。"),
+            new RelicDef("bell_collar", "铃铛项圈", RelicArchetype.Frenzy, RelicRarity.Rare, 2, 8, true, "铃",
+                "入神每锤x1.05", "入神期间每敲一锤（无论结果），该剑价值 ×1.05。"),
+            new RelicDef("seal_of_twins", "双生印", RelicArchetype.Frenzy, RelicRarity.Legendary, 4, 16, true, "印",
+                "存活2%复制剑", "每次剑存活下来的敲击有 2% 概率完整复制这把剑。"),
 
-            // Econ / Duplication archetype (复制与经济流)
-            new RelicDef("twin_seal", "双生印", RelicArchetype.Econ, RelicRarity.Legendary, 2, "双",
-                "6%概率复制同级剑(日限2)", "每次锻打有6%概率在剑架复制一把同等级的剑（每日最多2次）。"),
-            new RelicDef("royal_seal", "双重绳结", RelicArchetype.Econ, RelicRarity.Legendary, 2, "印",
-                "每级价值倍率×1.5→×1.56", "每升1级的剑价值倍率从×1.5提升至×1.56，高阶复利翻倍。"),
-            new RelicDef("gilded_hilt", "鎏金剑柄", RelicArchetype.Econ, RelicRarity.Common, 1, "柄",
-                "晨间新剑基础价值+50%", "每天早上送来的基础剑胚基础价值+50%（320G→480G）。"),
-            new RelicDef("greed_scale", "贪婪天平", RelicArchetype.Econ, RelicRarity.Common, 1, "秤",
-                "贡台结算金币收益+40%", "摇响贡铃结算上交的剑时，转化获得的金币额外+40%。")
+            // --- 概率改造 (Deck Modification Archetype) ---
+            new RelicDef("bent_nail", "弯钉", RelicArchetype.Deck, RelicRarity.Common, 1, 2, true, "弯",
+                "成功签+4", "基础牌组成功签 +4。"),
+            new RelicDef("golden_nail", "金钉", RelicArchetype.Deck, RelicRarity.Common, 1, 2, true, "金",
+                "大成功签+2", "基础牌组大成功签 +2。"),
+
+            // --- 微信小游戏扩展复制流 (Minigame Duplication Relics) ---
+            new RelicDef("twin_mold", "双剑铸模", RelicArchetype.Duplicate, RelicRarity.Rare, 3, 2, false, "模",
+                "每日复制50%等级", "【扩展】每天第一次发动时，将当前最高级剑 50% 等级（向下取整）复制给一把 +0 新剑。"),
+            new RelicDef("mirror_anvil", "镜面铁砧", RelicArchetype.Duplicate, RelicRarity.Legendary, 4, 8, false, "镜",
+                "每局一次完美复刻", "【扩展】每局一次：完整复制当前剑（同等级/倍率/附加值）到剑架；若满位改为获得 50% 金币。")
         };
 
-        /// <summary>Ghost Merchant inventory (visits every 3 days: Day 3, 6, 9, ...).</summary>
+        /// <summary>Day 1 starter relic pool (all 1-sword-coin Day-2-unlocked original relics).</summary>
+        public static readonly string[] StarterPoolIds = new string[]
+        {
+            "patched_apron",
+            "cracked_crown",
+            "black_knot",
+            "iron_comb",
+            "undertakers_chalice",
+            "broken_holy_sword",
+            "hungry_molar",
+            "double_knot",
+            "bent_nail",
+            "golden_nail"
+        };
+
         public static readonly GhostItemDef[] GhostItems = new GhostItemDef[]
         {
             new GhostItemDef("dragon_scale", "裂开的龙鳞", "鳞", 0.30, 500, 2,
@@ -164,28 +197,34 @@ namespace ForgeTax.Core
                 "立即向剑架补充1把 +3 强化剑，省去前期风险。")
         };
 
-        private static readonly Dictionary<string, RelicDef> _relicMap;
-        private static readonly Dictionary<string, GhostItemDef> _ghostItemMap;
+        private static readonly Dictionary<string, RelicDef> RelicMap;
+        private static readonly Dictionary<string, GhostItemDef> GhostItemMap;
 
         static ForgeData()
         {
-            _relicMap = new Dictionary<string, RelicDef>(Relics.Length);
-            foreach (var r in Relics) _relicMap[r.Id] = r;
+            RelicMap = new Dictionary<string, RelicDef>(Relics.Length);
+            for (int i = 0; i < Relics.Length; i++)
+            {
+                RelicMap[Relics[i].Id] = Relics[i];
+            }
 
-            _ghostItemMap = new Dictionary<string, GhostItemDef>(GhostItems.Length);
-            foreach (var g in GhostItems) _ghostItemMap[g.Id] = g;
+            GhostItemMap = new Dictionary<string, GhostItemDef>(GhostItems.Length);
+            for (int i = 0; i < GhostItems.Length; i++)
+            {
+                GhostItemMap[GhostItems[i].Id] = GhostItems[i];
+            }
         }
 
         public static RelicDef GetRelic(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
-            return _relicMap.TryGetValue(id, out var def) ? def : null;
+            return RelicMap.TryGetValue(id, out var def) ? def : null;
         }
 
         public static GhostItemDef GetGhostItem(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
-            return _ghostItemMap.TryGetValue(id, out var def) ? def : null;
+            return GhostItemMap.TryGetValue(id, out var def) ? def : null;
         }
 
         public static TicketRow GetBaseTickets(int level)
@@ -196,9 +235,8 @@ namespace ForgeTax.Core
                 return BaseTicketTable[lv];
             }
 
-            // Endless +31 and above: shatter rises +5/lvl capped at 850, remainder split 3:5:11:2
-            int extra = lv - 30;
-            int shatter = Math.Min(850, 720 + extra * 5);
+            // Endless mode extrapolation above +30 (capped at 82% shatter)
+            int shatter = Math.Min(820, 720 + (lv - 30) * 8);
             int rem = 1000 - shatter;
             int damage = (rem * 3) / 21;
             int maintain = (rem * 5) / 21;

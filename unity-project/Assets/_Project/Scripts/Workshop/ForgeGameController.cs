@@ -23,6 +23,7 @@ namespace ForgeTax.Workshop
         [Header("UI & Platform References")]
         public MinimalHudController minimalHud;
         public WeChatAdService adService;
+        public WorkshopAudio workshopAudio;
 
         public ForgeEngine Engine { get; private set; }
 
@@ -38,6 +39,7 @@ namespace ForgeTax.Workshop
 
         private void Start()
         {
+            if (workshopAudio == null) workshopAudio = GetComponent<WorkshopAudio>() ?? gameObject.AddComponent<WorkshopAudio>();
             if (minimalHud != null)
             {
                 minimalHud.Bind(this);
@@ -134,7 +136,8 @@ namespace ForgeTax.Workshop
             }
             else if (hitName.Contains("GhostCorner"))
             {
-                if (minimalHud != null) minimalHud.ToggleGhostPanel();
+                if (workshopAudio == null) workshopAudio = GetComponent<WorkshopAudio>() ?? gameObject.AddComponent<WorkshopAudio>();
+            if (minimalHud != null) minimalHud.ToggleGhostPanel();
             }
         }
 
@@ -250,6 +253,10 @@ namespace ForgeTax.Workshop
         public void OnRingBellClicked()
         {
             var res = Engine.RingTributeBell();
+            if (res.Ok && workshopAudio != null) {
+                workshopAudio.PlayBellChime();
+                if (!res.Passed || res.BossStarted) workshopAudio.PlayDragonGrowl();
+            }
             if (!res.Ok)
             {
                 ShowToast(res.Reason);
@@ -386,6 +393,7 @@ namespace ForgeTax.Workshop
             if (calendarBoard != null) calendarBoard.Refresh(Engine);
             if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
             if (vendingMachineStation != null) vendingMachineStation.Refresh(Engine);
+            if (workshopAudio == null) workshopAudio = GetComponent<WorkshopAudio>() ?? gameObject.AddComponent<WorkshopAudio>();
             if (minimalHud != null) minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
         }
 

@@ -1,123 +1,30 @@
-# 《铁匠造剑铺》Unity 2022.3 LTS（URP 3D + C#）Mac 开发与 3D 资产替换指南
+# 铁匠造剑铺（ForgeTax 1:1 复刻）— Unity 2022.3 LTS Mac 开发与微信小游戏导出指南
 
-> 微信小游戏 AppID：`wx8e52128359dceac9` · 游戏名：**铁匠造剑铺**（Steam《ForgeTax / 铸剑纳贡》忠实复刻，无任何合成玩法）
+本工程位于仓库 `unity-project/`，已预置：
+- **官方微信小游戏 Unity 转换插件（UPM）**：`com.qq.weixin.minigame`（`https://github.com/wechat-miniprogram/minigame-tuanjie-transform-sdk.git`），已写入 `Packages/manifest.json`，`WeChatAdService.cs` 与 `SaveService.cs` 均已对照 `Runtime/WXBase.cs` 实测 API（`WX.InitSDK`、`WX.CreateRewardedVideoAd`、`WX.StorageSetStringSync` 等）核验。
+- **1:1 ForgeTax 核心系统（零引擎依赖 C#）**：31 行 1000 签概率表（`+0`~`+30`）、大成功 `×2.5` 永久叠加、熔炉 3 锤免碎预热、10 锤 4 秒入神（0% 碎剑）、全部 **24 个原作遗物 + 2 个扩展复制遗物（共 26 个）**、实体剑换遗物售卖机、24 天巨龙纳贡与 3 怒气判定、每 3 天幽灵商人（含悔恨发条）、第 24 天屠龙战与无尽模式、程序化 WebGL 音效（`WorkshopAudio.cs`）。
+- **已内置真实 3D 模型与 Poly Haven CC0 PBR 贴图**：
+  - `Assets/_Project/Models/`：8 套原生 `.obj` 雕刻模型（`Anvil.obj`、`Hammer.obj`、`Sword.obj`、`Furnace.obj`、`DragonBars.obj`、`TributeBell.obj`、`VendingMachine.obj`、`GhostMerchant.obj`），Unity 2022.3 原生零插件导入。
+  - `Assets/_Project/Textures/`：9 张 Poly Haven CC0 1K PBR 贴图（中世纪红砖墙 `brick_*`、深色木纹 `wood_*`、锻铁锈蚀金属 `metal_*`，含 Albedo / Normal / Roughness）。
+  - 全部工位依然保留 `AssetSwapAnchor`，你随时可以把 Asset Store / Sketchfab 下载的新 `.fbx`/`.obj` 拖入 Inspector 的 `Custom Model Prefab` 一键替换。
 
----
+## Mac 上 3 步跑起来
 
-## 一、Mac 上 3 步快速跑通（5 分钟内可玩）
-
-### 第 1 步：安装 Unity Hub 与 Unity 2022.3 LTS
-1. 前往 [unity.com/download](https://unity.com/download) 下载并安装 **Unity Hub（Apple Silicon / Intel 对应版本）**。
-2. 在 Unity Hub → **Installs** → **Install Editor** 中安装任意 **`2022.3.x LTS`**（推荐 `2022.3.55f1` 或最新 2022.3 LTS）。
-3. **务必勾选模块**：
-   - ✅ **WebGL Build Support**（导出微信小游戏必需）
-   - ✅ **Mac Build Support (IL2CPP)**（本地调试推荐）
-
-### 第 2 步：拉取仓库并用 Unity Hub 打开工程
-```bash
-cd ~/你的工作目录/tiejiang-zaojianpu
-git pull origin main
-```
-打开 Unity Hub → 点击 **Add** → **Add project from disk** → 选择：
-```
-tiejiang-zaojianpu/unity-project
-```
-> 首次打开 Unity 会自动解析 `Packages/manifest.json` 中的 URP `14.0.11` 与 uGUI，大约需要 1~2 分钟。
-
-### 第 3 步：一键生成工坊主场景并试玩
-1. 进入 Unity 编辑器后，点击顶部菜单栏：
-   - 先点 **`ForgeTax → 2. 配置 URP 暗黑工坊光照与微信构建预设`**
-   - 再点 **`ForgeTax → 1. 一键生成工坊主场景 (Build Workshop Scene)`**
-2. 点击顶部 **Play (▶)** 按钮即可立即游玩完整 ForgeTax 24 天契约循环！
-
-### 操作说明（编辑器 / 桌面测试）
-| 按键 / 操作 | 功能 |
-|---|---|
-| `A` / `D` 或左右方向键 / 屏幕左右箭头 | 第一人称平滑旋转切换 4 大工坊工位（铁砧概率板 / 熔炉与24天日历 / 巨龙铁栏与贡铃 / 遗物售卖机与幽灵角） |
-| `Space` 或点击铁砧/剑身 | 落锤锻造（1000 签牌五态精确概率，10 锤充能触发 4 秒入神 0% 碎剑狂敲） |
-| `F` 或点击熔炉 | 熔炉预热（仅未敲过的 +0 新剑可用，前 3 锤免碎） |
-| `Q` / `E` 或底部「换剑」按钮 | 切换当前剑架上的剑 |
-| `R` | 使用「悔恨的发条」回溯上一锤结果 |
-| 点击贡台 / 黄铜贡铃 / 售卖机投剑口 | 放剑上贡台、摇铃结算、投实体剑换剑币（售卖机严格只收剑不收金币） |
-
----
-
-## 二、零代码替换高质量 3D 模型（升级到 Steam 级暗黑工坊画质）
-
-工程内所有 9 个核心工坊物件根节点都已挂载 **`AssetSwapAnchor`** 组件：
-- `WorkshopRoom`（暗黑石砌工坊房间）
-- `Anvil`（铁砧）
-- `Hammer`（锻造锤）
-- `Sword`（铁砧上的剑）
-- `Furnace`（熔炉）
-- `DragonBars`（漆黑巨龙铁栏）
-- `TributeBell`（黄铜贡铃）
-- `VendingMachine`（工业风遗物售卖机）
-- `GhostMerchant`（幽灵商人斗篷角）
-
-### 替换方法（无需改一行 C# 代码）
-1. 将从 **Unity Asset Store / Sketchfab / Poly Haven** 下载的 `.fbx` / `.glb` / `.prefab` 资源拖进 `Assets/_Project/Art/`。
-2. 在 Hierarchy 中选中对应节点（例如 `Anvil`），在 Inspector 中找到 **`AssetSwapAnchor`**。
-3. 把真实 3D 模型 Prefab 拖进 **`Custom Model Prefab`** 槽位，微调 `Model Local Position / Rotation / Scale`。
-4. 灰盒占位模型（`*_Placeholder`）会**自动隐藏**，真实模型立刻生效并保留所有点击交互与光照！
-
-### 推荐的高性价比 / 免费 3D 素材包（适配 URP 暗黑铁匠工坊）
-- **铁匠工坊与石墙环境**：Unity Asset Store 搜 *Medieval Blacksmith Forge*、*Low Poly Dungeons Lite*（免费）、Poly Haven 免费石砖/铸铁 PBR 材质（4K CC0）。
-- **铁砧 / 铁锤 / 熔炉**：Sketchfab（CC-BY / CC0）搜 *Blacksmith Anvil*、*Medieval Forge Furnace*（导出 `.fbx` 或用 Unity `glTFast` 导入 `.glb`）。
-- **中世纪长剑与发光圣剑**：Unity Asset Store 搜 *Free Medieval Weapons* / *RPG Fantasy Swords Pack*。
-- **工业风自动售卖机 & 黄铜摇铃**：Sketchfab 搜 *Retro Vending Machine*、*Brass Service Desk Bell*。
-
----
-
-## 三、接入微信小游戏官方 Unity 转换插件并导出（AppID: `wx8e52128359dceac9`）
-
-工程代码已预先做好 `#if WEIXINMINIGAME && !UNITY_EDITOR` 条件编译隔离（含 `WeChatAdService.cs` 激励视频封装与 `SaveService.cs` 微信本地存档），在 Mac 编辑器下可零报错直接开发；需要真机提审微信小游戏时按以下步骤操作：
-
-1. 在 Unity 顶部打开 **`Window → Package Manager`**。
-2. 点击左上角 **`+` → `Add package from git URL...`**，粘贴微信官方转换插件地址：
+1. **安装 Unity 2022.3 LTS**：在 **Unity Hub** 安装任意 `2022.3.x LTS`，务必勾选 **WebGL Build Support**。
+2. **拉取仓库并打开工程**：
+   ```bash
+   git pull origin main
    ```
-   https://github.com/wechat-miniprogram/minigame-unity-webgl-transform.git
-   ```
-   > 如国内访问 GitHub 较慢，可从 [微信小游戏 Unity 插件文档](https://github.com/wechat-miniprogram/minigame-unity-webgl-transform) 下载 `.unitypackage` 直接拖入工程。
-3. 安装后顶部菜单会出现 **`微信小游戏 → 转换小游戏`**：
-   - **游戏 AppID**：填 `wx8e52128359dceac9`
-   - **游戏名**：填 `铁匠造剑铺`
-   - **首包资源加载方式**：推荐「小游戏分包」或「CDN」
-   - **游戏方向**：选 **Landscape（横屏 16:9）**，与 Steam ForgeTax 第一人称工坊视角完全一致
-   - **PlayerSettings → Scripting Define Symbols** 中自动包含 `WEIXINMINIGAME`（插件会自动激活 `WeChatAdService` 与 `SaveService` 的微信真机分支）
-4. 在微信公众平台（`mp.weixin.qq.com`）开通流量主后，将激励视频 `adUnitId` 填入场景中 `ForgeGameController` 上的 **`WeChatAdService`** 组件字段即可上线变现。
+   在 Unity Hub 点击 **Add project from disk**，选择 `tiejiang-zaojianpu/unity-project`。首次打开会自动通过 UPM 拉取 `com.qq.weixin.minigame` 并导入全部 `.obj` 模型与 PBR 贴图。
+3. **一键生成暗黑 3D 工坊与微信构建预设**：
+   打开 Unity 后，在顶部菜单依次点击：
+   - `ForgeTax → 2. 配置 URP 暗黑工坊光照与微信构建预设`
+   - `ForgeTax → 3. 写入微信小游戏转换配置 (wx8e52128359dceac9)`
+   - `ForgeTax → 1. 一键生成工坊主场景`
+   然后直接点击 **Play** 即可试玩完整 1:1 循环（`A/D` 或方向键切换 4 工位，`F` 熔炉预热，`空格` 敲剑，`Q/E` 切剑）。
 
----
+## 导出微信小游戏（AppID `wx8e52128359dceac9`）
 
-## 四、工程目录结构速览
-
-```
-unity-project/
-├── Packages/manifest.json                    # Unity 2022.3 LTS + URP 14.0.11 + uGUI
-├── ProjectSettings/                          # Unity 2022.3.55f1 工程与 WebGL 预设
-├── Assets/_Project/Scripts/
-│   ├── Core/                                 # 纯 C# 核心（零 UnityEngine 依赖，可独立单测）
-│   │   ├── ForgeTax.Core.asmdef
-│   │   ├── ForgeData.cs                      # 31行1000签表、24天贡额、20件遗物、幽灵商人、Boss常量
-│   │   ├── ForgeModels.cs                    # 剑/遗物/状态/结果数据模型
-│   │   └── ForgeEngine.cs                    # 完整 ForgeTax 引擎 + 无反射 JSON 存档（IL2CPP安全）
-│   ├── Platform/
-│   │   ├── IAdService.cs
-│   │   ├── WeChatAdService.cs                # 微信激励视频封装 + Editor 即时 Mock
-│   │   └── SaveService.cs                    # WX Storage / PlayerPrefs 跨平台存档
-│   ├── Workshop/                             # 第一人称 3D 工坊与世界空间 UI
-│   │   ├── AssetSwapAnchor.cs                # 一键拖入真实 3D 模型替换灰盒
-│   │   ├── WorkshopCameraRig.cs              # 4工位平滑旋转 + 落锤震屏 + 入神FOV冲击
-│   │   ├── AnvilSwordVisual.cs               # +0~+30 发光分级 + 预热红热 + 入神金光 + 火花粒子
-│   │   ├── DiegeticWallProbBoard.cs          # 铁砧后石墙世界空间实时概率黑板 & 10格入神槽
-│   │   ├── DiegeticCalendarBoard.cs          # 墙面24天纸质日历（红X/蓝商/金龙标记）
-│   │   ├── DragonAltarStation.cs             # 漆黑铁栏 + 红竖瞳龙眼 + 3道红爪痕 + 贡台与黄铜铃
-│   │   ├── VendingMachineStation.cs          # 工业遗物售卖机（实体剑投币口 + 00剑币数码管）
-│   │   └── ForgeGameController.cs            # 主控制器（键鼠/触控/射线交互/自动存档）
-│   ├── UI/
-│   │   └── MinimalHudController.cs           # 极简角落 HUD + 底部工位快捷栏 + 弹窗
-│   └── Editor/
-│       └── WorkshopSceneBuilder.cs           # 菜单一键生成完整 3D 工坊场景与 URP 预设
-└── tests/ForgeTax.Core.Tests/
-    └── ForgeCoreTests.cs                     # 纯 C# 单元测试（111 项断言全通过）
-```
+1. 顶部菜单打开 **微信小游戏 → 转换小游戏**（由 `com.qq.weixin.minigame` 提供）。
+2. 确认 AppID 为 `wx8e52128359dceac9`、游戏方向为 **横屏（Landscape）**、分辨率 `1280×720`。
+3. 点击 **生成并转换**，用微信开发者工具打开导出的 `minigame/` 目录即可真机预览与提审。

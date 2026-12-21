@@ -51,24 +51,29 @@ namespace ForgeTax.Core
             return State.Relics.Contains(id);
         }
 
+        public bool HasFusedDawnSword()
+        {
+            return HasRelic("broken_holy_sword") && HasRelic("dawn_scabbard");
+        }
+
         public int GetFrenzyRequiredPips()
         {
-            return HasRelic("zealot_bellows") ? ForgeData.BaseFrenzyPips - 2 : ForgeData.BaseFrenzyPips;
+            return ForgeData.BaseFrenzyPips;
         }
 
         public float GetFrenzyDuration()
         {
-            return HasRelic("focus_censer") ? ForgeData.BaseFrenzyDuration + 1.5f : ForgeData.BaseFrenzyDuration;
+            return ForgeData.BaseFrenzyDuration;
         }
 
         public int GetPreheatStrikes()
         {
-            return HasRelic("ember_armor") ? ForgeData.BasePreheatStrikes + 2 : ForgeData.BasePreheatStrikes;
+            return ForgeData.BasePreheatStrikes;
         }
 
         public double GetValueMultiplier()
         {
-            return HasRelic("royal_seal") ? ForgeData.RoyalSealValueMult : ForgeData.BaseValueMult;
+            return ForgeData.BaseValueMult;
         }
 
         public long GetSwordValue(Sword sword)
@@ -76,7 +81,9 @@ namespace ForgeTax.Core
             if (sword == null) return 0;
             double mult = GetValueMultiplier();
             double gMult = sword.GreatMult <= 0 ? 1.0 : sword.GreatMult;
-            return (long)Math.Round(sword.BaseValue * Math.Pow(mult, sword.Level) * gMult);
+            double vMult = sword.ValueMult <= 0 ? 1.0 : sword.ValueMult;
+            double baseVal = sword.BaseValue * Math.Pow(mult, sword.Level) + sword.FlatBonusValue;
+            return Math.Max(1L, (long)Math.Round(baseVal * gMult * vMult));
         }
 
         public Sword GetSelectedSword()
@@ -125,17 +132,24 @@ namespace ForgeTax.Core
 
         public Sword SpawnNewSword(int level = 0, int? baseValueOverride = null)
         {
-            int baseVal = baseValueOverride ?? (HasRelic("gilded_hilt")
-                ? (int)Math.Round(ForgeData.BaseSwordValue * 1.5)
-                : ForgeData.BaseSwordValue);
-
+            int baseVal = baseValueOverride ?? ForgeData.BaseSwordValue;
             int lv = Math.Max(0, level);
+            int inheritPips = 0;
             bool inherited = false;
-            if (lv == 0 && State.PendingInheritLevel > 0)
+            bool hungryBuff = false;
+
+            if (lv == 0 && (State.PendingInheritLevel > 0 || State.PendingInheritPips > 0))
             {
                 lv = State.PendingInheritLevel;
+                inheritPips = Math.Min(GetFrenzyRequiredPips(), State.PendingInheritPips);
                 State.PendingInheritLevel = 0;
+                State.PendingInheritPips = 0;
                 inherited = true;
+            }
+            if (lv == 0 && State.PendingHungryMolar)
+            {
+                hungryBuff = true;
+                State.PendingHungryMolar = false;
             }
 
             var sword = new Sword
@@ -143,7 +157,11 @@ namespace ForgeTax.Core
                 Id = State.NextSwordId++,
                 Level = lv,
                 BaseValue = baseVal,
+                FlatBonusValue = 0,
                 GreatMult = 1.0,
+                ValueMult = 1.0,
+                FrenzyPips = inheritPips,
+                HungryMolarBuff = hungryBuff,
                 Inherited = inherited
             };
             sword.PeakValue = GetSwordValue(sword);
@@ -168,17 +186,33 @@ namespace ForgeTax.Core
 
         private bool ApplyPendingInheritToExistingUnhammered()
         {
-            if (State.PendingInheritLevel <= 0) return false;
+            if (State.PendingInheritLevel <= 0 && State.PendingInheritPips <= 0 && !State.PendingHungryMolar)
+            {
+                return false;
+            }
             for (int i = 0; i < State.Swords.Count; i++)
             {
-                var s = State.Swords[i];
-                if (s.Strikes == 0 && !s.Inherited && s.Level == 0)
+                var sw = State.Swords[i];
+                if (sw.Strikes == 0 && !sw.OnAltar && !sw.Inherited)
                 {
-                    s.Level = State.PendingInheritLevel;
-                    s.Inherited = true;
-                    s.PeakValue = Math.Max(s.PeakValue, GetSwordValue(s));
-                    State.PendingInheritLevel = 0;
-                    return true;
+                    bool applied = false;
+                    if (State.PendingInheritLevel > 0 || State.PendingInheritPips > 0)
+                    {
+                        sw.Level = Math.Max(sw.Level, State.PendingInheritLevel);
+                        sw.FrenzyPips = Math.Min(GetFrenzyRequiredPips(), sw.FrenzyPips + State.PendingInheritPips);
+                        sw.Inherited = true;
+                        State.PendingInheritLevel = 0;
+                        State.PendingInheritPips = 0;
+                        sw.PeakValue = Math.Max(sw.PeakValue, GetSwordValue(sw));
+                        applied = true;
+                    }
+                    if (sw.Level == 0 && State.PendingHungryMolar && !sw.HungryMolarBuff)
+                    {
+                        sw.HungryMolarBuff = true;
+                        State.PendingHungryMolar = false;
+                        applied = true;
+                    }
+                    if (applied) return true;
                 }
             }
             return false;
@@ -262,59 +296,104 @@ namespace ForgeTax.Core
                 return ToProb(ForgeData.ZeroShatterTickets);
             }
 
-            bool shatterImmune = sw.PreheatLeft > 0 || IsFrenzyActiveOn(sw);
-            TicketRow row = shatterImmune ? ForgeData.ZeroShatterTickets : ForgeData.GetBaseTickets(sw.Level);
-            var p = ToProb(row);
+            bool inFrenzy = IsFrenzyActiveOn(sw);
+            bool shatterImmune = sw.PreheatLeft > 0 || inFrenzy;
+            TicketRow baseRow = shatterImmune ? ForgeData.ZeroShatterTickets : ForgeData.GetBaseTickets(sw.Level);
 
-            if (!shatterImmune)
+            int destroy = baseRow.Destroy;
+            if (!shatterImmune && destroy > 0)
             {
-                // 黑色绳结: base destroy -60 -> maintain
-                if (HasRelic("steady_anvil") && p.Destroy > 0)
+                // 铁梳: base destroy deck ticket -1 (~48 per 1000)
+                if (HasRelic("iron_comb"))
                 {
-                    int cut = Math.Min(p.Destroy, 60);
-                    p.Destroy -= cut;
-                    p.Maintain += cut;
+                    destroy = Math.Max(0, destroy - 48);
                 }
 
-                // 开裂的接合片: -15% relative destroy per damage stack (up to 4 stacks = -60%)
-                if (HasRelic("cracked_joint") && sw.DamageStacks > 0 && p.Destroy > 0)
+                // 黑色绳结: relative -15% destroy rate
+                if (HasRelic("black_knot") && destroy > 0)
                 {
-                    double ratio = Math.Min(0.6, sw.DamageStacks * 0.15);
-                    int cut = (int)Math.Round(p.Destroy * ratio);
-                    p.Destroy -= cut;
-                    p.Maintain += cut;
+                    destroy = (int)Math.Round(destroy * 0.85);
+                }
+
+                // 开裂的接合片: relative -15% destroy per damage stack (up to 4 stacks = -60%)
+                if (HasRelic("cracked_splice") && sw.DamageStacks > 0 && destroy > 0)
+                {
+                    double ratio = Math.Min(0.60, sw.DamageStacks * 0.15);
+                    destroy = (int)Math.Round(destroy * (1.0 - ratio));
                 }
             }
 
-            // 败王玉玺 & 完美魔力核: bonus GreatSuccess tickets
-            int bonusGreat = 0;
-            if (HasRelic("pain_temper") && sw.PainBuff) bonusGreat += 120;
-            if (HasRelic("swift_arm") && IsFrenzyActiveOn(sw)) bonusGreat += 100;
+            // Base non-destroy deck weights: Damage 3, Maintain 5, Success 11, Great 2 (total 21)
+            int wDamage = 3;
+            int wMaintain = 5;
+            int wSuccess = 11;
+            int wGreat = 2;
 
-            if (bonusGreat > 0)
+            // 深海之珠: Damage +4, Success -4
+            if (HasRelic("abyssal_pearl"))
             {
-                int rem = bonusGreat;
-                int takeMaintain = Math.Min(p.Maintain, rem);
-                p.Maintain -= takeMaintain;
-                p.GreatSuccess += takeMaintain;
-                rem -= takeMaintain;
+                wDamage += 4;
+                wSuccess = Math.Max(1, wSuccess - 4);
+            }
+            // 弯钉: Success +4
+            if (HasRelic("bent_nail"))
+            {
+                wSuccess += 4;
+            }
+            // 金钉: Great +2
+            if (HasRelic("golden_nail"))
+            {
+                wGreat += 2;
+            }
+            // 败王玉玺: StoredGreatLevels >= 10 -> Great +4
+            if (HasRelic("defeated_kings_seal") && sw.StoredGreatLevels >= 10)
+            {
+                wGreat += 4;
+            }
+            // 饥饿臼齿: +4 shattered -> next +0 sword gets lifetime Success +6
+            if (sw.HungryMolarBuff)
+            {
+                wSuccess += 6;
+            }
+            // 完美魔力核: during Frenzy Great +10
+            if (HasRelic("perfect_mana_core") && inFrenzy)
+            {
+                wGreat += 10;
+            }
 
-                if (rem > 0)
+            bool deckModified = (wDamage != 3 || wMaintain != 5 || wSuccess != 11 || wGreat != 2);
+            int rem = 1000 - destroy;
+            int damage, maintain, success, great;
+
+            if (!deckModified && destroy == baseRow.Destroy)
+            {
+                damage = baseRow.Damage;
+                maintain = baseRow.Maintain;
+                success = baseRow.Success;
+                great = baseRow.GreatSuccess;
+            }
+            else
+            {
+                int wTotal = wDamage + wMaintain + wSuccess + wGreat;
+                damage = (int)Math.Round(rem * (double)wDamage / wTotal);
+                maintain = (int)Math.Round(rem * (double)wMaintain / wTotal);
+                success = (int)Math.Round(rem * (double)wSuccess / wTotal);
+                great = rem - damage - maintain - success;
+                if (great < 0)
                 {
-                    int takeDamage = Math.Min(p.Damage, rem);
-                    p.Damage -= takeDamage;
-                    p.GreatSuccess += takeDamage;
-                    rem -= takeDamage;
-                }
-                if (rem > 0)
-                {
-                    int takeSuccess = Math.Min(p.Success, rem);
-                    p.Success -= takeSuccess;
-                    p.GreatSuccess += takeSuccess;
-                    rem -= takeSuccess;
+                    success += great;
+                    great = 0;
                 }
             }
 
+            var p = new EffectiveProbabilities
+            {
+                Destroy = destroy,
+                Damage = damage,
+                Maintain = maintain,
+                Success = success,
+                GreatSuccess = great
+            };
             int sum = p.Total;
             if (sum != 1000)
             {
@@ -374,6 +453,8 @@ namespace ForgeTax.Core
                 WireSheathUsedToday = State.WireSheathUsedToday,
                 TwinCountToday = State.TwinCountToday,
                 PendingInheritLevel = State.PendingInheritLevel,
+                PendingInheritPips = State.PendingInheritPips,
+                PendingHungryMolar = State.PendingHungryMolar,
                 Frenzy = State.Frenzy.Clone()
             };
             for (int i = 0; i < State.Swords.Count; i++)
@@ -409,6 +490,8 @@ namespace ForgeTax.Core
             State.WireSheathUsedToday = snap.WireSheathUsedToday;
             State.TwinCountToday = snap.TwinCountToday;
             State.PendingInheritLevel = snap.PendingInheritLevel;
+            State.PendingInheritPips = snap.PendingInheritPips;
+            State.PendingHungryMolar = snap.PendingHungryMolar;
             State.Frenzy = snap.Frenzy.Clone();
             State.PendingShatter = null;
             State.PrevStrikeSnapshot = null;
@@ -416,7 +499,7 @@ namespace ForgeTax.Core
             return ActionResult.Success("悔恨的发条生效：已回溯上一锤结果");
         }
 
-        public StrikeResult StrikeSword(int? forcedRoll = null, bool skipRescuePrompt = false, double? forcedTwinRoll = null)
+        public StrikeResult StrikeSword(int? forcedRoll = null, bool skipRescuePrompt = false, double? forcedTwinRoll = null, double? forcedOathRoll = null)
         {
             if (State.StarterRelicChoices.Count > 0 || State.PendingShatter != null || State.GameOver || State.Boss.Active)
             {
@@ -456,7 +539,7 @@ namespace ForgeTax.Core
                 ? Math.Max(0, Math.Min(999, forcedRoll.Value))
                 : _rng.NextInt(1000);
 
-            sw.PainBuff = false;
+            bool isFirstStrikeOnSword = (sw.Strikes == 0);
             if (sw.PreheatLeft > 0) sw.PreheatLeft--;
             sw.Strikes++;
             State.Stats.TotalStrikes++;
@@ -464,10 +547,21 @@ namespace ForgeTax.Core
             if (inFrenzy)
             {
                 State.Frenzy.StrikesInFrenzy++;
+                // 铃铛项圈: during Frenzy every strike multiplies sword value by 1.05
+                if (HasRelic("bell_collar"))
+                {
+                    sw.ValueMult *= 1.05;
+                }
             }
             else
             {
-                sw.FrenzyPips = Math.Min(reqPips, sw.FrenzyPips + 1);
+                int pipGain = 1;
+                // 余烬吊坠: first normal strike on a sword grants +2 extra Frenzy pips (total 3 -> 8 strikes to Frenzy)
+                if (isFirstStrikeOnSword && HasRelic("ember_locket"))
+                {
+                    pipGain += 2;
+                }
+                sw.FrenzyPips = Math.Min(reqPips, sw.FrenzyPips + pipGain);
             }
 
             StrikeOutcome outcome;
@@ -479,27 +573,38 @@ namespace ForgeTax.Core
 
             State.PrevStrikeSnapshot = snapshot;
             string relicTriggered = null;
+            bool damageFromProtection = false;
 
-            // Auto shatter-shield relics
+            // Auto shatter-shield relics (exact 1:1 ForgeTax behavior)
             if (outcome == StrikeOutcome.Destroy)
             {
-                if (HasRelic("wire_sheath") && !State.WireSheathUsedToday)
+                if (HasRelic("wirebound_scabbard") && !State.WireSheathUsedToday)
                 {
                     State.WireSheathUsedToday = true;
-                    outcome = StrikeOutcome.Success;
-                    relicTriggered = "铁丝缠鞘抵消破坏并+1级！";
+                    outcome = StrikeOutcome.Damage;
+                    damageFromProtection = true;
+                    relicTriggered = "铁丝缠鞘：今日首碎改为损伤！";
                 }
-                else if (HasRelic("unyielding_stone") && !sw.UnyieldingUsed)
+                else if (HasRelic("unyielding_cornerstone") && !sw.UnyieldingUsed)
                 {
                     sw.UnyieldingUsed = true;
-                    outcome = StrikeOutcome.Maintain;
-                    relicTriggered = "不倒基石护剑：破坏转为维持！";
+                    outcome = StrikeOutcome.Damage;
+                    damageFromProtection = true;
+                    relicTriggered = "不倒基石：本剑首碎改为损伤！";
                 }
-                else if (HasRelic("giant_spine") && State.GiantSpineShields > 0)
+                else if (HasRelic("giants_spine") && State.GiantSpineShields > 0)
                 {
                     State.GiantSpineShields--;
                     outcome = StrikeOutcome.Damage;
-                    relicTriggered = "巨人脊骨护盾：破坏转为损伤！";
+                    damageFromProtection = true;
+                    relicTriggered = "巨人脊骨：护盾将破坏改为损伤！";
+                }
+                else if (HasRelic("phoenix_ash") && !sw.PhoenixAshUsed)
+                {
+                    sw.PhoenixAshUsed = true;
+                    sw.ValueMult *= 0.70;
+                    outcome = StrikeOutcome.Maintain;
+                    relicTriggered = "凤凰之灰：取消破坏（剑值 -30%）！";
                 }
             }
 
@@ -522,7 +627,8 @@ namespace ForgeTax.Core
                     {
                         SwordId = sw.Id,
                         Level = sw.Level,
-                        PeakValue = sw.PeakValue
+                        PeakValue = sw.PeakValue,
+                        InFrenzy = inFrenzy
                     };
                     result.Outcome = StrikeOutcome.PendingShatter;
                     result.SwordLevel = sw.Level;
@@ -530,34 +636,85 @@ namespace ForgeTax.Core
                     return result;
                 }
 
-                FinalizeShatter(sw, result);
+                FinalizeShatter(sw, result, inFrenzy);
                 return result;
             }
 
             if (outcome == StrikeOutcome.Damage)
             {
-                if (sw.Level > 0) sw.Level -= 1;
+                sw.ConsecutiveSuccesses = 0;
                 sw.DamageStacks++;
                 if (inFrenzy) State.Frenzy.TookDamage = true;
 
-                if (HasRelic("pain_temper")) sw.PainBuff = true;
-                if (HasRelic("split_crown"))
+                // 不屈誓言: 70% chance on Damage to gain +1 level instead of losing a level
+                bool oathTriggered = false;
+                if (HasRelic("unbroken_oath"))
                 {
-                    State.Gold += (long)Math.Round(sw.BaseValue * 0.5);
-                }
-                if (HasRelic("giant_spine"))
-                {
-                    State.GiantSpineCharge++;
-                    if (State.GiantSpineCharge >= 2)
+                    double oRoll = forcedOathRoll ?? _rng.NextDouble();
+                    if (oRoll < 0.70)
                     {
-                        State.GiantSpineCharge = 0;
-                        State.GiantSpineShields = Math.Min(3, State.GiantSpineShields + 1);
+                        oathTriggered = true;
+                        sw.Level += 1;
+                        result.RelicTriggered = AppendTrigger(result.RelicTriggered, "不屈誓言：损伤反增 +1 级！");
                     }
                 }
+
+                if (!oathTriggered && sw.Level > 0)
+                {
+                    long valBefore = GetSwordValue(sw);
+                    sw.Level -= 1;
+                    long valAfter = GetSwordValue(sw);
+                    // 裂冠: refund 50% of lost level value as flat bonus on sword
+                    if (HasRelic("cracked_crown") && valBefore > valAfter)
+                    {
+                        sw.FlatBonusValue += (valBefore - valAfter) * 0.5;
+                    }
+                }
+
+                // 补过的围裙: +300G flat value on every damage
+                if (HasRelic("patched_apron"))
+                {
+                    sw.FlatBonusValue += 300.0;
+                }
+
+                // 败王玉玺: store +1 level for next Great Success (unlimited)
+                if (HasRelic("defeated_kings_seal"))
+                {
+                    sw.StoredGreatLevels++;
+                }
+
+                // 巨人脊骨: every 3 non-protection damages stores 1 shield (max 1)
+                if (HasRelic("giants_spine") && !damageFromProtection && State.GiantSpineShields < 1)
+                {
+                    State.GiantSpineCharge++;
+                    if (State.GiantSpineCharge >= 3)
+                    {
+                        State.GiantSpineCharge = 0;
+                        State.GiantSpineShields = 1;
+                    }
+                }
+
+                long postVal = GetSwordValue(sw);
+                sw.PeakValue = Math.Max(sw.PeakValue, postVal);
+                if (sw.Level > State.Stats.MaxSwordLevel) State.Stats.MaxSwordLevel = sw.Level;
+                if (postVal > State.Stats.MaxSwordValue) State.Stats.MaxSwordValue = postVal;
+            }
+            else if (outcome == StrikeOutcome.Maintain)
+            {
+                sw.ConsecutiveSuccesses = 0;
+                long val = GetSwordValue(sw);
+                sw.PeakValue = Math.Max(sw.PeakValue, val);
             }
             else if (outcome == StrikeOutcome.Success)
             {
                 sw.Level += 1;
+                sw.ConsecutiveSuccesses++;
+                // 双重绳结: every 2nd, 4th, 6th... consecutive Success/Great -> x1.15 value
+                if (HasRelic("double_knot") && sw.ConsecutiveSuccesses % 2 == 0)
+                {
+                    sw.ValueMult *= 1.15;
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "双重绳结：连成价值 ×1.15！");
+                }
                 long val = GetSwordValue(sw);
                 sw.PeakValue = Math.Max(sw.PeakValue, val);
                 if (sw.Level > State.Stats.MaxSwordLevel) State.Stats.MaxSwordLevel = sw.Level;
@@ -565,10 +722,22 @@ namespace ForgeTax.Core
             }
             else if (outcome == StrikeOutcome.GreatSuccess)
             {
-                double m = GetValueMultiplier();
-                sw.Level += 2;
-                // Great Success permanently multiplies sword value by 2.5x instead of m^2
-                sw.GreatMult = (sw.GreatMult <= 0 ? 1.0 : sw.GreatMult) * (ForgeData.GreatSuccessMult / (m * m));
+                int levelGain = (inFrenzy && HasRelic("glass_hourglass")) ? ForgeData.GlassHourglassGreatLevels : 2;
+                if (HasRelic("defeated_kings_seal") && sw.StoredGreatLevels > 0)
+                {
+                    levelGain += sw.StoredGreatLevels;
+                    sw.StoredGreatLevels = 0;
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "败王玉玺释放蓄力！");
+                }
+
+                sw.Level += levelGain;
+                sw.GreatMult *= ForgeData.GreatSuccessMult;
+                sw.ConsecutiveSuccesses++;
+                if (HasRelic("double_knot") && sw.ConsecutiveSuccesses % 2 == 0)
+                {
+                    sw.ValueMult *= 1.15;
+                }
+
                 State.Stats.TotalGreat++;
                 long val = GetSwordValue(sw);
                 sw.PeakValue = Math.Max(sw.PeakValue, val);
@@ -576,17 +745,19 @@ namespace ForgeTax.Core
                 if (val > State.Stats.MaxSwordValue) State.Stats.MaxSwordValue = val;
             }
 
-            // Twin Seal (双生印): 6% chance to duplicate same-level sword (max 2/day)
-            if (HasRelic("twin_seal") && State.TwinCountToday < 2)
+            // 双生印: 2% chance on ANY surviving strike to clone the sword
+            if (HasRelic("seal_of_twins"))
             {
-                double twinRoll = forcedTwinRoll ?? _rng.NextDouble();
-                if (twinRoll < 0.06)
+                double tRoll = forcedTwinRoll ?? _rng.NextDouble();
+                if (tRoll < 0.02)
                 {
+                    var clone = sw.Clone();
+                    clone.Id = State.NextSwordId++;
+                    clone.OnAltar = false;
+                    State.Swords.Add(clone);
                     State.TwinCountToday++;
-                    var copy = SpawnNewSword(sw.Level, sw.BaseValue);
-                    copy.GreatMult = sw.GreatMult;
-                    copy.PeakValue = Math.Max(copy.PeakValue, GetSwordValue(copy));
                     result.Duplicated = true;
+                    result.RelicTriggered = AppendTrigger(result.RelicTriggered, "双生印发动：复制了一把一模一样的剑！");
                 }
             }
 
@@ -595,107 +766,155 @@ namespace ForgeTax.Core
             return result;
         }
 
+        private static string AppendTrigger(string current, string next)
+        {
+            return string.IsNullOrEmpty(current) ? next : current + " " + next;
+        }
+
+        /// <summary>Minigame duplication relic: Twin Mold (双剑铸模) - once per day copy 50% of highest sword level to a +0 sword.</summary>
+        public ActionResult UseTwinMold(int? targetSwordId = null)
+        {
+            if (!HasRelic("twin_mold")) return ActionResult.Fail("未持有双剑铸模");
+            if (State.TwinMoldUsedToday) return ActionResult.Fail("今日双剑铸模已使用");
+
+            Sword source = null;
+            for (int i = 0; i < State.Swords.Count; i++)
+            {
+                if (source == null || State.Swords[i].Level > source.Level)
+                {
+                    source = State.Swords[i];
+                }
+            }
+            if (source == null || source.Level < 2) return ActionResult.Fail("需要至少 +2 的剑作为模本");
+
+            Sword target = null;
+            for (int i = 0; i < State.Swords.Count; i++)
+            {
+                var sw = State.Swords[i];
+                if (sw.Id == source.Id) continue;
+                if (targetSwordId.HasValue && sw.Id != targetSwordId.Value) continue;
+                if (sw.Level == 0 && sw.Strikes == 0)
+                {
+                    target = sw;
+                    break;
+                }
+            }
+            if (target == null) return ActionResult.Fail("没有可用的 +0 新剑位");
+
+            int copied = source.Level / 2;
+            target.Level = copied;
+            target.PeakValue = Math.Max(target.PeakValue, GetSwordValue(target));
+            State.TwinMoldUsedToday = true;
+            return ActionResult.Success("双剑铸模复制了 +" + copied + " 等级");
+        }
+
+        /// <summary>Minigame duplication relic: Mirror Anvil (镜面铁砧) - once per run exact clone (or 50% gold if rack full >= 8).</summary>
+        public ActionResult UseMirrorAnvil()
+        {
+            if (!HasRelic("mirror_anvil")) return ActionResult.Fail("未持有镜面铁砧");
+            if (State.MirrorAnvilUsedRun) return ActionResult.Fail("本局镜面铁砧已使用");
+
+            var sw = GetSelectedSword();
+            if (sw == null) return ActionResult.Fail("无选中剑");
+
+            State.MirrorAnvilUsedRun = true;
+            if (State.Swords.Count >= 8)
+            {
+                long gold = (long)Math.Round(GetSwordValue(sw) * 0.5);
+                State.Gold += gold;
+                return ActionResult.Success("剑架已满，镜面铁砧折算金币 +" + gold);
+            }
+
+            var clone = sw.Clone();
+            clone.Id = State.NextSwordId++;
+            clone.OnAltar = false;
+            State.Swords.Add(clone);
+            return ActionResult.Success("镜面铁砧完美复刻 +" + clone.Level + " 剑！");
+        }
+
         public ActionResult RescueShatterWithDragonScale()
         {
-            if (State.PendingShatter == null) return ActionResult.Fail("当前没有待挽回的碎剑");
+            if (State.PendingShatter == null) return ActionResult.Fail("当前没有待碎裂的剑");
             if (GetItemCount("dragon_scale") <= 0) return ActionResult.Fail("裂开的龙鳞不足");
 
             State.Items["dragon_scale"] = GetItemCount("dragon_scale") - 1;
             State.PendingShatter = null;
-            return ActionResult.Success("裂开的龙鳞抵挡了碎剑！");
+            return ActionResult.Success("裂开的龙鳞抵消了破坏！");
         }
 
         public ActionResult ConfirmPendingShatter()
         {
-            if (State.PendingShatter == null) return ActionResult.Fail("当前没有待处理的碎剑");
-            var sw = State.Swords.Find(s => s.Id == State.PendingShatter.SwordId);
+            if (State.PendingShatter == null) return ActionResult.Fail("当前没有待碎裂的剑");
+            Sword sw = null; for (int i = 0; i < State.Swords.Count; i++) { if (State.Swords[i].Id == State.PendingShatter.SwordId) { sw = State.Swords[i]; break; } }
+            bool wasFrenzy = State.PendingShatter.InFrenzy;
             State.PendingShatter = null;
             if (sw != null)
             {
-                FinalizeShatter(sw, new StrikeResult());
+                FinalizeShatter(sw, new StrikeResult(), wasFrenzy);
             }
-            return ActionResult.Success("剑胚已碎裂");
+            return ActionResult.Success("剑已碎裂");
         }
 
-        private void FinalizeShatter(Sword sword, StrikeResult result)
+        private void FinalizeShatter(Sword sword, StrikeResult result, bool inFrenzy = false)
         {
             State.Stats.TotalShatters++;
-            State.Swords.Remove(sword);
-
             if (State.Frenzy.Active && State.Frenzy.SwordId == sword.Id)
             {
                 State.Frenzy.Active = false;
                 State.Frenzy.SwordId = 0;
-                State.Frenzy.TimeLeft = 0f;
             }
 
-            if (HasRelic("undertaker_chalice") && sword.PeakValue > 0)
+            // 送葬人的圣杯: 30% peak value as tribute (40% during Frenzy)
+            if (HasRelic("undertakers_chalice") && sword.PeakValue > 0)
             {
-                long add = (long)Math.Round(sword.PeakValue * 0.3);
-                State.ChaliceTributeToday += add;
-                result.ChaliceTributeAdded = add;
+                double rate = inFrenzy ? 0.40 : 0.30;
+                long residual = (long)Math.Round(sword.PeakValue * rate);
+                State.ChaliceTributeToday += residual;
+                result.ChaliceTributeAdded = residual;
             }
 
-            if (HasRelic("broken_excalibur") && sword.Level > 0)
+            // 折断的圣剑 (30% + 3 pips) & 黎明之鞘 (40% + 4 pips) — fuse to 70% + 7 pips!
+            double inheritRatio = 0.0;
+            int inheritPips = 0;
+            if (HasRelic("broken_holy_sword")) { inheritRatio += 0.30; inheritPips += 3; }
+            if (HasRelic("dawn_scabbard")) { inheritRatio += 0.40; inheritPips += 4; }
+            if (inheritRatio > 0 && sword.Level > 0)
             {
-                int inh = Math.Max(1, (int)Math.Floor(sword.Level * 0.4));
-                State.PendingInheritLevel = Math.Max(State.PendingInheritLevel, inh);
-                result.InheritedLevel = inh;
-                ApplyPendingInheritToExistingUnhammered();
+                int inherited = Math.Max(1, (int)Math.Floor(sword.Level * inheritRatio));
+                State.PendingInheritLevel = Math.Max(State.PendingInheritLevel, inherited);
+                State.PendingInheritPips = Math.Max(State.PendingInheritPips, inheritPips);
+                result.InheritedLevel = inherited;
             }
 
-            if (HasRelic("ash_tax") && sword.PeakValue > 0)
+            // 饥饿臼齿: +4 or higher sword shatters -> next +0 sword gets lifetime +6 Success deck tickets
+            if (HasRelic("hungry_molar") && sword.Level >= 4)
             {
-                long g = (long)Math.Round(sword.PeakValue * 0.2);
-                State.Gold += g;
-                result.AshGoldAdded = g;
+                State.PendingHungryMolar = true;
             }
 
-            if (State.SelectedSwordId == sword.Id)
+            State.Swords.RemoveAll(s => s.Id == sword.Id);
+            ApplyPendingInheritToExistingUnhammered();
+
+            if (State.Swords.Count > 0)
             {
-                State.SelectedSwordId = State.Swords.Count > 0 ? State.Swords[0].Id : 0;
+                State.SelectedSwordId = State.Swords[0].Id;
+            }
+            else
+            {
+                State.SelectedSwordId = 0;
             }
         }
 
         public bool TickFrenzy(float dt)
         {
-            if (dt <= 0f) return false;
-            bool ended = false;
+            if (!State.Frenzy.Active) return false;
+            State.Frenzy.TimeLeft -= dt;
+            if (State.Frenzy.TimeLeft > 0f) return false;
 
-            if (State.Frenzy.Active)
-            {
-                State.Frenzy.TimeLeft -= dt;
-                if (State.Frenzy.TimeLeft <= 0f)
-                {
-                    int swId = State.Frenzy.SwordId;
-                    bool tookDamage = State.Frenzy.TookDamage;
-                    State.Frenzy.Active = false;
-                    State.Frenzy.TimeLeft = 0f;
-                    State.Frenzy.SwordId = 0;
-                    ended = true;
-
-                    // 铃铛项圈: +1 level if Frenzy ends with 0 Damage taken
-                    if (!tookDamage && HasRelic("star_hammer"))
-                    {
-                        var sw = State.Swords.Find(s => s.Id == swId);
-                        if (sw != null)
-                        {
-                            sw.Level += 1;
-                            long val = GetSwordValue(sw);
-                            sw.PeakValue = Math.Max(sw.PeakValue, val);
-                            if (sw.Level > State.Stats.MaxSwordLevel) State.Stats.MaxSwordLevel = sw.Level;
-                            if (val > State.Stats.MaxSwordValue) State.Stats.MaxSwordValue = val;
-                        }
-                    }
-                }
-            }
-
-            if (State.Boss.Active && !State.Boss.Victory && !State.Boss.Defeat)
-            {
-                TickBoss(dt);
-            }
-
-            return ended;
+            State.Frenzy.Active = false;
+            State.Frenzy.SwordId = 0;
+            State.Frenzy.TimeLeft = 0f;
+            return true;
         }
 
         // -------------------- Relic Vending Machine (Sword-as-Currency) --------------------
@@ -807,13 +1026,10 @@ namespace ForgeTax.Core
             long chalice = State.ChaliceTributeToday;
             long totalTribute = altarSwordValue + chalice;
             long target = ForgeData.GetTributeTarget(State.Day);
-            double goldMult = HasRelic("greed_scale") ? 1.4 : 1.0;
+            double goldMult = 1.0;
             long goldReward = (long)Math.Round(altarSwordValue * goldMult);
             long shortfall = Math.Max(0, target - totalTribute);
-            bool willSave = shortfall > 0 &&
-                            HasRelic("smith_will") &&
-                            State.SmithWillLeft > 0 &&
-                            (double)shortfall / target <= 0.15;
+            bool willSave = false;
 
             return new AltarSummary
             {
@@ -948,6 +1164,7 @@ namespace ForgeTax.Core
             State.Day += 1;
             State.ChaliceTributeToday = 0;
             State.WireSheathUsedToday = false;
+            State.TwinMoldUsedToday = false;
             State.TwinCountToday = 0;
             State.RerollsToday = 0;
             State.AdRerollUsedToday = false;
@@ -1046,7 +1263,7 @@ namespace ForgeTax.Core
                 MaxHp = ForgeData.DragonBossMaxHp,
                 PlayerHp = ForgeData.PlayerBossMaxHp,
                 PlayerMaxHp = ForgeData.PlayerBossMaxHp,
-                Shield = HasRelic("undertaker_chalice") ? 150 : 0,
+                Shield = HasRelic("undertakers_chalice") ? 150 : 0,
                 DragonAtkTimer = 2.8f,
                 TimeLeft = 120f,
                 SwordId = best.Id,
@@ -1233,7 +1450,7 @@ namespace ForgeTax.Core
                 sb.Append(",\"preheatLeft\":").Append(s.PreheatLeft);
                 sb.Append(",\"frenzyPips\":").Append(s.FrenzyPips);
                 sb.Append(",\"damageStacks\":").Append(s.DamageStacks);
-                sb.Append(",\"painBuff\":").Append(s.PainBuff ? "true" : "false");
+                sb.Append(",\"painBuff\":").Append((s.StoredGreatLevels > 0) ? "true" : "false");
                 sb.Append(",\"unyieldingUsed\":").Append(s.UnyieldingUsed ? "true" : "false");
                 sb.Append(",\"peakValue\":").Append(s.PeakValue);
                 sb.Append(",\"onAltar\":").Append(s.OnAltar ? "true" : "false");
@@ -1339,7 +1556,7 @@ namespace ForgeTax.Core
                                 PreheatLeft = GetInt(d, "preheatLeft", 0),
                                 FrenzyPips = GetInt(d, "frenzyPips", 0),
                                 DamageStacks = GetInt(d, "damageStacks", 0),
-                                PainBuff = GetBool(d, "painBuff", false),
+                                StoredGreatLevels = GetInt(d, "storedGreatLevels", 0),
                                 UnyieldingUsed = GetBool(d, "unyieldingUsed", false),
                                 PeakValue = GetLong(d, "peakValue", ForgeData.BaseSwordValue),
                                 OnAltar = GetBool(d, "onAltar", false),
