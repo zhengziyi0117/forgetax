@@ -298,6 +298,8 @@ namespace ForgeTax.Editor
             audioMgr.BindMenuMuteToggle();
             Check(WorkshopAudioManager.MutePrefsKey == "ForgeTax_AudioMuted", $"WorkshopAudioManager uses unified mute key ({WorkshopAudioManager.MutePrefsKey})");
             Check(audioMgr.IsMuted == MinimalHudController.AudioMuted, $"WorkshopAudioManager initial mute matches menu state (mgr={audioMgr.IsMuted}, hud={MinimalHudController.AudioMuted})");
+            Check(audioMgr.SfxSourceVolume >= 0.99f,
+                $"SFX AudioSource initializes at full volume (got {audioMgr.SfxSourceVolume:0.00}) — silent PlayOneShot regression guard");
             hud.menuAudioToggleButton.onClick.Invoke();
             Check(audioMgr.IsMuted == MinimalHudController.AudioMuted && audioMgr.IsMuted != muteBefore,
                 $"Menu mute toggle propagates to WorkshopAudioManager (mgr={audioMgr.IsMuted}, hud={MinimalHudController.AudioMuted})");
@@ -305,10 +307,13 @@ namespace ForgeTax.Editor
             hud.menuAudioToggleButton.onClick.Invoke();
             Check(audioMgr.IsMuted == MinimalHudController.AudioMuted && audioMgr.IsMuted == muteBefore,
                 $"Menu unmute toggle propagates to WorkshopAudioManager (mgr={audioMgr.IsMuted}, hud={MinimalHudController.AudioMuted})");
+            Check(audioMgr.SfxSourceVolume >= 0.99f,
+                $"Unmute restores SFX AudioSource to full volume (got {audioMgr.SfxSourceVolume:0.00})");
             var bgmClipMeta = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/_Project/Resources/Audio/bgm_workshop_loop.ogg");
             var ambClipMeta = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/_Project/Resources/Audio/amb_furnace_fire_loop.ogg");
-            Check(bgmClipMeta != null && ambClipMeta != null && Resources.Load<AudioClip>("Audio/sfx_bell_tribute") != null,
-                "BGM / furnace ambience / SFX clips load from Resources/Audio");
+            var dragonClip = Resources.Load<AudioClip>("Audio/sfx_dragon_growl");
+            Check(bgmClipMeta != null && ambClipMeta != null && Resources.Load<AudioClip>("Audio/sfx_bell_tribute") != null && dragonClip != null,
+                "BGM / furnace ambience / SFX / dragon growl clips load from Resources/Audio");
             Check(!AssetDatabase.IsValidFolder("Assets/_Project/Audio"), "Duplicate Assets/_Project/Audio copies removed");
 
             // 1st click on MenuRestartBtn enters anti-misclick confirm state; does NOT wipe yet
