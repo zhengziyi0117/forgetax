@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using ForgeTax.Core;
@@ -6,12 +7,34 @@ using ForgeTax.UI;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Shows the PeakLevel sword form as a painted sprite plane on the anvil
-    /// (matching Steam ForgeTax diegetic 2D art), with grade glow and great-success rainbow.
-    /// Falls back to mesh Resources/Swords/&lt;id&gt; if no sprite is found.
+    /// Displays the PeakLevel 3D sculpted sword form on the anvil (via SwordModelLibrary),
+    /// with v23 #2 weighted hammer swing, hit-frame-synced outcome settlement, internal animation hitstop
+    /// (zero Time.timeScale mutation), sword body impact feedback, and 5-outcome visual differentiation.
     /// </summary>
     public sealed class AnvilSwordVisual : MonoBehaviour
     {
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
+        private enum SwingPhase
+        {
+            Idle = 0,
+            Windup = 1,
+            Apex = 2,
+            Downswing = 3,
+            Hitstop = 4,
+            Recoil = 5
+        }
+
+        private sealed class ShatterShard
+        {
+            public GameObject Go;
+            public Vector3 Velocity;
+            public Vector3 AngularVel;
+            public float Age;
+            public float Lifetime;
+            public float BaseScale;
+        }
+
         [Header("Scene References")]
         public Renderer bladeRenderer;
         public SpriteRenderer swordSprite;
@@ -21,7 +44,7 @@ namespace ForgeTax.Workshop
         public Light swordGlowLight;
         [Tooltip("Optional additive rainbow gradient overlay on the sword (great success). Auto-created if null.")]
         public SpriteRenderer rainbowOverlay;
-        [Tooltip("Optional world-space label shown on great success (GREAT / 2.5x). Auto-created if null.")]
+        [Tooltip("Optional world-space label shown on great success. Auto-created if null.")]
         public TextMesh greatSuccessLabel;
 
         [Header("Form Meshes (optional fallback)")]
@@ -33,21 +56,32 @@ namespace ForgeTax.Workshop
         [SerializeField] private Vector3 _spriteLocalEuler = new Vector3(52f, 0f, -90f);
         [SerializeField] private float _spriteScale = 0.56f;
 
-        [Header("Hammer Animation")]
+        [Header("Hammer Animation (v23 #2 Weighted Swing)")]
         [SerializeField] private float _hammerRestAngle = 0f;
-        [SerializeField] private float _hammerWindupAngle = -34f;
-        [SerializeField] private float _hammerHitAngle = 32f;
-        [SerializeField] private float _hammerSwingDuration = 0.24f;
+        private const float TargetWindupAngle = -28f;
+        private const float TargetHitAngle = 68f;
+        [SerializeField] private float _windupDuration = 0.10f;
+        [SerializeField] private float _holdWindupDuration = 0.07f;
+        [SerializeField] private float _apexDuration = 0.02f;
+        [SerializeField] private float _downswingDuration = 0.06f;
+        [SerializeField] private float _recoilDuration = 0.16f;
 
-        private float _swingTimer;
         private bool _swordVisibleOnAnvil = true;
         public int StrikeAnimationCount { get; private set; }
         public bool IsSwordVisibleOnAnvil => _swordVisibleOnAnvil;
-        public bool IsHammerSwinging => _swingTimer > 0f;
+        public bool IsHammerSwinging => _swingPhase != SwingPhase.Idle;
+        public bool IsInHitstop => _swingPhase == SwingPhase.Hitstop;
+        public float CurrentHammerAngle => _currentHammerAngle;
+        public int ActiveShardCount => _shards.Count;
+        public string LoadedFormId => _loadedFormId;
+
         private Material _runtimeBladeMat;
         private Material _runtimeSpriteMat;
         private Material _rainbowMat;
+        private Material _pillarMat;
+        private Material _shardMat;
         private Transform _modelAnchor;
+        private Vector3 _modelAnchorRestPos;
         private GameObject _activeModelObj;
         private Renderer[] _activeModelRenderers;
         private MaterialPropertyBlock _modelMpb;
@@ -60,6 +94,41 @@ namespace ForgeTax.Workshop
         private readonly Dictionary<string, Mesh> _meshById = new Dictionary<string, Mesh>();
         private readonly Dictionary<string, Sprite> _spriteById = new Dictionary<string, Sprite>();
         private readonly Dictionary<string, Sprite> _rainbowSpriteById = new Dictionary<string, Sprite>();
+
+        // Weighted swing & hit-frame state machine
+        private SwingPhase _swingPhase = SwingPhase.Idle;
+        private float _phaseTimer;
+        private float _activeWindupDur;
+        private float _hitstopDur;
+        private float _windupStartAngle;
+        private float _currentHammerAngle;
+        private Action _pendingImpactCallback;
+
+        // Form hold until impact frame
+        private bool _holdFormUntilImpact;
+        private Sword _deferredSword;
+        private bool _deferredFrenzy;
+        private bool _hasDeferredAppearance;
+
+        // Sword body impact feel
+        private float _depressTimer = 99f;
+        private float _depressStrength = 1f;
+        private float _jitterTimer = 99f;
+        private float _redPulseTimer = 99f;
+        private float _damageFlashTimer = 99f;
+        private float _damageWobbleTimer = 99f;
+        private float _scalePopTimer = 99f;
+        private float _scalePopPeak = 1.05f;
+        private float _scalePopDuration = 0.18f;
+        private bool _pendingShatterCrackGlow;
+
+        // GreatSuccess golden light pillar (reused, zero leaks)
+        private GameObject _greatPillarObj;
+        private float _greatPillarTimer = 99f;
+
+        // Destroy shatter shards (<= 8 shards, shared material, destroyed after 0.55s)
+        private readonly List<ShatterShard> _shards = new List<ShatterShard>(12);
+        private float _shatterDelayTimer = -1f;
 
         public Renderer[] ActiveModelRenderers => _activeModelRenderers;
 
@@ -87,6 +156,7 @@ namespace ForgeTax.Workshop
                     _meshById[formMeshIds[i]] = formMeshes[i];
             }
             _modelMpb = new MaterialPropertyBlock();
+            _currentHammerAngle = _hammerRestAngle;
             EnsureModelAnchor();
             EnsureRainbowVisuals();
         }
@@ -98,7 +168,8 @@ namespace ForgeTax.Workshop
             if (parent == null) parent = transform;
             GameObject anchorGo = new GameObject("Sword3D_AnvilAnchor");
             anchorGo.transform.SetParent(parent, false);
-            anchorGo.transform.localPosition = swordRoot != null ? swordRoot.localPosition : new Vector3(0f, 0.04f, 0f);
+            _modelAnchorRestPos = swordRoot != null ? swordRoot.localPosition : new Vector3(0f, 0.04f, 0f);
+            anchorGo.transform.localPosition = _modelAnchorRestPos;
             anchorGo.transform.localEulerAngles = _modelLocalEuler;
             anchorGo.transform.localScale = Vector3.one * _modelScale;
             _modelAnchor = anchorGo.transform;
@@ -106,9 +177,18 @@ namespace ForgeTax.Workshop
 
         private void OnDestroy()
         {
+            ClearAllShards();
+            if (_greatPillarObj != null)
+            {
+                if (Application.isPlaying) Destroy(_greatPillarObj);
+                else DestroyImmediate(_greatPillarObj);
+                _greatPillarObj = null;
+            }
             if (_runtimeBladeMat != null) { Destroy(_runtimeBladeMat); _runtimeBladeMat = null; }
             if (_runtimeSpriteMat != null) { Destroy(_runtimeSpriteMat); _runtimeSpriteMat = null; }
             if (_rainbowMat != null) { Destroy(_rainbowMat); _rainbowMat = null; }
+            if (_pillarMat != null) { Destroy(_pillarMat); _pillarMat = null; }
+            if (_shardMat != null) { Destroy(_shardMat); _shardMat = null; }
         }
 
         private void EnsureRainbowVisuals()
@@ -146,14 +226,292 @@ namespace ForgeTax.Workshop
                     var mr = go.GetComponent<MeshRenderer>();
                     if (mr != null && bundledFont.material != null) mr.sharedMaterial = bundledFont.material;
                 }
-                greatSuccessLabel.text = "GREAT / 2.5x";
+                greatSuccessLabel.text = "大成功 ×2.5";
                 greatSuccessLabel.fontSize = 46;
                 greatSuccessLabel.fontStyle = FontStyle.Bold;
                 greatSuccessLabel.anchor = TextAnchor.MiddleCenter;
                 greatSuccessLabel.alignment = TextAlignment.Center;
-                greatSuccessLabel.color = new Color(0.96f, 0.91f, 1.0f, 1f);
+                greatSuccessLabel.color = new Color(1.0f, 0.92f, 0.55f, 1f);
                 go.SetActive(false);
             }
+        }
+
+        public void HoldFormUntilImpact()
+        {
+            _holdFormUntilImpact = true;
+            _hasDeferredAppearance = false;
+        }
+
+        public void CancelPendingFormHold()
+        {
+            _holdFormUntilImpact = false;
+            if (_hasDeferredAppearance)
+            {
+                _hasDeferredAppearance = false;
+                UpdateSwordAppearance(_deferredSword, _deferredFrenzy);
+            }
+        }
+
+        /// <summary>
+        /// Starts the weighted swing (windup -> apex -> downswing -> impact callback -> hitstop -> damped recoil).
+        /// </summary>
+        public void BeginChoreographedSwing(bool isHoldRepeat, Action onImpactFrame)
+        {
+            _pendingImpactCallback = onImpactFrame;
+            _activeWindupDur = isHoldRepeat ? _holdWindupDuration : _windupDuration;
+            _windupStartAngle = _currentHammerAngle;
+            _phaseTimer = 0f;
+            _swingPhase = SwingPhase.Windup;
+            StrikeAnimationCount++;
+        }
+
+        /// <summary>
+        /// Applies hitstop and 5-outcome sword body feedback at the exact hammer impact frame.
+        /// </summary>
+        public void ApplyImpactFeedback(StrikeOutcome outcome)
+        {
+            string prevFormId = _loadedFormId;
+            _holdFormUntilImpact = false;
+            if (_hasDeferredAppearance)
+            {
+                _hasDeferredAppearance = false;
+                UpdateSwordAppearance(_deferredSword, _deferredFrenzy);
+            }
+            bool formChanged = !string.IsNullOrEmpty(prevFormId) && prevFormId != _loadedFormId;
+
+            _hitstopDur = GetHitstopDuration(outcome);
+            if (_swingPhase == SwingPhase.Downswing)
+            {
+                _swingPhase = SwingPhase.Hitstop;
+                _phaseTimer = 0f;
+            }
+
+            _pendingShatterCrackGlow = outcome == StrikeOutcome.PendingShatter;
+
+            // Base sword impact feel
+            _depressTimer = 0f;
+            _depressStrength = outcome == StrikeOutcome.Maintain ? 0.55f : 1f;
+            _jitterTimer = outcome == StrikeOutcome.Maintain ? 99f : 0f;
+            _redPulseTimer = 0f;
+
+            switch (outcome)
+            {
+                case StrikeOutcome.GreatSuccess:
+                    _rainbowActive = true;
+                    _rainbowTimer = 0f;
+                    _scalePopTimer = 0f;
+                    _scalePopPeak = formChanged ? 1.18f : 1.10f;
+                    _scalePopDuration = 0.22f;
+                    TriggerGreatSuccessPillar();
+                    if (greatSuccessLabel != null)
+                    {
+                        greatSuccessLabel.text = "大成功 ×2.5";
+                        greatSuccessLabel.gameObject.SetActive(true);
+                    }
+                    break;
+                case StrikeOutcome.Success:
+                    _scalePopTimer = 0f;
+                    _scalePopPeak = formChanged ? 1.12f : 1.05f;
+                    _scalePopDuration = 0.18f;
+                    break;
+                case StrikeOutcome.Damage:
+                    _damageFlashTimer = 0f;
+                    _damageWobbleTimer = 0f;
+                    break;
+                case StrikeOutcome.Destroy:
+                    _damageFlashTimer = 0f;
+                    _shatterDelayTimer = 0.12f;
+                    break;
+                case StrikeOutcome.PendingShatter:
+                    _damageFlashTimer = 0f;
+                    break;
+            }
+
+            if (sparkParticles != null && sparkParticles.isPlaying)
+            {
+                sparkParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
+        }
+
+        /// <summary>
+        /// Spawns 8 lightweight metallic shatter shards from the anvil sword position that fly outward,
+        /// fall under gravity, and destroy themselves after 0.55s. Zero material leaks.
+        /// </summary>
+        public void PlayShatterBurst(string formId = null)
+        {
+            _pendingShatterCrackGlow = false;
+            _shatterDelayTimer = -1f;
+            ClearAllShards();
+            EnsureModelAnchor();
+
+            Vector3 origin = _modelAnchor != null ? _modelAnchor.position : transform.position + Vector3.up * 0.1f;
+            Material shardMat = GetOrCreateShardMaterial();
+
+            const int shardCount = 8;
+            for (int i = 0; i < shardCount; i++)
+            {
+                GameObject shardGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                shardGo.name = "SwordShatterShard_" + i;
+                Collider col = shardGo.GetComponent<Collider>();
+                if (col != null)
+                {
+                    if (Application.isPlaying) Destroy(col);
+                    else DestroyImmediate(col);
+                }
+                Renderer r = shardGo.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = shardMat;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
+
+                float side = (i % 2 == 0 ? 1f : -1f);
+                float along = ((i / (float)(shardCount - 1)) - 0.5f) * 0.55f;
+                shardGo.transform.position = origin + new Vector3(along, 0.03f, side * 0.04f);
+                float sx = 0.08f + (i % 3) * 0.025f;
+                float sy = 0.018f + (i % 2) * 0.01f;
+                float sz = 0.038f + (i % 3) * 0.012f;
+                shardGo.transform.localScale = new Vector3(sx, sy, sz);
+                shardGo.transform.rotation = Quaternion.Euler(i * 37f, i * 61f, i * 23f);
+
+                Vector3 vel = new Vector3(
+                    along * 2.4f + side * 0.35f,
+                    1.15f + (i % 3) * 0.35f,
+                    side * (0.95f + (i % 4) * 0.28f));
+
+                _shards.Add(new ShatterShard
+                {
+                    Go = shardGo,
+                    Velocity = vel,
+                    AngularVel = new Vector3(280f * side, 210f, -340f * side),
+                    Age = 0f,
+                    Lifetime = 0.55f,
+                    BaseScale = 1f
+                });
+            }
+        }
+
+        /// <summary>
+        /// Direct entry point (used in EditMode probes or synchronous fallbacks).
+        /// </summary>
+        public void PlayHammerStrike(StrikeOutcome outcome)
+        {
+            StrikeAnimationCount++;
+            _activeWindupDur = _windupDuration;
+            _windupStartAngle = _currentHammerAngle;
+            _hitstopDur = GetHitstopDuration(outcome);
+            _swingPhase = SwingPhase.Hitstop;
+            _phaseTimer = 0f;
+            _currentHammerAngle = TargetHitAngle;
+            if (hammerPivot != null) hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _currentHammerAngle);
+            ApplyImpactFeedback(outcome);
+        }
+
+        /// <summary>
+        /// Deterministic pose helper for EditMode probes and 20:9 hit-frame screenshot capture.
+        /// </summary>
+        public void PoseHitFrameForCapture(StrikeOutcome outcome)
+        {
+            EnsureModelAnchor();
+            _currentHammerAngle = TargetHitAngle;
+            if (hammerPivot != null) hammerPivot.localRotation = Quaternion.Euler(0f, 0f, TargetHitAngle);
+            if (_modelAnchor != null)
+            {
+                _modelAnchor.localPosition = _modelAnchorRestPos + new Vector3(0f, -0.012f, 0f);
+                _modelAnchor.localScale = Vector3.one * (_modelScale * (outcome == StrikeOutcome.GreatSuccess ? 1.12f : 1.04f));
+            }
+            if (outcome == StrikeOutcome.GreatSuccess)
+            {
+                _rainbowActive = true;
+                _rainbowTimer = 0.12f;
+                TriggerGreatSuccessPillar();
+                if (_greatPillarObj != null) _greatPillarObj.SetActive(true);
+            }
+            ApplySwordEmissionWithOverlay(new Color(1.0f, 0.32f, 0.08f) * 1.1f);
+        }
+
+        private static float GetHitstopDuration(StrikeOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case StrikeOutcome.GreatSuccess:
+                case StrikeOutcome.Destroy:
+                case StrikeOutcome.PendingShatter:
+                    return 0.060f;
+                case StrikeOutcome.Success:
+                case StrikeOutcome.Damage:
+                    return 0.045f;
+                default:
+                    return 0.030f;
+            }
+        }
+
+        private void TriggerGreatSuccessPillar()
+        {
+            EnsureModelAnchor();
+            if (_greatPillarObj == null)
+            {
+                _greatPillarObj = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                _greatPillarObj.name = "GreatSuccessLightPillar";
+                Collider c = _greatPillarObj.GetComponent<Collider>();
+                if (c != null)
+                {
+                    if (Application.isPlaying) Destroy(c);
+                    else DestroyImmediate(c);
+                }
+                Transform parent = _modelAnchor != null ? _modelAnchor.parent : transform;
+                _greatPillarObj.transform.SetParent(parent, false);
+                Renderer r = _greatPillarObj.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = GetOrCreatePillarMaterial();
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
+            }
+            _greatPillarTimer = 0f;
+            _greatPillarObj.transform.localPosition = _modelAnchorRestPos + new Vector3(0f, 0.55f, 0f);
+            _greatPillarObj.transform.localScale = new Vector3(0.24f, 0.60f, 0.24f);
+            _greatPillarObj.SetActive(true);
+        }
+
+        private Material GetOrCreatePillarMaterial()
+        {
+            if (_pillarMat != null) return _pillarMat;
+            Shader sh = Shader.Find("ForgeTax/VfxParticle") ?? Shader.Find("Sprites/Default");
+            _pillarMat = new Material(sh);
+            if (_pillarMat.HasProperty("_BlendMode")) _pillarMat.SetFloat("_BlendMode", 0f); // Additive
+            // Premultiplied additive RGB (Blend One OneMinusSrcAlpha with alpha=0 => pure soft additive glow)
+            Color gold = new Color(0.26f, 0.19f, 0.05f, 0f);
+            if (_pillarMat.HasProperty("_Color")) _pillarMat.SetColor("_Color", gold);
+            if (_pillarMat.HasProperty("_BaseColor")) _pillarMat.SetColor("_BaseColor", gold);
+            return _pillarMat;
+        }
+
+        private Material GetOrCreateShardMaterial()
+        {
+            if (_shardMat != null) return _shardMat;
+            Shader sh = Shader.Find("ForgeTax/WorkshopLit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            _shardMat = new Material(sh);
+            Color steel = new Color(0.58f, 0.60f, 0.65f, 1f);
+            if (_shardMat.HasProperty("_BaseColor")) _shardMat.SetColor("_BaseColor", steel);
+            if (_shardMat.HasProperty("_Color")) _shardMat.SetColor("_Color", steel);
+            if (_shardMat.HasProperty("_EmissionColor")) _shardMat.SetColor("_EmissionColor", new Color(0.95f, 0.28f, 0.08f) * 0.45f);
+            return _shardMat;
+        }
+
+        private void ClearAllShards()
+        {
+            for (int i = 0; i < _shards.Count; i++)
+            {
+                if (_shards[i] != null && _shards[i].Go != null)
+                {
+                    if (Application.isPlaying) Destroy(_shards[i].Go);
+                    else DestroyImmediate(_shards[i].Go);
+                }
+            }
+            _shards.Clear();
         }
 
         private Sprite GetOrCreateRainbowSprite(string formId, Sprite baseSprite)
@@ -166,9 +524,6 @@ namespace ForgeTax.Workshop
                 return cached;
             }
 
-            // Prefer pre-baked luminous rainbow sprite if shipped (e.g. coral_altar_blade_rainbow).
-            // Avoid expensive CPU per-pixel HSV generation (512x1024 = 524k pixels) on mobile WebGL2;
-            // callers tint the overlay dynamically when no dedicated rainbow sprite exists.
             var loaded = Resources.Load<Sprite>("Swords/" + formId + "_rainbow");
             if (loaded == null)
             {
@@ -207,6 +562,14 @@ namespace ForgeTax.Workshop
 
         public void UpdateSwordAppearance(Sword sword, bool frenzyActive)
         {
+            if (_holdFormUntilImpact)
+            {
+                _deferredSword = sword;
+                _deferredFrenzy = frenzyActive;
+                _hasDeferredAppearance = true;
+                return;
+            }
+
             EnsureModelAnchor();
             EnsureRainbowVisuals();
             _lastSword = sword;
@@ -248,7 +611,7 @@ namespace ForgeTax.Workshop
                 {
                     greatSuccessLabel.gameObject.SetActive(_rainbowActive);
                     if (_rainbowActive && string.IsNullOrEmpty(greatSuccessLabel.text))
-                        greatSuccessLabel.text = "GREAT / 2.5x";
+                        greatSuccessLabel.text = "大成功 ×2.5";
                 }
                 return;
             }
@@ -331,7 +694,7 @@ namespace ForgeTax.Workshop
             {
                 greatSuccessLabel.gameObject.SetActive(_rainbowActive);
                 if (_rainbowActive && string.IsNullOrEmpty(greatSuccessLabel.text))
-                    greatSuccessLabel.text = "GREAT / 2.5x";
+                    greatSuccessLabel.text = "大成功 ×2.5";
             }
         }
 
@@ -439,96 +802,306 @@ namespace ForgeTax.Workshop
             if (swordGlowLight != null) swordGlowLight.enabled = visible;
             if (!visible)
             {
+                _pendingShatterCrackGlow = false;
                 if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
                 if (greatSuccessLabel != null) greatSuccessLabel.gameObject.SetActive(false);
             }
         }
 
-        public void PlayHammerStrike(StrikeOutcome outcome)
+        private void ApplySwordEmissionWithOverlay(Color additiveOverlay)
         {
-            _swingTimer = Mathf.Max(0.12f, _hammerSwingDuration);
-            StrikeAnimationCount++;
-            if (outcome == StrikeOutcome.GreatSuccess)
+            if (_activeModelRenderers == null || _modelMpb == null) return;
+            if (_activeModelObj != null && _lastSword != null)
             {
-                _rainbowActive = true;
-                _rainbowTimer = 0f;
+                SwordModelLibrary.ApplyForgeState(
+                    _activeModelRenderers, _lastSword, _lastFrenzyActive, _rainbowActive, _rainbowTimer,
+                    _modelMpb, out Color glowCol, out float glowInt);
+                if (swordGlowLight != null)
+                {
+                    swordGlowLight.color = glowCol;
+                    swordGlowLight.intensity = Mathf.Max(0.25f, glowInt * 1.45f);
+                }
             }
-            // Legacy AnvilSparks burst removed: PR #1 ForgeVfxManager.PlayHammerStrike owns the
-            // directional spark burst, so a strike no longer fires two overlapping spark systems.
-            if (sparkParticles != null && sparkParticles.isPlaying)
+            if (additiveOverlay.maxColorComponent <= 0.002f) return;
+
+            for (int i = 0; i < _activeModelRenderers.Length; i++)
             {
-                sparkParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                Renderer r = _activeModelRenderers[i];
+                if (r == null) continue;
+                Material shared = r.sharedMaterial;
+                if (shared == null || !shared.HasProperty(EmissionColorId)) continue;
+                r.GetPropertyBlock(_modelMpb);
+                Color cur = _modelMpb.GetColor(EmissionColorId);
+                _modelMpb.SetColor(EmissionColorId, cur + additiveOverlay);
+                r.SetPropertyBlock(_modelMpb);
             }
         }
 
         private void Update()
         {
+            float dt = Time.deltaTime;
+
+            // Internal animation hitstop (never touches Time.timeScale!)
+            if (_swingPhase == SwingPhase.Hitstop)
+            {
+                _phaseTimer += dt;
+                if (_phaseTimer >= _hitstopDur)
+                {
+                    _swingPhase = SwingPhase.Recoil;
+                    _phaseTimer = 0f;
+                }
+                return;
+            }
+
+            UpdateHammerSwing(dt);
+            UpdateSwordBodyFeedback(dt);
+            UpdateGreatPillar(dt);
+            UpdateShatterShards(dt);
+            UpdateRainbowAndEmission(dt);
+        }
+
+        private void UpdateHammerSwing(float dt)
+        {
+            if (hammerPivot == null) return;
+            if (_swingPhase == SwingPhase.Idle)
+            {
+                _currentHammerAngle = _hammerRestAngle;
+                hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _hammerRestAngle);
+                return;
+            }
+
+            _phaseTimer += dt;
+            switch (_swingPhase)
+            {
+                case SwingPhase.Windup:
+                {
+                    float dur = Mathf.Max(0.03f, _activeWindupDur);
+                    float k = Mathf.Clamp01(_phaseTimer / dur);
+                    float easeOut = 1f - Mathf.Pow(1f - k, 3f);
+                    float overshoot = Mathf.Sin(k * Mathf.PI) * -4f; // subtle 4 deg back-overshoot
+                    _currentHammerAngle = Mathf.Lerp(_windupStartAngle, TargetWindupAngle, easeOut) + overshoot;
+                    if (k >= 1f)
+                    {
+                        _currentHammerAngle = TargetWindupAngle;
+                        _swingPhase = SwingPhase.Apex;
+                        _phaseTimer = 0f;
+                    }
+                    break;
+                }
+                case SwingPhase.Apex:
+                {
+                    _currentHammerAngle = TargetWindupAngle;
+                    if (_phaseTimer >= _apexDuration)
+                    {
+                        _swingPhase = SwingPhase.Downswing;
+                        _phaseTimer = 0f;
+                    }
+                    break;
+                }
+                case SwingPhase.Downswing:
+                {
+                    float dur = Mathf.Max(0.02f, _downswingDuration);
+                    float k = Mathf.Clamp01(_phaseTimer / dur);
+                    float easeIn = Mathf.Pow(k, 2.2f);
+                    _currentHammerAngle = Mathf.Lerp(TargetWindupAngle, TargetHitAngle, easeIn);
+                    if (k >= 1f)
+                    {
+                        _currentHammerAngle = TargetHitAngle;
+                        hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _currentHammerAngle);
+                        Action cb = _pendingImpactCallback;
+                        _pendingImpactCallback = null;
+                        if (cb != null)
+                        {
+                            cb();
+                        }
+                        if (_swingPhase == SwingPhase.Downswing)
+                        {
+                            _swingPhase = SwingPhase.Recoil;
+                            _phaseTimer = 0f;
+                        }
+                        return;
+                    }
+                    break;
+                }
+                case SwingPhase.Recoil:
+                {
+                    float dur = Mathf.Max(0.05f, _recoilDuration);
+                    float k = Mathf.Clamp01(_phaseTimer / dur);
+                    // Damped spring recoil: +34 -> -8 overshoot -> 0
+                    float spring = Mathf.Exp(-5.2f * k) * Mathf.Cos(k * Mathf.PI * 1.65f);
+                    _currentHammerAngle = _hammerRestAngle + (TargetHitAngle - _hammerRestAngle) * spring;
+                    if (k >= 1f)
+                    {
+                        _currentHammerAngle = _hammerRestAngle;
+                        _swingPhase = SwingPhase.Idle;
+                        _phaseTimer = 0f;
+                    }
+                    break;
+                }
+            }
+
+            hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _currentHammerAngle);
+        }
+
+        private void UpdateSwordBodyFeedback(float dt)
+        {
+            if (_modelAnchor == null) return;
+
+            Vector3 posOffset = Vector3.zero;
+            Vector3 rotOffset = Vector3.zero;
+            float scaleMult = 1f;
+
+            // 1. Depression (-0.012m in 0.04s -> +0.004m rebound -> settle in 0.18s)
+            if (_depressTimer < 0.18f)
+            {
+                _depressTimer += dt;
+                float t = _depressTimer;
+                if (t < 0.04f)
+                {
+                    posOffset.y = Mathf.Lerp(0f, -0.012f * _depressStrength, t / 0.04f);
+                }
+                else
+                {
+                    float u = Mathf.Clamp01((t - 0.04f) / 0.14f);
+                    float rebound = Mathf.Sin(u * Mathf.PI) * 0.004f * _depressStrength;
+                    posOffset.y = Mathf.Lerp(-0.012f * _depressStrength, 0f, u) + rebound;
+                }
+            }
+
+            // 2. Longitudinal 28Hz jitter (±0.004m over 0.12s)
+            if (_jitterTimer < 0.12f)
+            {
+                _jitterTimer += dt;
+                float env = 1f - Mathf.Clamp01(_jitterTimer / 0.12f);
+                posOffset.x += Mathf.Sin(_jitterTimer * 28f * Mathf.PI * 2f) * 0.004f * env;
+            }
+
+            // 3. Damage ±3 deg lateral wobble (0.25s)
+            if (_damageWobbleTimer < 0.25f)
+            {
+                _damageWobbleTimer += dt;
+                float env = 1f - Mathf.Clamp01(_damageWobbleTimer / 0.25f);
+                rotOffset.y = Mathf.Sin(_damageWobbleTimer * 36f) * 3.0f * env;
+                rotOffset.z = Mathf.Cos(_damageWobbleTimer * 32f) * 2.2f * env;
+            }
+
+            // 4. Success / GreatSuccess elastic scale pop
+            if (_scalePopTimer < _scalePopDuration)
+            {
+                _scalePopTimer += dt;
+                float u = Mathf.Clamp01(_scalePopTimer / _scalePopDuration);
+                float bell = Mathf.Sin(u * Mathf.PI) * (1f - u * 0.45f);
+                scaleMult = 1f + (_scalePopPeak - 1f) * bell;
+            }
+
+            _modelAnchor.localPosition = _modelAnchorRestPos + posOffset;
+            _modelAnchor.localEulerAngles = _modelLocalEuler + rotOffset;
+            _modelAnchor.localScale = Vector3.one * (_modelScale * scaleMult);
+        }
+
+        private void UpdateGreatPillar(float dt)
+        {
+            if (_greatPillarObj == null || !_greatPillarObj.activeSelf) return;
+            _greatPillarTimer += dt;
+            const float dur = 0.60f;
+            if (_greatPillarTimer >= dur)
+            {
+                _greatPillarObj.SetActive(false);
+                return;
+            }
+            float u = Mathf.Clamp01(_greatPillarTimer / dur);
+            float radius = Mathf.Lerp(0.28f, 0.08f, u);
+            float height = Mathf.Lerp(0.45f, 1.15f, u);
+            _greatPillarObj.transform.localPosition = _modelAnchorRestPos + new Vector3(0f, height * 0.55f, 0f);
+            _greatPillarObj.transform.localScale = new Vector3(radius, height, radius);
+            if (_pillarMat != null)
+            {
+                Color c = new Color(0.26f * (1f - u), 0.19f * (1f - u), 0.05f * (1f - u), 0f);
+                if (_pillarMat.HasProperty("_Color")) _pillarMat.SetColor("_Color", c);
+                if (_pillarMat.HasProperty("_BaseColor")) _pillarMat.SetColor("_BaseColor", c);
+            }
+        }
+
+        private void UpdateShatterShards(float dt)
+        {
+            if (_shatterDelayTimer >= 0f)
+            {
+                _shatterDelayTimer -= dt;
+                if (_shatterDelayTimer < 0f)
+                {
+                    PlayShatterBurst(_loadedFormId);
+                }
+            }
+
+            if (_shards.Count == 0) return;
+            for (int i = _shards.Count - 1; i >= 0; i--)
+            {
+                ShatterShard s = _shards[i];
+                s.Age += dt;
+                if (s.Age >= s.Lifetime || s.Go == null)
+                {
+                    if (s.Go != null) Destroy(s.Go);
+                    _shards.RemoveAt(i);
+                    continue;
+                }
+                s.Velocity.y -= 9.2f * dt;
+                s.Go.transform.position += s.Velocity * dt;
+                s.Go.transform.Rotate(s.AngularVel * dt, Space.Self);
+                float remain = 1f - Mathf.Clamp01(s.Age / s.Lifetime);
+                if (remain < 0.35f)
+                {
+                    s.Go.transform.localScale *= Mathf.Lerp(0.92f, 1f, remain / 0.35f);
+                }
+            }
+        }
+
+        private void UpdateRainbowAndEmission(float dt)
+        {
+            bool needsEmissionRefresh = false;
+            Color extraEmit = Color.black;
+
             if (_rainbowActive)
             {
-                _rainbowTimer += Time.deltaTime;
+                _rainbowTimer += dt;
+                needsEmissionRefresh = true;
                 if (_rainbowTimer > 1.6f)
                 {
                     _rainbowActive = false;
                     if (rainbowOverlay != null) rainbowOverlay.gameObject.SetActive(false);
                     if (greatSuccessLabel != null) greatSuccessLabel.gameObject.SetActive(false);
-                    if (_activeModelObj != null && _lastSword != null)
-                    {
-                        SwordModelLibrary.ApplyForgeState(
-                            _activeModelRenderers, _lastSword, _lastFrenzyActive, false, 0f,
-                            _modelMpb, out Color glowCol, out float glowInt);
-                        if (swordGlowLight != null)
-                        {
-                            swordGlowLight.color = glowCol;
-                            swordGlowLight.intensity = Mathf.Max(0.25f, glowInt * 1.45f);
-                        }
-                    }
                 }
-                else if (_activeModelObj != null)
-                {
-                    SwordModelLibrary.ApplyForgeState(
-                        _activeModelRenderers, _lastSword, _lastFrenzyActive, true, _rainbowTimer,
-                        _modelMpb, out Color glowCol, out float glowInt);
-                    if (swordGlowLight != null)
-                    {
-                        swordGlowLight.color = glowCol;
-                        swordGlowLight.intensity = Mathf.Max(0.25f, glowInt * 1.45f);
-                    }
-                }
-                else
+                else if (_activeModelObj == null)
                 {
                     ApplyRainbowOverlayColor();
                 }
             }
-            if (hammerPivot == null) return;
-            if (_swingTimer > 0f)
+
+            if (_redPulseTimer < 0.25f)
             {
-                float dur = Mathf.Max(0.12f, _hammerSwingDuration);
-                _swingTimer = Mathf.Max(0f, _swingTimer - Time.deltaTime);
-                float t = 1f - (_swingTimer / dur); // 0 -> 1
-                float angle;
-                if (t < 0.25f)
-                {
-                    // Crisp wind-up raise
-                    float k = t / 0.25f;
-                    angle = Mathf.Lerp(_hammerRestAngle, _hammerWindupAngle, k * k);
-                }
-                else if (t < 0.55f)
-                {
-                    // Fast downward strike onto the anvil
-                    float k = (t - 0.25f) / 0.30f;
-                    angle = Mathf.Lerp(_hammerWindupAngle, _hammerHitAngle, 1f - (1f - k) * (1f - k));
-                }
-                else
-                {
-                    // Recoil return to rest
-                    float k = (t - 0.55f) / 0.45f;
-                    angle = Mathf.Lerp(_hammerHitAngle, _hammerRestAngle, k);
-                }
-                hammerPivot.localRotation = Quaternion.Euler(0f, 0f, angle);
+                _redPulseTimer += dt;
+                float env = 1f - Mathf.Clamp01(_redPulseTimer / 0.25f);
+                extraEmit += new Color(1.0f, 0.32f, 0.08f) * (1.2f * env);
+                needsEmissionRefresh = true;
             }
-            else
+
+            if (_damageFlashTimer < 0.30f)
             {
-                hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _hammerRestAngle);
+                _damageFlashTimer += dt;
+                // Two sharp dark-red crack pulses over 0.30s
+                float pulse = Mathf.Abs(Mathf.Sin(_damageFlashTimer / 0.30f * Mathf.PI * 2f));
+                extraEmit += new Color(0.95f, 0.08f, 0.05f) * (1.35f * pulse);
+                needsEmissionRefresh = true;
+            }
+            else if (_pendingShatterCrackGlow)
+            {
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.time * 9f);
+                extraEmit += new Color(0.95f, 0.10f, 0.06f) * (1.2f * pulse);
+                needsEmissionRefresh = true;
+            }
+
+            if (needsEmissionRefresh && _activeModelObj != null && _lastSword != null)
+            {
+                ApplySwordEmissionWithOverlay(extraEmit);
             }
         }
     }

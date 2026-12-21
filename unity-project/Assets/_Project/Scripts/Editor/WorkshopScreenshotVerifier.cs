@@ -171,7 +171,20 @@ namespace ForgeTax.Editor
             Shoot(new Vector3(-1.25f, 1.66f, 1.35f), new Vector3(-3.72f, 1.56f, 1.35f), "v19_04_relic_1600x720.png", true);
 
             // Shot 5: East Wall Ghost Merchant + Furnace on left + SE Dragon Bell corner on right (matching ref_05_ghost_merchant.jpg)
+            // v23 #7: Ghost Merchant is hidden on Day 1 by default; force visible strictly for this capture shot.
+            var ghostPresence = UnityEngine.Object.FindObjectOfType<GhostMerchantPresence>(true);
+            bool prevForceGhost = ghostPresence != null && ghostPresence.ForceVisibleForCapture;
+            if (ghostPresence != null)
+            {
+                ghostPresence.ForceVisibleForCapture = true;
+                ghostPresence.ApplyImmediate(true);
+            }
             Shoot(new Vector3(0.35f, 1.66f, -0.65f), new Vector3(3.45f, 1.40f, -0.75f), "v18_05_ghost_merchant_1600x720.png");
+            if (ghostPresence != null)
+            {
+                ghostPresence.ForceVisibleForCapture = prevForceGhost;
+                ghostPresence.ApplyImmediate(engine.State.GhostMerchant.Active);
+            }
 
             // Shot 6: South Wall Dragon Cage / Tribute Window + Gold Bell left + 3 Red Marks + Vending edge right (matching ref_06_dragon_tribute.jpg)
             Shoot(new Vector3(1.55f, 1.66f, -0.75f), new Vector3(1.45f, 1.52f, -3.72f), "v18_06_dragon_tribute_1600x720.png");

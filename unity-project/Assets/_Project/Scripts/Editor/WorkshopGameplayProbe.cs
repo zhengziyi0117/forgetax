@@ -9,6 +9,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using ForgeTax.Core;
 using ForgeTax.UI;
+using ForgeTax.VFX;
 using ForgeTax.Workshop;
 using ForgeTax.Audio;
 
@@ -333,8 +334,8 @@ namespace ForgeTax.Editor
                 $"In-run Restart reset core run state (day={engine.State.Day}, gold={engine.State.Gold}, relics={engine.State.Relics.Count}, rage={engine.State.DragonRage})");
             Check(ctrl.SwordLocation == SwordCarryLocation.OnSwordRack && !ctrl.HeldSwordVisual.IsVisible && !anvilVis.IsSwordVisibleOnAnvil,
                 "In-run Restart reset physical sword loop (OnSwordRack, hands empty, anvil empty)");
-            Check(Vector3.Distance(camRig.transform.position, camRig.SpawnPosition) < 0.05f && Mathf.Abs(Mathf.DeltaAngle(camRig.Yaw, 290f)) < 2f,
-                $"In-run Restart reset player position & camera yaw facing Step 1 (pos={camRig.transform.position}, yaw={camRig.Yaw:0.0})");
+            Check(Vector3.Distance(camRig.transform.position, camRig.SpawnPosition) < 0.05f && Mathf.Abs(Mathf.DeltaAngle(camRig.Yaw, 243f)) < 6f,
+                $"In-run Restart reset player position & camera yaw facing west-wall delivery chute (pos={camRig.transform.position}, yaw={camRig.Yaw:0.0})");
             Check(hud.toastText != null && hud.toastText.gameObject.activeSelf && hud.toastText.text.Contains("已重新开始第 1 天"),
                 $"Restart shows visual Toast confirmation (actual='{hud.toastText?.text}')");
 
@@ -542,6 +543,8 @@ namespace ForgeTax.Editor
             Check(matAnvil != null && matAnvil.GetFloat("_Smoothness") <= 0.24f && matBrass != null && matBrass.GetFloat("_AlbedoGain") <= 6.0f,
                 $"v22 Matte cast iron & balanced brass tuned (anvilSmooth={matAnvil?.GetFloat("_Smoothness"):0.00}, brassGain={matBrass?.GetFloat("_AlbedoGain"):0.0})");
 
+            RunV23TrackAChecks(ctrl, engine, camRig, anvilVis, rackSt);
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
         }
@@ -738,6 +741,340 @@ namespace ForgeTax.Editor
             hudCanvas.planeDistance = origPlane;
             UnityEngine.Object.DestroyImmediate(rt);
         }
+
+        #region v23 Track A Verification & 20:9 Screenshots
+
+        private static void RunV23TrackAChecks(
+            ForgeGameController ctrl,
+            ForgeEngine engine,
+            WorkshopCameraRig camRig,
+            AnvilSwordVisual anvilVis,
+            SwordRackStation rackSt)
+        {
+            // ---------------- 19. v23 #1 MorningDeliveryDirector ----------------
+            ctrl.EnsureTrackAComponents();
+            Check(ctrl.MorningDeliveryDirector != null, "v23 #1 MorningDeliveryDirector attached at runtime");
+            ctrl.MorningDeliveryDirector.SetFadeAlphaImmediate(1f);
+            Check(ctrl.MorningDeliveryDirector.HasFadeOverlay && ctrl.MorningDeliveryDirector.FadeAlpha > 0.99f,
+                "v23 #1 MorningDeliveryDirector runtime black fade overlay reaches alpha 1.0");
+            ctrl.MorningDeliveryDirector.SetFadeAlphaImmediate(0f);
+            Check(ctrl.MorningDeliveryDirector.FadeAlpha < 0.01f,
+                "v23 #1 MorningDeliveryDirector black fade overlay clears cleanly to 0");
+
+            camRig.ResetToSpawn(0f, 0f);
+            ctrl.MorningDeliveryDirector.AimCameraAtChuteImmediate(camRig, rackSt);
+            Vector3 chuteFocus = rackSt.GetDeliveryFocusWorldPoint();
+            float chuteHorizErr = Mathf.Abs(camRig.ComputeHorizontalAngleTo(chuteFocus));
+            Check(chuteHorizErr < 3f,
+                $"v23 #1 AimCameraAtChuteImmediate frames west-wall delivery chute dead-center (err={chuteHorizErr:0.0} deg, yaw={camRig.Yaw:0.0})");
+
+            // ---------------- 20. v23 #2 ForgeStrikeChoreographer & AnvilSwordVisual ----------------
+            Check(ctrl.StrikeChoreographer != null, "v23 #2 ForgeStrikeChoreographer attached at runtime");
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            ctrl.OnPickUpSwordFromRack(0);
+            ctrl.OnPlaceSwordOnAnvil();
+            anvilVis.HoldFormUntilImpact();
+            anvilVis.PoseHitFrameForCapture(StrikeOutcome.GreatSuccess);
+            Check(Mathf.Abs(anvilVis.CurrentHammerAngle - 68f) < 1f,
+                $"v23 #2 Hit-frame hammer angle strikes anvil at +68 deg (actual={anvilVis.CurrentHammerAngle:0.0})");
+            anvilVis.CancelPendingFormHold();
+            anvilVis.PlayShatterBurst("worn_sword");
+            Check(anvilVis.ActiveShardCount == 8 && anvilVis.ActiveShardCount <= 12,
+                $"v23 #2 Destroy shatter burst spawns 8 lightweight shards (<=12) (actual={anvilVis.ActiveShardCount})");
+
+            // ---------------- 21. v23 #3 SwordInspectResolver ----------------
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            ctrl.RefreshAll();
+            Check(SwordInspectResolver.TryResolveAimed(ctrl, rackSt.slotInteractables[0], out SwordInspectInfo rackInfo)
+                  && !string.IsNullOrEmpty(rackInfo.Name) && rackInfo.Value > 0 && rackInfo.LocationLabel == "剑架",
+                $"v23 #3 SwordInspectResolver resolves SwordRack slot (name={rackInfo.Name}, +{rackInfo.Level}, val={rackInfo.Value}G)");
+
+            ctrl.OnPickUpSwordFromRack(0);
+            Check(SwordInspectResolver.TryGetHeld(ctrl, out SwordInspectInfo heldInfo)
+                  && heldInfo.SwordId == rackInfo.SwordId && heldInfo.LocationLabel == "手持",
+                $"v23 #3 SwordInspectResolver resolves held sword (id={heldInfo.SwordId}, name={heldInfo.Name})");
+
+            ctrl.OnPlaceSwordOnAnvil();
+            var anvilWi = GameObject.Find("Anvil_InteractHit")?.GetComponent<WorkshopInteractable>();
+            Check(SwordInspectResolver.TryResolveAimed(ctrl, anvilWi, out SwordInspectInfo anvilInfo)
+                  && anvilInfo.SwordId == heldInfo.SwordId && anvilInfo.LocationLabel == "铁砧",
+                $"v23 #3 SwordInspectResolver resolves sword on Anvil (id={anvilInfo.SwordId}, loc={anvilInfo.LocationLabel})");
+
+            ctrl.OnPickUpSwordFromAnvil();
+            ctrl.OnPlaceSwordOnAltar();
+            WorkshopInteractable altarWi = null;
+            foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>(true))
+            {
+                if (wi != null && wi.kind == InteractableKind.DragonAltar) { altarWi = wi; break; }
+            }
+            Check(SwordInspectResolver.TryResolveAimed(ctrl, altarWi, out SwordInspectInfo altarInfo)
+                  && altarInfo.LocationLabel == "贡台" && altarInfo.AltarSwordCount >= 1 && altarInfo.AltarTotalValue > 0 && altarInfo.DailyQuota > 0,
+                $"v23 #3 SwordInspectResolver resolves DragonAltar (count={altarInfo.AltarSwordCount}, total={altarInfo.AltarTotalValue}G, quota={altarInfo.DailyQuota}G)");
+
+            // ---------------- 22. v23 #5 FloorSwordManager ----------------
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            // Spawn 3 more swords so we can drop 6 total onto the floor and verify spacing + bounds
+            for (int i = 0; i < 3; i++) engine.SpawnNewSword(i + 2);
+            ctrl.RefreshAll();
+
+            var droppedIds = new List<int>();
+            for (int i = 0; i < 6; i++)
+            {
+                ctrl.OnPickUpSwordFromRack(0);
+                var sw = engine.GetSelectedSword();
+                if (sw != null) droppedIds.Add(sw.Id);
+                ctrl.OnDropSwordToFloorClicked(new Vector3(-0.6f, 0f, -0.4f));
+            }
+            Check(ctrl.FloorSwords.Count == 6, $"v23 #5 Dropped 6 swords onto floor (count={ctrl.FloorSwords.Count})");
+            Check(rackSt.VisibleSwordCount == 0, $"v23 #5 Floor swords excluded from SwordRackStation (rackVisible={rackSt.VisibleSwordCount})");
+
+            bool allInBounds = true;
+            bool allSpaced = true;
+            var positions = new List<Vector3>();
+            foreach (int sid in droppedIds)
+            {
+                if (!ctrl.FloorSwords.TryGetFloorPosition(sid, out Vector3 p)) { allInBounds = false; continue; }
+                if (p.x < FloorSwordManager.RoomMinX - 0.01f || p.x > FloorSwordManager.RoomMaxX + 0.01f
+                    || p.z < FloorSwordManager.RoomMinZ - 0.01f || p.z > FloorSwordManager.RoomMaxZ + 0.01f)
+                {
+                    allInBounds = false;
+                }
+                for (int j = 0; j < positions.Count; j++)
+                {
+                    float d = Vector2.Distance(new Vector2(p.x, p.z), new Vector2(positions[j].x, positions[j].z));
+                    if (d < FloorSwordManager.SwordMinSpacing - 0.02f) allSpaced = false;
+                }
+                positions.Add(p);
+            }
+            Check(allInBounds && allSpaced, $"v23 #5 All 6 floor swords strictly inside room bounds and >=0.35m apart (inBounds={allInBounds}, spaced={allSpaced})");
+
+            // Inspect & pick up floor sword
+            WorkshopInteractable floorWi = ctrl.FloorSwords.GetInteractable(droppedIds[0]);
+            Check(floorWi != null && floorWi.kind == InteractableKind.FloorSword && floorWi.swordId == droppedIds[0],
+                "v23 #5 Floor sword has WorkshopInteractable(FloorSword) with exact swordId");
+            Check(SwordInspectResolver.TryResolveAimed(ctrl, floorWi, out SwordInspectInfo floorInfo)
+                  && floorInfo.SwordId == droppedIds[0] && floorInfo.LocationLabel == "地上",
+                $"v23 #3+#5 SwordInspectResolver resolves FloorSword (id={floorInfo.SwordId}, loc={floorInfo.LocationLabel})");
+
+            ctrl.InteractWith(floorWi);
+            Check(ctrl.SwordLocation == SwordCarryLocation.InPlayerHand && engine.GetSelectedSword()?.Id == droppedIds[0] && ctrl.FloorSwords.Count == 5,
+                $"v23 #5 Clicking floor sword picks it up into hand (remainingOnFloor={ctrl.FloorSwords.Count})");
+
+            // Save/Load round-trip
+            ctrl.FloorSwords.SaveToPrefs();
+            ctrl.FloorSwords.LoadFromPrefs(engine);
+            Check(ctrl.FloorSwords.Count == 5, $"v23 #5 PlayerPrefs round-trip preserves 5 floor swords (actual={ctrl.FloorSwords.Count})");
+
+            // Restart clears all floor swords
+            ctrl.OnRestartRunClicked();
+            Check(ctrl.FloorSwords.Count == 0, $"v23 #5 Restart clears all floor swords (count={ctrl.FloorSwords.Count})");
+
+            // ---------------- 23. v23 #6 VendingInsertSequence ----------------
+            Check(ctrl.VendingSequence != null, "v23 #6 VendingInsertSequence attached at runtime");
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            GameObject previewSword = ctrl.VendingSequence.CreatePreviewPoseForCapture("worn_sword");
+            Check(previewSword != null && previewSword.GetComponentsInChildren<Renderer>(true).Length > 0,
+                "v23 #6 VendingInsertSequence instantiates 3D sculpted sword at vending insert slot");
+            ctrl.VendingSequence.ClearPreviewForCapture();
+            ctrl.OnPickUpSwordFromRack(0);
+            int creditsBefore = engine.State.VendingSwordCoins;
+            ctrl.OnInsertSwordToVendingClicked();
+            Check(engine.State.VendingSwordCoins > creditsBefore,
+                $"v23 #6 OnInsertSwordToVendingClicked awards sword credits cleanly ({creditsBefore} -> {engine.State.VendingSwordCoins})");
+
+            // ---------------- 24. v23 #7 GhostMerchantPresence ----------------
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            Check(ctrl.GhostPresence != null && ctrl.GhostPresence.IsBound, "v23 #7 GhostMerchantPresence bound to scene GhostMerchant");
+            Check(!ctrl.GhostPresence.IsVisible
+                  && (ctrl.GhostPresence.GhostRoot == null || !ctrl.GhostPresence.GhostRoot.activeSelf)
+                  && (ctrl.GhostPresence.EerieLightObject == null || !ctrl.GhostPresence.EerieLightObject.activeSelf)
+                  && (ctrl.GhostPresence.SignCanvasObject == null || !ctrl.GhostPresence.SignCanvasObject.activeSelf),
+                "v23 #7 Day 1 hides GhostMerchant, Ghost_EerieLight, and GhostSign_Canvas completely");
+
+            // Advance to Day 3 (Day % 3 == 0 -> GhostMerchant.Active == true)
+            ctrl.OnRingBellClicked(); // Day 1 -> Day 2
+            Check(engine.State.Day == 2 && !engine.State.GhostMerchant.Active && !ctrl.GhostPresence.IsVisible,
+                $"v23 #7 Day 2 keeps GhostMerchant hidden (day={engine.State.Day}, active={engine.State.GhostMerchant.Active})");
+            ctrl.OnRingBellClicked(); // Day 2 -> Day 3
+            Check(engine.State.Day == 3 && engine.State.GhostMerchant.Active && ctrl.GhostPresence.IsVisible
+                  && ctrl.GhostPresence.GhostRoot != null && ctrl.GhostPresence.GhostRoot.activeSelf
+                  && ctrl.GhostPresence.EerieLightObject != null && ctrl.GhostPresence.EerieLightObject.activeSelf
+                  && ctrl.GhostPresence.SignCanvasObject != null && ctrl.GhostPresence.SignCanvasObject.activeSelf,
+                $"v23 #7 Day 3 shows GhostMerchant, EerieLight, and SignCanvas (day={engine.State.Day}, active={engine.State.GhostMerchant.Active})");
+
+            // Advance to Day 4 (non-visit day -> hidden again)
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            Check(!ctrl.GhostPresence.IsVisible, "v23 #7 Restart hides GhostMerchant again");
+        }
+
+        [MenuItem("ForgeTax/Capture v23 Track A 20:9 Verification Shots")]
+        public static void CaptureV23TrackAShots()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            const int W = 1600;
+            const int H = 720;
+            const string shotDir = "/workspace/forge-fix-round/v23_shots";
+            Directory.CreateDirectory(shotDir);
+
+            Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
+            ForgeGameController ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>(true);
+            MinimalHudController hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>(true);
+            WorkshopCameraRig camRig = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true);
+            AnvilSwordVisual anvilVis = UnityEngine.Object.FindObjectOfType<AnvilSwordVisual>(true);
+            SwordRackStation rackSt = UnityEngine.Object.FindObjectOfType<SwordRackStation>(true);
+            Camera mainCam = Camera.main ?? UnityEngine.Object.FindObjectOfType<Camera>();
+            if (hudCanvas == null || ctrl == null || hud == null || camRig == null || anvilVis == null || rackSt == null || mainCam == null)
+                throw new Exception("[V23Shots] Missing core scene components");
+
+            var origMode = hudCanvas.renderMode;
+            var origCam = hudCanvas.worldCamera;
+            var origPlane = hudCanvas.planeDistance;
+
+            RenderTexture rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.antiAliasing = 4;
+            mainCam.targetTexture = rt;
+            mainCam.aspect = (float)W / H;
+
+            hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+            hudCanvas.worldCamera = mainCam;
+            hudCanvas.planeDistance = 0.5f;
+
+            void Snap(string fileName)
+            {
+                Canvas.ForceUpdateCanvases();
+                mainCam.Render();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+                byte[] jpg = tex.EncodeToJPG(78);
+                UnityEngine.Object.DestroyImmediate(tex);
+                string outPath = Path.Combine(shotDir, fileName);
+                File.WriteAllBytes(outPath, jpg);
+                Debug.Log($"[V23Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
+            }
+
+            var engine = new ForgeEngine(new SystemRng(42));
+            hud.Bind(ctrl);
+            hud.ApplySafeArea();
+            ctrl.InitializeForProbe(engine);
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+
+            // Shot 1: West-wall next-day morning sword delivery (chute open + 3 swords mid-drop onto rack)
+            camRig.ResetToSpawn(243f, 0f);
+            ctrl.MorningDeliveryDirector.AimCameraAtChuteImmediate(camRig, rackSt);
+            rackSt.StepDeliveryForTest(0.55f, angryThrow: false, newlyDeliveredSwordIds: null);
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("01_morning_delivery_west_wall.jpg");
+            rackSt.FinishDeliveryImmediate();
+
+            // Shot 2: Hit frame on anvil showing hammer impact (+34 deg) + sparks + GreatSuccess glow synced to hit
+            ctrl.OnPickUpSwordFromRack(0);
+            ctrl.OnPlaceSwordOnAnvil();
+            Sword anvilSw = engine.GetSelectedSword();
+            if (anvilSw != null) { anvilSw.Level = 12; anvilSw.PeakLevel = 12; }
+            ctrl.RefreshAll();
+            anvilVis.PoseHitFrameForCapture(StrikeOutcome.GreatSuccess);
+            GameObject tempVfxGo = null;
+            if (ForgeVfxManager.Instance == null)
+            {
+                tempVfxGo = new GameObject("[TempV23ShotVfx]");
+                tempVfxGo.AddComponent<ForgeVfxManager>();
+            }
+            if (ForgeVfxManager.Instance != null)
+            {
+                ForgeVfxManager.Instance.PlayHammerStrike(ForgeVfxManager.Instance.DefaultHitPosition, StrikeOutcome.GreatSuccess, 12);
+                foreach (var ps in ForgeVfxManager.Instance.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    ps.Simulate(0.07f, true, false);
+                }
+            }
+            camRig.transform.position = new Vector3(-0.74f, 1.58f, 0.92f);
+            camRig.transform.rotation = Quaternion.Euler(18f, 0f, 0f);
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("02_forge_hit_sparks_hammer.jpg");
+            if (tempVfxGo != null) UnityEngine.Object.DestroyImmediate(tempVfxGo);
+
+            // Shot 3: Multiple 3D sculpted swords standing cleanly on the workshop floor
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            int[] levels = { 0, 5, 11, 18 };
+            Vector3[] dropSpots =
+            {
+                new Vector3(-1.35f, 0f, -0.45f),
+                new Vector3(-0.85f, 0f, -0.70f),
+                new Vector3(-0.35f, 0f, -0.45f),
+                new Vector3(-1.10f, 0f, -1.10f)
+            };
+            engine.SpawnNewSword(18);
+            ctrl.RefreshAll();
+            for (int i = 0; i < dropSpots.Length; i++)
+            {
+                ctrl.OnPickUpSwordFromRack(0);
+                Sword sw = engine.GetSelectedSword();
+                if (sw != null) { sw.Level = levels[i]; sw.PeakLevel = levels[i]; }
+                ctrl.OnDropSwordToFloorClicked(dropSpots[i]);
+            }
+            camRig.transform.position = new Vector3(0.45f, 1.58f, 0.55f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-0.95f, 0.55f, -0.68f));
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("03_floor_swords_standing.jpg");
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
+
+            // Shot 4: Vending machine 3D sword insertion mid-animation frame (half-inserted)
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            ctrl.VendingSequence.CreatePreviewPoseForCapture("knights_sword");
+            camRig.transform.position = new Vector3(-1.35f, 1.42f, -1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-1.35f, 1.02f, -3.10f));
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("04_vending_insert_animation.jpg");
+            ctrl.VendingSequence.ClearPreviewForCapture();
+
+            // Shot 5: Day 1 east wall with NO ghost merchant, NO eerie light, NO ghost sign
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            ctrl.GhostPresence.ApplyImmediate(false);
+            camRig.transform.position = new Vector3(0.35f, 1.66f, -0.65f);
+            camRig.LookAtWorldPointImmediate(new Vector3(3.45f, 1.40f, -1.05f));
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("05_day1_no_ghost.jpg");
+
+            // Shot 6: Day 3 east wall with ghost merchant arrived and clearly visible
+            ctrl.OnRingBellClicked(); // Day 1 -> Day 2
+            ctrl.OnRingBellClicked(); // Day 2 -> Day 3 (GhostMerchant.Active == true)
+            ctrl.GhostPresence.ApplyImmediate(engine.State.GhostMerchant.Active);
+            camRig.transform.position = new Vector3(0.35f, 1.66f, -0.65f);
+            camRig.LookAtWorldPointImmediate(new Vector3(3.45f, 1.40f, -1.05f));
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("06_day3_ghost_arrival.jpg");
+
+            mainCam.targetTexture = null;
+            hudCanvas.renderMode = origMode;
+            hudCanvas.worldCamera = origCam;
+            hudCanvas.planeDistance = origPlane;
+            UnityEngine.Object.DestroyImmediate(rt);
+        }
+
+        #endregion
 
         private static void Finish()
         {

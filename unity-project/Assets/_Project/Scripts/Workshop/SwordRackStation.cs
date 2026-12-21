@@ -82,6 +82,20 @@ namespace ForgeTax.Workshop
             }
         }
 
+        /// <summary>
+        /// World-space midpoint between the wall delivery chute and the sword rack slots (~y=1.45),
+        /// used by MorningDeliveryDirector to frame both the hatch and arriving swords cleanly.
+        /// </summary>
+        public Vector3 GetDeliveryFocusWorldPoint()
+        {
+            if (chuteExitPoint != null)
+            {
+                Vector3 p = chuteExitPoint.position;
+                return new Vector3(p.x, Mathf.Lerp(p.y, 1.05f, 0.50f), p.z);
+            }
+            return new Vector3(transform.position.x - 0.06f, 1.45f, transform.position.z);
+        }
+
         public int GetSwordIdAtSlot(int slotIndex)
         {
             if (slotIndex >= 0 && slotIndex < _slotSwordIds.Length && _slotSwordIds[slotIndex] >= 0)
@@ -97,9 +111,14 @@ namespace ForgeTax.Workshop
 
         /// <summary>
         /// Synchronizes the visible 3D rack swords 1:1 with Engine.State.Swords, excluding swords
-        /// currently held in hand, resting on the anvil, or placed on the dragon altar.
+        /// currently held in hand, resting on the anvil, placed on the dragon altar, or placed on the floor.
         /// </summary>
         public void RefreshRackSwords(ForgeEngine engine, SwordCarryLocation carryLocation)
+        {
+            RefreshRackSwords(engine, carryLocation, null);
+        }
+
+        public void RefreshRackSwords(ForgeEngine engine, SwordCarryLocation carryLocation, ICollection<int> excludedSwordIds)
         {
             CaptureRestTransforms();
             for (int i = 0; i < _slotSwordIds.Length; i++) _slotSwordIds[i] = -1;
@@ -126,6 +145,7 @@ namespace ForgeTax.Workshop
                 Sword s = swords[i];
                 if (s == null || s.OnAltar) continue;
                 if (selectedAway && s.Id == selectedId) continue;
+                if (excludedSwordIds != null && excludedSwordIds.Contains(s.Id)) continue;
 
                 _slotSwordIds[slot] = s.Id;
                 if (slotRoots[slot] != null)
@@ -141,6 +161,7 @@ namespace ForgeTax.Workshop
                 if (slotInteractables != null && slot < slotInteractables.Length && slotInteractables[slot] != null)
                 {
                     slotInteractables[slot].slotIndex = slot;
+                    slotInteractables[slot].swordId = s.Id;
                     slotInteractables[slot].displayName = s.Level > 0 ? $"剑架铁剑 (+{s.Level})" : "剑架铁剑";
                     slotInteractables[slot].actionHint = "拿起铁剑";
                 }
@@ -181,20 +202,14 @@ namespace ForgeTax.Workshop
             _slotFormIds[slot] = formId;
         }
 
+        /// <summary>Slot indices animated by the current/last morning delivery (newly delivered swords only).</summary>
+        public int[] DeliveryAnimatedSlots => (int[])_deliverySlots.Clone();
+        private int[] _deliverySlots = new int[0];
+
         /// <summary>
         /// Plays the morning 3-sword delivery animation from the wall hatch into the sword rack.
         /// If angryThrow is true (after a missed tribute), swords are hurled out with spin, bounce, and dragon growl.
         /// </summary>
-        /// <summary>Slot indices animated by the current/last morning delivery (newly delivered swords only).</summary>
-        public int[] DeliveryAnimatedSlots => (int[])_deliverySlots.Clone();
-
-        private int[] _deliverySlots = new int[0];
-
-        /// <param name="newlyDeliveredSwordIds">
-        /// Ids of the swords delivered this morning. When non-null, ONLY rack slots holding those swords
-        /// fly out of the delivery chute; carryover swords from previous days stay resting in their slots.
-        /// Null (Day 1 start / restart) means every visible rack sword is freshly delivered.
-        /// </param>
         public void PlayMorningDelivery(bool angryThrow, WorkshopCameraRig cameraRig = null, ICollection<int> newlyDeliveredSwordIds = null)
         {
             CaptureRestTransforms();
@@ -271,7 +286,7 @@ namespace ForgeTax.Workshop
         {
             if (!_deliveryPlaying) return;
             _deliveryTimer += Time.deltaTime;
-            float totalDuration = _deliveryAngry ? 1.25f : 1.35f;
+            float totalDuration = _deliveryAngry ? 1.35f : 1.60f;
             if (_deliveryTimer >= totalDuration)
             {
                 FinishDeliveryImmediate();
@@ -284,9 +299,9 @@ namespace ForgeTax.Workshop
         {
             if (slotRoots == null || _slotRestPos == null) return;
 
-            float totalDuration = _deliveryAngry ? 1.25f : 1.35f;
-            float stagger = _deliveryAngry ? 0.16f : 0.24f;
-            float flightDur = _deliveryAngry ? 0.36f : 0.48f;
+            float totalDuration = _deliveryAngry ? 1.35f : 1.60f;
+            float stagger = _deliveryAngry ? 0.18f : 0.24f;
+            float flightDur = _deliveryAngry ? 0.40f : 0.56f;
 
             // Hatch opens quickly at start, stays open while swords emerge, then slams/closes shut
             if (chuteHatchDoor != null)
