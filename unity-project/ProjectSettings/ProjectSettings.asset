@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!129 &1
+PlayerSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 26
+  productGUID: 8e52128359dceac94a1f8c2d9102ab34
+  companyName: ForgeTaxStudio
+  productName: "铁匠造剑铺"
+  defaultScreenWidth: 1280
+  defaultScreenHeight: 720
+  defaultScreenWidthWeb: 1280
+  defaultScreenHeightWeb: 720
+  runInBackground: 1
+  colorSpace: 1
+  activeColorGamut: 0
+  webGLCompressionFormat: 1
+  webGLMemorySize: 256
+  webGLInitialMemorySize: 32
+  webGLMaximumMemorySize: 512
+  webGLMemoryGrowthMode: 2
+  webGLThreadsSupport: 0
+  webGLExceptionSupport: 1
+  webGLDataCaching: 1
+  webGLLinkerTarget: 1

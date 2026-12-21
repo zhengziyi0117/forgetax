@@ -1,0 +1,408 @@
+using System;
+using System.Collections.Generic;
+
+namespace ForgeTax.Core
+{
+    public enum StrikeOutcome
+    {
+        Destroy,
+        Damage,
+        Maintain,
+        Success,
+        GreatSuccess,
+        PendingShatter
+    }
+
+    public enum GamePhase
+    {
+        Workshop,
+        GhostMerchant,
+        DragonBoss,
+        GameOver,
+        Victory,
+        Endless
+    }
+
+    public enum RelicRarity
+    {
+        Common,
+        Rare,
+        Legendary
+    }
+
+    public enum RelicArchetype
+    {
+        Damage,
+        Shield,
+        Fallback,
+        Frenzy,
+        Econ
+    }
+
+    public interface IRng
+    {
+        /// <summary>Returns a double in [0.0, 1.0).</summary>
+        double NextDouble();
+
+        /// <summary>Returns an integer in [0, maxExclusive).</summary>
+        int NextInt(int maxExclusive);
+    }
+
+    public sealed class SystemRng : IRng
+    {
+        private readonly Random _random;
+
+        public SystemRng()
+        {
+            _random = new Random();
+        }
+
+        public SystemRng(int seed)
+        {
+            _random = new Random(seed);
+        }
+
+        public double NextDouble() => _random.NextDouble();
+        public int NextInt(int maxExclusive) => _random.Next(maxExclusive);
+    }
+
+    [Serializable]
+    public struct TicketRow
+    {
+        public int Destroy;
+        public int Damage;
+        public int Maintain;
+        public int Success;
+        public int GreatSuccess;
+
+        public TicketRow(int destroy, int damage, int maintain, int success, int greatSuccess)
+        {
+            Destroy = destroy;
+            Damage = damage;
+            Maintain = maintain;
+            Success = success;
+            GreatSuccess = greatSuccess;
+        }
+
+        public int Total => Destroy + Damage + Maintain + Success + GreatSuccess;
+    }
+
+    [Serializable]
+    public struct EffectiveProbabilities
+    {
+        public int Destroy;
+        public int Damage;
+        public int Maintain;
+        public int Success;
+        public int GreatSuccess;
+
+        public int Total => Destroy + Damage + Maintain + Success + GreatSuccess;
+        public float DestroyPct => Destroy / 10f;
+        public float DamagePct => Damage / 10f;
+        public float MaintainPct => Maintain / 10f;
+        public float SuccessPct => Success / 10f;
+        public float GreatSuccessPct => GreatSuccess / 10f;
+    }
+
+    [Serializable]
+    public sealed class RelicDef
+    {
+        public string Id;
+        public string Name;
+        public RelicArchetype Archetype;
+        public RelicRarity Rarity;
+        public int CostSwords;
+        public string Icon;
+        public string ShortDesc;
+        public string Description;
+
+        public RelicDef(
+            string id,
+            string name,
+            RelicArchetype archetype,
+            RelicRarity rarity,
+            int costSwords,
+            string icon,
+            string shortDesc,
+            string description)
+        {
+            Id = id;
+            Name = name;
+            Archetype = archetype;
+            Rarity = rarity;
+            CostSwords = costSwords;
+            Icon = icon;
+            ShortDesc = shortDesc;
+            Description = description;
+        }
+    }
+
+    [Serializable]
+    public sealed class GhostItemDef
+    {
+        public string Id;
+        public string Name;
+        public string Icon;
+        public double TributeRate;
+        public int MinPrice;
+        public int BaseStock;
+        public string Description;
+
+        public GhostItemDef(
+            string id,
+            string name,
+            string icon,
+            double tributeRate,
+            int minPrice,
+            int baseStock,
+            string description)
+        {
+            Id = id;
+            Name = name;
+            Icon = icon;
+            TributeRate = tributeRate;
+            MinPrice = minPrice;
+            BaseStock = baseStock;
+            Description = description;
+        }
+    }
+
+    [Serializable]
+    public sealed class Sword
+    {
+        public int Id;
+        public int Level;
+        public int BaseValue;
+        public double GreatMult = 1.0;
+        public int Strikes;
+        public bool Preheated;
+        public int PreheatLeft;
+        public int FrenzyPips;
+        public int DamageStacks;
+        public bool PainBuff;
+        public bool UnyieldingUsed;
+        public long PeakValue;
+        public bool OnAltar;
+        public bool Inherited;
+
+        public Sword Clone()
+        {
+            return new Sword
+            {
+                Id = Id,
+                Level = Level,
+                BaseValue = BaseValue,
+                GreatMult = GreatMult,
+                Strikes = Strikes,
+                Preheated = Preheated,
+                PreheatLeft = PreheatLeft,
+                FrenzyPips = FrenzyPips,
+                DamageStacks = DamageStacks,
+                PainBuff = PainBuff,
+                UnyieldingUsed = UnyieldingUsed,
+                PeakValue = PeakValue,
+                OnAltar = OnAltar,
+                Inherited = Inherited
+            };
+        }
+    }
+
+    [Serializable]
+    public sealed class ShopRelicSlot
+    {
+        public string RelicId;
+        public bool Bought;
+    }
+
+    [Serializable]
+    public sealed class FrenzyState
+    {
+        public bool Active;
+        public int SwordId;
+        public float TimeLeft;
+        public float Duration;
+        public bool TookDamage;
+        public int StrikesInFrenzy;
+
+        public FrenzyState Clone()
+        {
+            return new FrenzyState
+            {
+                Active = Active,
+                SwordId = SwordId,
+                TimeLeft = TimeLeft,
+                Duration = Duration,
+                TookDamage = TookDamage,
+                StrikesInFrenzy = StrikesInFrenzy
+            };
+        }
+    }
+
+    [Serializable]
+    public sealed class GhostMerchantState
+    {
+        public bool Active;
+        public Dictionary<string, int> Stock = new Dictionary<string, int>();
+    }
+
+    [Serializable]
+    public sealed class DragonBossState
+    {
+        public bool Active;
+        public bool Victory;
+        public bool Defeat;
+        public int Hp;
+        public int MaxHp;
+        public int PlayerHp;
+        public int PlayerMaxHp;
+        public int Shield;
+        public float DragonAtkTimer;
+        public float TimeLeft;
+        public int SwordId;
+        public float UltCooldown;
+        public int Slashes;
+        public int TotalDamage;
+    }
+
+    [Serializable]
+    public sealed class PendingShatterState
+    {
+        public int SwordId;
+        public int Level;
+        public long PeakValue;
+    }
+
+    [Serializable]
+    public sealed class StrikeSnapshot
+    {
+        public List<Sword> Swords = new List<Sword>();
+        public int SelectedSwordId;
+        public long Gold;
+        public long ChaliceTributeToday;
+        public int GiantSpineCharge;
+        public int GiantSpineShields;
+        public bool WireSheathUsedToday;
+        public int TwinCountToday;
+        public int PendingInheritLevel;
+        public FrenzyState Frenzy = new FrenzyState();
+    }
+
+    [Serializable]
+    public sealed class RunStats
+    {
+        public int TotalStrikes;
+        public int TotalGreat;
+        public int TotalShatters;
+        public int MaxSwordLevel;
+        public long MaxSwordValue;
+        public int TributesMet;
+    }
+
+    [Serializable]
+    public sealed class RunState
+    {
+        public int Day = 1;
+        public GamePhase Phase = GamePhase.Workshop;
+        public long Gold;
+        public int DragonRage;
+        public int NextSwordId = 1;
+        public int SelectedSwordId;
+        public int VendingSwordCoins;
+
+        public List<Sword> Swords = new List<Sword>();
+        public List<string> Relics = new List<string>();
+        public List<string> StarterRelicChoices = new List<string>();
+        public List<ShopRelicSlot> ShopRelics = new List<ShopRelicSlot>();
+
+        public int RerollsToday;
+        public bool AdRerollUsedToday;
+        public bool AdRescueUsedToday;
+        public bool AdRageForgiveUsedInRun;
+
+        public long ChaliceTributeToday;
+        public int GiantSpineCharge;
+        public int GiantSpineShields;
+        public bool WireSheathUsedToday;
+        public int TwinCountToday;
+        public int SmithWillLeft = 2;
+        public int PendingInheritLevel;
+
+        public Dictionary<string, int> Items = new Dictionary<string, int>();
+        public FrenzyState Frenzy = new FrenzyState();
+        public GhostMerchantState GhostMerchant = new GhostMerchantState();
+        public DragonBossState Boss = new DragonBossState();
+        public PendingShatterState PendingShatter;
+        public StrikeSnapshot PrevStrikeSnapshot;
+        public RunStats Stats = new RunStats();
+
+        public bool DragonDefeated;
+        public bool EndlessMode;
+        public bool GameOver;
+    }
+
+    public sealed class StrikeResult
+    {
+        public bool Ok;
+        public string Reason;
+        public StrikeOutcome Outcome;
+        public int Roll;
+        public EffectiveProbabilities Probabilities;
+        public int SwordLevel;
+        public long SwordValue;
+        public bool FrenzyJustStarted;
+        public bool Duplicated;
+        public string RelicTriggered;
+        public long ChaliceTributeAdded;
+        public int InheritedLevel;
+        public long AshGoldAdded;
+    }
+
+    public sealed class AltarSummary
+    {
+        public int AltarCount;
+        public long AltarSwordValue;
+        public long ChaliceTribute;
+        public long TotalTribute;
+        public long Target;
+        public long GoldReward;
+        public bool Met;
+        public long Shortfall;
+        public bool WillSave;
+    }
+
+    public sealed class BellSettlementResult
+    {
+        public bool Ok;
+        public string Reason;
+        public bool Passed;
+        public bool WaivedByWill;
+        public bool BossStarted;
+        public bool GameOver;
+        public long GoldEarned;
+        public long TotalTribute;
+        public long Target;
+        public int DragonRage;
+        public int NextDay;
+        public bool GhostArrived;
+    }
+
+    public sealed class BossAttackResult
+    {
+        public bool Ok;
+        public string Reason;
+        public int Damage;
+        public int BossHpLeft;
+        public bool Victory;
+        public bool UsedUltimate;
+    }
+
+    public sealed class ActionResult
+    {
+        public bool Ok;
+        public string Reason;
+        public string Message;
+
+        public static ActionResult Success(string message = "") => new ActionResult { Ok = true, Message = message };
+        public static ActionResult Fail(string reason) => new ActionResult { Ok = false, Reason = reason };
+    }
+}
