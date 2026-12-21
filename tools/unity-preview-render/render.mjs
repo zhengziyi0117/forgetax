@@ -112,30 +112,139 @@ const forgeStoneTex = makeCanvasTex(1024, 512, (ctx, w, h) => {
   }
 }, 2.4, 1.8);
 
-// Isotropic weathered gray-white carved stone (zero directional streaks so it never looks like wood!)
-const carvedStoneTex = makeCanvasTex(512, 512, (ctx, w, h) => {
-  ctx.fillStyle = '#9a9790';
-  ctx.fillRect(0, 0, w, h);
-  let seed = 4242;
+// v9: chiseled / speckled gray-white quarry stone (isotropic mineral grain, micro-pitting,
+// chisel tooling marks and block seams — no directional streaks, so it never reads as wood grain)
+const carvedStoneTex = makeCanvasTex(1024, 1024, (ctx, w, h) => {
+  let seed = 20261221;
   const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
-  for (let i = 0; i < 2400; i++) {
-    const x = rand() * w;
-    const y = rand() * h;
-    const r = 3 + rand() * 14;
-    const bright = rand() > 0.48;
-    ctx.fillStyle = bright ? 'rgba(235,233,228,0.055)' : 'rgba(38,36,34,0.065)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+  const img = ctx.createImageData(w, h);
+  const d = img.data;
+  // smooth low-frequency value noise (isotropic blotches)
+  const GW = 16, GH = 16;
+  const grid = new Float32Array((GW + 1) * (GH + 1));
+  for (let i = 0; i < grid.length; i++) grid[i] = rand();
+  const smooth = t => t * t * (3 - 2 * t);
+  const noise = (x, y) => {
+    const gx = x / w * GW, gy = y / h * GH;
+    const x0 = Math.floor(gx), y0 = Math.floor(gy);
+    const fx = smooth(gx - x0), fy = smooth(gy - y0);
+    const g = (ix, iy) => grid[(iy % GH) * (GW + 1) + (ix % GW)] ;
+    const a0 = g(x0, y0), b0 = g(x0 + 1, y0), c0 = g(x0, y0 + 1), d0 = g(x0 + 1, y0 + 1);
+    return (a0 * (1 - fx) + b0 * fx) * (1 - fy) + (c0 * (1 - fx) + d0 * fx) * fy;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const n = noise(x, y);
+      const grain = (rand() - 0.5) * 16;
+      const v = 168 + (n - 0.5) * 26 + grain;
+      const i = (y * w + x) * 4;
+      d[i] = v + 2; d[i + 1] = v + 1; d[i + 2] = v - 3; d[i + 3] = 255;
+    }
   }
-  // Subtle fine stone dust speckles
-  for (let i = 0; i < 1800; i++) {
-    const x = rand() * w;
-    const y = rand() * h;
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(250,248,242,0.07)' : 'rgba(20,20,20,0.09)';
-    ctx.fillRect(x, y, 2, 2);
+  ctx.putImageData(img, 0, 0);
+
+  // mineral speckles: dark biotite flecks & pale quartz grains
+  for (let i = 0; i < 9000; i++) {
+    const x = rand() * w, y = rand() * h;
+    const r = 0.8 + rand() * 2.2;
+    const t = rand();
+    ctx.fillStyle = t < 0.42 ? 'rgba(52,50,48,0.30)' : t < 0.8 ? 'rgba(236,234,228,0.34)' : 'rgba(120,108,96,0.26)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
-}, 1.0, 1.0);
+  // micro-pitting: small round pits with a lit lower lip
+  for (let i = 0; i < 1400; i++) {
+    const x = rand() * w, y = rand() * h;
+    const r = 1.6 + rand() * 3.6;
+    ctx.fillStyle = 'rgba(40,38,36,0.34)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(240,238,232,0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, y + 0.6, r, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+  }
+  // chisel tooling: short, randomly oriented chisel nicks (isotropic, never long streaks)
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 900; i++) {
+    const x = rand() * w, y = rand() * h;
+    const ang = rand() * Math.PI * 2;
+    const len = 5 + rand() * 11;
+    const dx = Math.cos(ang) * len * 0.5, dy = Math.sin(ang) * len * 0.5;
+    ctx.strokeStyle = 'rgba(58,56,52,0.22)';
+    ctx.lineWidth = 1.6 + rand() * 1.4;
+    ctx.beginPath(); ctx.moveTo(x - dx, y - dy); ctx.lineTo(x + dx, y + dy); ctx.stroke();
+    ctx.strokeStyle = 'rgba(238,236,230,0.20)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x - dx, y - dy + 2); ctx.lineTo(x + dx, y + dy + 2); ctx.stroke();
+  }
+  // ashlar block seams (mortar joints) with chiseled edges: 2x2 blocks, wrapped
+  const seam = (vertical) => {
+    for (const t of [0, 0.5, 1]) {
+      ctx.fillStyle = 'rgba(46,44,42,0.55)';
+      if (vertical) ctx.fillRect(t * w - 3, 0, 6, h); else ctx.fillRect(0, t * h - 3, w, 6);
+      ctx.fillStyle = 'rgba(232,230,224,0.30)';
+      if (vertical) ctx.fillRect(t * w + 3, 0, 2.5, h); else ctx.fillRect(0, t * h + 3, w, 2.5);
+    }
+  };
+  seam(true); seam(false);
+});
+carvedStoneTex.wrapS = carvedStoneTex.wrapT = THREE.RepeatWrapping;
+
+// v9: planar box-projection UVs (in world units) so stone textures keep uniform texel density
+// on long/thin faces instead of being stretched into wood-like streaks.
+function applyBoxProjectionUVs(root, unitsPerTile = 0.9) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    const pos = geo.attributes.position;
+    const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    const nm = new THREE.Matrix3().getNormalMatrix(m);
+    const uv = new Float32Array(pos.count * 2);
+    const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (let i = 0; i < pos.count; i += 3) {
+      for (let k = 0; k < 3; k++) P[k].fromBufferAttribute(pos, i + k).applyMatrix4(m);
+      const n = new THREE.Vector3().subVectors(P[1], P[0]).cross(new THREE.Vector3().subVectors(P[2], P[0]));
+      if (n.lengthSq() < 1e-14 && geo.attributes.normal) n.fromBufferAttribute(geo.attributes.normal, i).applyMatrix3(nm);
+      const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+      for (let k = 0; k < 3; k++) {
+        const p = P[k];
+        let u, v;
+        if (az >= ax && az >= ay) { u = p.x; v = p.y; }
+        else if (ax >= ay) { u = p.z; v = p.y; }
+        else { u = p.x; v = p.z; }
+        uv[(i + k) * 2] = u / unitsPerTile;
+        uv[(i + k) * 2 + 1] = v / unitsPerTile;
+      }
+    }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    o.geometry = geo;
+  });
+}
+
+// v9: dark weathered cast-iron / gunmetal — cool neutral gray, isotropic pitting & hammer scale,
+// no warm rust streaks (the rusty metal_albedo read as pale wood grain on the anvil front facets).
+const castIronTex = makeCanvasTex(512, 512, (ctx, w, h) => {
+  let seed = 777;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  ctx.fillStyle = '#8c9098';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) {
+    const x = rand() * w, y = rand() * h, r = 2 + rand() * 9;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(220,224,232,0.05)' : 'rgba(20,22,28,0.08)';
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * (0.7 + rand() * 0.3), rand() * Math.PI, 0, Math.PI * 2); ctx.fill();
+  }
+  for (let i = 0; i < 5000; i++) {
+    const x = rand() * w, y = rand() * h;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(230,234,240,0.10)' : 'rgba(10,12,16,0.16)';
+    ctx.fillRect(x, y, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  for (let i = 0; i < 700; i++) {
+    const x = rand() * w, y = rand() * h, r = 1.2 + rand() * 2.6;
+    ctx.fillStyle = 'rgba(8,9,12,0.30)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+});
+castIronTex.wrapS = castIronTex.wrapT = THREE.RepeatWrapping;
 
 window.__STAGE = 'textures_loaded';
 const mats = {
@@ -160,8 +269,8 @@ const mats = {
     color: new THREE.Color(0x34373e), roughness: 0.56, metalness: 0.62, normalScale: new THREE.Vector2(0.85, 0.85)
   }),
   anvilIron: new THREE.MeshStandardMaterial({
-    map: metalDiff, normalMap: metalNor, roughnessMap: metalRough,
-    color: new THREE.Color(0x40444c), roughness: 0.52, metalness: 0.66, normalScale: new THREE.Vector2(0.75, 0.75)
+    map: castIronTex,
+    color: new THREE.Color(0x3b3f47), roughness: 0.74, metalness: 0.58
   }),
   hammerIron: new THREE.MeshStandardMaterial({
     map: metalDiff, normalMap: metalNor, roughnessMap: metalRough,
@@ -336,6 +445,7 @@ if (view === 'anvil') {
 
   anvilObj.position.set(0.0, 0.0, 0.0);
   anvilObj.scale.setScalar(1.08);
+  applyBoxProjectionUVs(anvilObj, 0.55);
   scene.add(anvilObj);
 
   // Painted 2D sword sprite resting on top of the dark cast-iron anvil
@@ -889,49 +999,91 @@ if (view === 'anvil') {
   eyePlane.position.set(-1.08, 1.78, -1.04);
   scene.add(eyePlane);
 
+  barsObj.traverse(o => { if (o.isMesh && o.material === mats.carvedStone) applyBoxProjectionUVs(o, 0.9); });
   barsObj.position.set(-1.05, 0.0, -0.78);
   scene.add(barsObj);
 
   // Carved gray-white stone top lintel & side jamb caps matching ft-1.jpg
   const topLintel = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.34, 0.44), mats.carvedStone);
   topLintel.position.set(-1.05, 2.52, -0.68);
+  applyBoxProjectionUVs(topLintel, 0.9);
   scene.add(topLintel);
 
   // Right stone pillar with 3 bold RED dragon-rage claw scratch marks (matches ft-1.jpg!)
   const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(0.38, 2.75, 0.44), mats.carvedStone);
   rightPillar.position.set(0.36, 1.38, -0.68);
+  applyBoxProjectionUVs(rightPillar, 0.9);
   scene.add(rightPillar);
 
   const clawTex = makeCanvasTex(256, 720, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-    // 3 bold crimson dragon-claw scratch emblems stacked vertically (exact ft-1.jpg look!)
-    for (let k = 0; k < 3; k++) {
-      const cy = 128 + k * 215;
-      ctx.save();
-      ctx.translate(w * 0.5, cy);
-      // 4 diagonal jagged claw slashes per mark
-      const slashes = [
-        { x0: -70, y0: -58, cx: -10, cy: -18, x1: 68, y1: 12, w: 18 },
-        { x0: -82, y0: -18, cx: -4,  cy: 10,  x1: 78, y1: 42, w: 22 },
-        { x0: -68, y0: 24,  cx: 8,   cy: 42,  x1: 62, y1: 68, w: 17 },
-        { x0: -26, y0: -76, cx: 18,  cy: -22, x1: 48, y1: 48, w: 14 },
-      ];
-      for (const s of slashes) {
-        ctx.strokeStyle = '#dc2a22';
-        ctx.lineWidth = s.w;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(s.x0, s.y0);
-        ctx.quadraticCurveTo(s.cx, s.cy, s.x1, s.y1);
-        ctx.stroke();
+    let seed = 31337;
+    const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 
-        ctx.strokeStyle = '#f2463a';
-        ctx.lineWidth = s.w * 0.36;
-        ctx.beginPath();
-        ctx.moveTo(s.x0 * 0.8, s.y0 * 0.8);
-        ctx.quadraticCurveTo(s.cx, s.cy, s.x1 * 0.8, s.y1 * 0.8);
-        ctx.stroke();
+    // One fierce tapered gouge: wide torn entry at the upper-left, narrowing to a sharp ripped tip
+    // at the lower-right, with jagged torn edges.
+    const gouge = (x0, y0, x1, y1, wStart, bend) => {
+      const dx = x1 - x0, dy = y1 - y0;
+      const len = Math.hypot(dx, dy);
+      const tx = dx / len, ty = dy / len;
+      const nx = -ty, ny = tx;
+      const N = 26;
+      const left = [], right = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const cx = x0 + dx * t + nx * bend * Math.sin(Math.PI * t);
+        const cy = y0 + dy * t + ny * bend * Math.sin(Math.PI * t);
+        const prof = Math.pow(1 - t, 0.75) * (0.55 + 0.45 * Math.min(1, t * 6));
+        const jagL = (i === 0 || i === N) ? 0 : (rand() - 0.5) * wStart * 0.55 * (1 - t * 0.6);
+        const jagR = (i === 0 || i === N) ? 0 : (rand() - 0.5) * wStart * 0.55 * (1 - t * 0.6);
+        const wl = Math.max(0, wStart * 0.5 * prof + jagL);
+        const wr = Math.max(0, wStart * 0.5 * prof + jagR);
+        left.push([cx + nx * wl, cy + ny * wl]);
+        right.push([cx - nx * wr, cy - ny * wr]);
       }
+      ctx.beginPath();
+      ctx.moveTo(left[0][0], left[0][1]);
+      for (const p of left.slice(1)) ctx.lineTo(p[0], p[1]);
+      for (const p of right.slice().reverse()) ctx.lineTo(p[0], p[1]);
+      ctx.closePath();
+    };
+
+    const drawGouge = (x0, y0, x1, y1, wStart, bend) => {
+      // dark torn stone lip / gouged inner shadow, offset up-left
+      ctx.save();
+      ctx.translate(-2.5, -3.0);
+      gouge(x0, y0, x1, y1, wStart * 1.25, bend);
+      ctx.fillStyle = 'rgba(28,6,5,0.78)';
+      ctx.fill();
+      ctx.restore();
+      // deep crimson body
+      gouge(x0, y0, x1, y1, wStart, bend);
+      ctx.fillStyle = '#b3160f';
+      ctx.fill();
+      // brighter raw red core, narrower
+      gouge(x0 + 2, y0 + 1, x1 - 4, y1 - 2, wStart * 0.48, bend);
+      ctx.fillStyle = '#e8301f';
+      ctx.fill();
+      // hot highlight streak near the entry
+      gouge(x0 + 6, y0 + 2, x0 + (x1 - x0) * 0.55, y0 + (y1 - y0) * 0.55, wStart * 0.18, bend);
+      ctx.fillStyle = 'rgba(255,118,84,0.75)';
+      ctx.fill();
+    };
+
+    // 3 stacked dragon-rage claw marks, each 3 jagged tapered slashes raking down-right (ft-1.jpg)
+    const marks = [
+      { cy: 118, rot: -0.06, s: 1.00 },
+      { cy: 352, rot: 0.05,  s: 0.96 },
+      { cy: 584, rot: -0.03, s: 1.02 },
+    ];
+    for (const m of marks) {
+      ctx.save();
+      ctx.translate(w * 0.5, m.cy);
+      ctx.rotate(m.rot);
+      ctx.scale(m.s, m.s);
+      drawGouge(-92, -78, 62, 6, 19, 5);
+      drawGouge(-104, -34, 84, 58, 23, -4);
+      drawGouge(-86, 14, 50, 96, 17, 6);
       ctx.restore();
     }
   });

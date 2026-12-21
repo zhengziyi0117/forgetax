@@ -22,6 +22,7 @@ namespace ForgeTax.Workshop
 
         [Header("UI & Platform References")]
         public MinimalHudController minimalHud;
+        public RelicTriggerPopupController relicTriggerPopups;
         public WeChatAdService adService;
         public WorkshopAudio workshopAudio;
 
@@ -355,6 +356,11 @@ namespace ForgeTax.Workshop
             if (!string.IsNullOrEmpty(res.RelicTriggered)) msg = res.RelicTriggered;
             else if (res.FrenzyJustStarted) msg = "入神开启！4秒免碎狂敲！";
             else if (res.Duplicated) msg += " · 双生印复制成功！";
+
+            if (relicTriggerPopups != null)
+            {
+                relicTriggerPopups.ShowFromStrike(res, Engine);
+            }
 
             ShowToast(msg);
             SaveAndRefresh();

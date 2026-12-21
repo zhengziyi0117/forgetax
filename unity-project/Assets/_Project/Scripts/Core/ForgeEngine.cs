@@ -1418,8 +1418,7 @@ namespace ForgeTax.Core
                 var prev = sword.LastOutcome;
                 if (sword.StrikesResolved >= 1)
                 {
-                    if (prev == StrikeOutcome.Destroy) State.OssuaryTicketDestroy++;
-                    else if (prev == StrikeOutcome.Damage) State.OssuaryTicketDamage++;
+                    if (prev == StrikeOutcome.Damage) State.OssuaryTicketDamage++;
                     else if (prev == StrikeOutcome.Maintain) State.OssuaryTicketMaintain++;
                     else if (prev == StrikeOutcome.Success) State.OssuaryTicketSuccess++;
                     else if (prev == StrikeOutcome.GreatSuccess) State.OssuaryTicketGreat++;
