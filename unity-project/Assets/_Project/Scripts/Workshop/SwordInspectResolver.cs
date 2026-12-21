@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using ForgeTax.Core;
+using ForgeTax.UI;
 
 namespace ForgeTax.Workshop
 {
@@ -183,6 +184,34 @@ namespace ForgeTax.Workshop
                 AltarSummary = string.Empty
             };
             return true;
+        }
+
+        /// <summary>
+        /// Track B contract: adapts SwordInspectResolver to SwordInfoOverlay.ExternalAimedResolver.
+        /// Returns null when the aimed interactable is not a sword, so the overlay hides the aim card.
+        /// </summary>
+        public static SwordInfoOverlay.SwordOverlayInfo? ResolveForOverlay(ForgeGameController c, WorkshopInteractable aimed)
+        {
+            if (!TryResolveAimed(c, aimed, out SwordInspectInfo info)) return null;
+            bool altar = aimed != null && aimed.kind == InteractableKind.DragonAltar;
+            string loc = info.LocationLabel;
+            if (loc == "剑架") loc = ForgeUiText.LocWestSwordRack;
+            else if (loc == "手持") loc = ForgeUiText.LocInHand;
+            return new SwordInfoOverlay.SwordOverlayInfo
+            {
+                SwordId = altar ? -1 : info.SwordId,
+                Name = altar ? ForgeUiText.Altar : info.Name,
+                Level = altar ? 0 : info.Level,
+                Value = altar ? info.AltarTotalValue : info.Value,
+                PreheatLeft = altar ? 0 : info.PreheatLeft,
+                Preheated = !altar && info.Preheated,
+                LocationLabel = loc,
+                IsAltarSummary = altar,
+                AltarSwordCount = info.AltarSwordCount,
+                AltarTotalValue = info.AltarTotalValue,
+                DailyQuota = altar ? info.DailyQuota : 0,
+                AltarDetailLines = altar ? info.AltarSummary : null
+            };
         }
 
         private static string ResolveFamilyLabel(SwordFormDef form)

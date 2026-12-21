@@ -159,6 +159,38 @@ namespace ForgeTax.Workshop
             }
         }
 
+        private MinimalHudController _dropSubscribedHud;
+
+        /// <summary>
+        /// Track B integration: route SwordInfoOverlay aiming through SwordInspectResolver (rack / anvil /
+        /// furnace / altar / floor swords) and subscribe the HUD drop-to-floor button to the floor drop action.
+        /// </summary>
+        private void WireTrackBContracts()
+        {
+            SwordInfoOverlay.ExternalAimedResolver = SwordInspectResolver.ResolveForOverlay;
+            if (minimalHud == null) minimalHud = MinimalHudController.Instance;
+            if (minimalHud != null && _dropSubscribedHud != minimalHud)
+            {
+                if (_dropSubscribedHud != null) _dropSubscribedHud.DropRequested -= OnDropButtonRequested;
+                minimalHud.DropRequested += OnDropButtonRequested;
+                _dropSubscribedHud = minimalHud;
+            }
+        }
+
+        private void UnwireTrackBContracts()
+        {
+            if (_dropSubscribedHud != null)
+            {
+                _dropSubscribedHud.DropRequested -= OnDropButtonRequested;
+                _dropSubscribedHud = null;
+            }
+        }
+
+        private void OnDropButtonRequested()
+        {
+            OnDropSwordToFloorClicked();
+        }
+
         public void EnsureTrackAComponents()
         {
             if (MorningDeliveryDirector == null)
@@ -282,6 +314,7 @@ namespace ForgeTax.Workshop
 
         private void OnDisable()
         {
+            UnwireTrackBContracts();
             AbortTributeCutsceneIfPlaying();
             StopHammering();
             FlushPendingSave();
@@ -332,6 +365,7 @@ namespace ForgeTax.Workshop
 
         private void OnDestroy()
         {
+            UnwireTrackBContracts();
             StopHammering();
             FlushPendingSave();
             if (cameraRig != null)
@@ -711,7 +745,7 @@ namespace ForgeTax.Workshop
                 case InteractableKind.Anvil:
                     if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAnvil();
                     else if (SwordLocation == SwordCarryLocation.OnAnvil) ExecuteSingleForgeStrike();
-                    else ShowToast("请先前往西南剑架拿起铁剑");
+                    else ShowToast("请先前往"+ForgeUiText.WestSwordRack+"拿起剑");
                     break;
                 case InteractableKind.Furnace:
                     OnPreheatClicked();
@@ -719,7 +753,7 @@ namespace ForgeTax.Workshop
                 case InteractableKind.DragonAltar:
                     if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAltar();
                     else if (SwordLocation == SwordCarryLocation.OnDragonAltar) OnPickUpSwordFromAltar();
-                    else ShowToast("请先手持铁剑，再放上巨龙祭坛");
+                    else ShowToast("请先手持剑，再放上"+ForgeUiText.Altar);
                     break;
                 case InteractableKind.TributeBell:
                     OnRingBellClicked();
@@ -919,7 +953,7 @@ namespace ForgeTax.Workshop
             {
                 SwordLocation = SwordCarryLocation.OnSwordRack;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
-                ShowToast("已将铁剑放回剑架");
+                ShowToast("已将剑放回"+ForgeUiText.WestSwordRack);
                 RefreshAll();
                 return;
             }
@@ -937,7 +971,7 @@ namespace ForgeTax.Workshop
                     if (fallback != null) Engine.SelectSword(fallback.Id);
                     else
                     {
-                        ShowToast("剑架上已无剩余铁剑");
+                        ShowToast("剑架上已无剩余的剑");
                         return;
                     }
                 }
@@ -945,12 +979,12 @@ namespace ForgeTax.Workshop
                 if (sw == null) return;
                 SwordLocation = SwordCarryLocation.InPlayerHand;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
-                ShowToast($"已拿起 +{sw.Level} 铁剑，前往北墙铁砧放下锻造");
+                ShowToast($"已拿起 +{sw.Level} 剑，前往北墙铁砧放上锻造");
                 RefreshAll();
                 return;
             }
 
-            ShowToast("当前铁剑已在铁砧上");
+            ShowToast("当前这把剑已在铁砧上");
         }
 
         public void OnDropSwordToFloorClicked(Vector3? customTargetWorldPos = null)
@@ -1036,7 +1070,7 @@ namespace ForgeTax.Workshop
             }
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
             {
-                ShowToast("请先前往西南剑架拿起铁剑");
+                ShowToast("请先前往"+ForgeUiText.WestSwordRack+"拿起剑");
                 return;
             }
             var sw = Engine.GetSelectedSword();
@@ -1044,7 +1078,7 @@ namespace ForgeTax.Workshop
 
             SwordLocation = SwordCarryLocation.OnAnvil;
             if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
-            ShowToast($"已将 +{sw.Level} 铁剑放上铁砧，点击挥锤锻造");
+            ShowToast($"已将 +{sw.Level} 剑放上铁砧，点击挥锤锻造");
             RefreshAll();
         }
 
@@ -1053,7 +1087,7 @@ namespace ForgeTax.Workshop
             if (IsInputLocked) return;
             if (SwordLocation != SwordCarryLocation.OnAnvil)
             {
-                ShowToast("铁砧上当前没有铁剑");
+                ShowToast("铁砧上当前没有剑");
                 return;
             }
             StopHammering();
@@ -1061,8 +1095,8 @@ namespace ForgeTax.Workshop
             if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
             var sw = Engine.GetSelectedSword();
             ShowToast(sw != null
-                ? $"已拿起 +{sw.Level} 铁剑，可前往熔炉、售货机或南墙龙祭坛"
-                : "已拿起铁剑");
+                ? $"已拿起 +{sw.Level} 剑，可前往熔炉、"+ForgeUiText.Shop+"或"+ForgeUiText.AltarSouth
+                : "已拿起剑");
             RefreshAll();
         }
 
@@ -1071,7 +1105,7 @@ namespace ForgeTax.Workshop
             if (IsInputLocked) return;
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
             {
-                ShowToast("请先手持铁剑，再放上巨龙祭坛");
+                ShowToast("请先手持剑，再放上"+ForgeUiText.Altar);
                 return;
             }
             var sw = Engine.GetSelectedSword();
@@ -1083,7 +1117,7 @@ namespace ForgeTax.Workshop
                 SwordLocation = SwordCarryLocation.OnDragonAltar;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
             }
-            ShowToast(res.Ok ? "已将铁剑放上祭坛，敲响金钟完成纳贡" : res.Reason);
+            ShowToast(res.Ok ? "已将剑放上"+ForgeUiText.Altar+"，"+ForgeUiText.BellAction+"完成纳贡" : res.Reason);
             SaveAndRefresh();
         }
 
@@ -1093,7 +1127,7 @@ namespace ForgeTax.Workshop
             var sw = Engine.State.Swords.Find(s => s.OnAltar);
             if (sw == null)
             {
-                ShowToast("祭坛上没有可取回的铁剑");
+                ShowToast("贡台上没有可取回的剑");
                 return;
             }
             Engine.SelectSword(sw.Id);
@@ -1103,7 +1137,7 @@ namespace ForgeTax.Workshop
                 SwordLocation = SwordCarryLocation.InPlayerHand;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
             }
-            ShowToast(res.Ok ? $"已从祭坛拿起 +{sw.Level} 铁剑" : res.Reason);
+            ShowToast(res.Ok ? $"已从"+ForgeUiText.Altar+"拿起 +{sw.Level} 剑" : res.Reason);
             SaveAndRefresh();
         }
 
@@ -1114,7 +1148,7 @@ namespace ForgeTax.Workshop
             if (IsInputLocked) return;
             var res = Engine.SelectStarterRelic(relicId);
             if (res.Ok && WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayRelicPickup();
-            ShowToast(res.Ok ? res.Message + " · 请前往西南剑架拿起铁剑" : res.Reason);
+            ShowToast(res.Ok ? res.Message + " · 请前往"+ForgeUiText.WestSwordRack+"拿起剑" : res.Reason);
             SaveAndRefresh();
         }
 
@@ -1123,7 +1157,7 @@ namespace ForgeTax.Workshop
             if (IsInputLocked) return;
             if (SwordLocation != SwordCarryLocation.InPlayerHand && SwordLocation != SwordCarryLocation.OnAnvil)
             {
-                ShowToast("请先从西南剑架拿起铁剑，再到熔炉加热");
+                ShowToast("请先从"+ForgeUiText.WestSwordRack+"拿起剑，再到熔炉加热");
                 return;
             }
             var res = Engine.PreheatSword();
@@ -1308,7 +1342,7 @@ namespace ForgeTax.Workshop
             else if (SwordLocation == SwordCarryLocation.OnDragonAltar)
                 OnPickUpSwordFromAltar();
             else
-                ShowToast("请先手持铁剑，再放上巨龙祭坛");
+                ShowToast("请先手持剑，再放上"+ForgeUiText.Altar);
         }
 
         public void OnRingBellClicked()
@@ -1794,6 +1828,11 @@ namespace ForgeTax.Workshop
             {
                 minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);
                 minimalHud.SetContextualTarget(CurrentAimedInteractable, CurrentProximityInteractable, Engine);
+            }
+            WireTrackBContracts();
+            if (minimalHud != null)
+            {
+                minimalHud.SetDropButtonVisible(CanDropHeldSword);
             }
             UpdateOnboardingGuidanceVisuals();
             SwordInspectResolver.NotifyChanged();
