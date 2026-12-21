@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using ForgeTax.Audio;
 using ForgeTax.Core;
 using ForgeTax.Platform;
 using ForgeTax.UI;
@@ -644,6 +645,7 @@ namespace ForgeTax.Workshop
             idx = (idx + delta + list.Count) % list.Count;
             StopHammering();
             Engine.SelectSword(list[idx].Id);
+            if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayUiClick();
             var sw = Engine.GetSelectedSword();
             if (sw != null) ShowToast($"已切换至：+{sw.Level} 剑");
             RefreshAll();
@@ -665,12 +667,14 @@ namespace ForgeTax.Workshop
             if (SwordLocation == SwordCarryLocation.OnSwordRack)
             {
                 SwordLocation = SwordCarryLocation.InPlayerHand;
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
                 ShowToast($"已拿起 +{sw.Level} 铁剑，前往北墙铁砧放下锻造");
                 RefreshAll();
             }
             else if (SwordLocation == SwordCarryLocation.InPlayerHand)
             {
                 SwordLocation = SwordCarryLocation.OnSwordRack;
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
                 ShowToast("已将铁剑放回剑架");
                 RefreshAll();
             }
@@ -696,6 +700,7 @@ namespace ForgeTax.Workshop
             if (sw == null) return;
 
             SwordLocation = SwordCarryLocation.OnAnvil;
+            if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
             ShowToast($"已将 +{sw.Level} 铁剑放上铁砧，点击挥锤锻造");
             RefreshAll();
         }
@@ -709,6 +714,7 @@ namespace ForgeTax.Workshop
             }
             StopHammering();
             SwordLocation = SwordCarryLocation.InPlayerHand;
+            if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
             var sw = Engine.GetSelectedSword();
             ShowToast(sw != null
                 ? $"已拿起 +{sw.Level} 铁剑，可前往熔炉、售货机或南墙龙祭坛"
@@ -730,6 +736,7 @@ namespace ForgeTax.Workshop
             if (res.Ok)
             {
                 SwordLocation = SwordCarryLocation.OnDragonAltar;
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
             }
             ShowToast(res.Ok ? "已将铁剑放上祭坛，敲响金钟完成纳贡" : res.Reason);
             SaveAndRefresh();
@@ -748,6 +755,7 @@ namespace ForgeTax.Workshop
             if (res.Ok)
             {
                 SwordLocation = SwordCarryLocation.InPlayerHand;
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
             }
             ShowToast(res.Ok ? $"已从祭坛拿起 +{sw.Level} 铁剑" : res.Reason);
             SaveAndRefresh();
@@ -758,6 +766,7 @@ namespace ForgeTax.Workshop
         public void OnSelectStarterRelic(string relicId)
         {
             var res = Engine.SelectStarterRelic(relicId);
+            if (res.Ok && WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayRelicPickup();
             ShowToast(res.Ok ? res.Message + " · 请前往西南剑架拿起铁剑" : res.Reason);
             SaveAndRefresh();
         }
@@ -772,6 +781,7 @@ namespace ForgeTax.Workshop
             var res = Engine.PreheatSword();
             if (res.Ok)
             {
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayPreheat();
                 var heat = FindObjectOfType<SwordHeatVfx>();
                 if (heat != null) heat.NotifyPreheated();
             }
@@ -809,6 +819,11 @@ namespace ForgeTax.Workshop
             }
 
             TotalStrikesExecuted++;
+
+            if (WorkshopAudioManager.Instance != null)
+            {
+                WorkshopAudioManager.Instance.PlayStrike(res.Outcome);
+            }
 
             if (anvilSwordVisual != null)
             {
@@ -904,10 +919,11 @@ namespace ForgeTax.Workshop
         {
             StopHammering();
             var res = Engine.RingTributeBell();
-            if (res.Ok && workshopAudio != null)
+            if (res.Ok)
             {
-                workshopAudio.PlayBellChime();
-                if (!res.Passed || res.BossStarted) workshopAudio.PlayDragonGrowl();
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayBell();
+                else if (workshopAudio != null) workshopAudio.PlayBellChime();
+                if ((!res.Passed || res.BossStarted) && workshopAudio != null) workshopAudio.PlayDragonGrowl();
             }
             if (res.Ok)
             {
@@ -966,6 +982,7 @@ namespace ForgeTax.Workshop
         public void OnBuyRelicClicked(int slotIndex)
         {
             var res = Engine.BuyRelic(slotIndex);
+            if (res.Ok && WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayRelicPickup();
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
         }
