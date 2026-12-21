@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+using WeChatWASM;
+#endif
+
+namespace ForgeTax.UI
+{
+    /// <summary>
+    /// Bulletproof WeChat Mini Game runtime bootstrap & dual-path touch bridge.
+    /// 1. Calls WX.InitSDK on startup and re-enables WXTouchInputOverride on EventSystem so
+    ///    official UGUI touch events are guaranteed registered AFTER SDK initialization.
+    /// 2. Subscribes directly to WX.OnTouchStart/Move/End/Cancel as Path B fallback: if UGUI
+    ///    did not consume a touch on the current frame, drives MobileVirtualJoystick, UGUI Buttons,
+    ///    and TouchLookPad directly so real-phone touch can NEVER silently fail.
+    /// </summary>
+    public sealed class WeChatTouchBridge : MonoBehaviour
+    {
+        public MobileVirtualJoystick virtualJoystick;
+        public TouchLookPad touchLookPad;
+
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+        private enum TouchRoute { None, Joystick, Button, LookPad }
+        private sealed class ActiveWxTouch
+        {
+            public TouchRoute Route;
+            public GameObject ButtonObj;
+            public Vector2 LastPos;
+        }
+
+        private readonly Dictionary<int, ActiveWxTouch> _activeTouches = new Dictionary<int, ActiveWxTouch>();
+        private readonly List<RaycastResult> _raycastBuffer = new List<RaycastResult>(16);
+        private bool _registered;
+
+        private void Start()
+        {
+            try
+            {
+                WX.InitSDK((int code) =>
+                {
+                    Debug.Log("[WeChatTouchBridge] WX.InitSDK ready, code=" + code);
+                    RefreshWxTouchInputOverride();
+                    RegisterDirectTouchListeners();
+                });
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[WeChatTouchBridge] WX.InitSDK failed: " + ex.Message);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            UnregisterDirectTouchListeners();
+        }
+
+        private static void RefreshWxTouchInputOverride()
+        {
+            EventSystem es = EventSystem.current ?? FindObjectOfType<EventSystem>();
+            if (es == null) return;
+            WXTouchInputOverride wxOverride = es.GetComponent<WXTouchInputOverride>();
+            if (wxOverride == null) wxOverride = es.gameObject.AddComponent<WXTouchInputOverride>();
+            if (wxOverride != null)
+            {
+                wxOverride.enabled = false;
+                wxOverride.enabled = true;
+            }
+        }
+
+        private void RegisterDirectTouchListeners()
+        {
+            if (_registered) return;
+            _registered = true;
+            WX.OnTouchStart(OnWxTouchStart);
+            WX.OnTouchMove(OnWxTouchMove);
+            WX.OnTouchEnd(OnWxTouchEnd);
+            WX.OnTouchCancel(OnWxTouchCancel);
+        }
+
+        private void UnregisterDirectTouchListeners()
+        {
+            if (!_registered) return;
+            _registered = false;
+            WX.OffTouchStart(OnWxTouchStart);
+            WX.OffTouchMove(OnWxTouchMove);
+            WX.OffTouchEnd(OnWxTouchEnd);
+            WX.OffTouchCancel(OnWxTouchCancel);
+        }
+
+        private static Vector2 ToUnityScreenPos(float clientX, float clientY)
+        {
+            // wx-game-kit/wx-wasm-sdk/utils.js formatTouchEvent already multiplies by DPR and flips Y
+            // into Unity bottom-left screen pixel coordinates. Clamp to current Screen bounds for safety.
+            return new Vector2(
+                Mathf.Clamp(clientX, 0f, Mathf.Max(1f, Screen.width)),
+                Mathf.Clamp(clientY, 0f, Mathf.Max(1f, Screen.height)));
+        }
+
+        private bool UguiHandledRecently()
+        {
+            int f = Time.frameCount;
+            if (virtualJoystick != null && (f - virtualJoystick.LastUguiFrame) <= 1) return true;
+            if (touchLookPad != null && (f - touchLookPad.LastUguiFrame) <= 1) return true;
+            return false;
+        }
+
+        private void OnWxTouchStart(OnTouchStartListenerResult res)
+        {
+            if (res == null || res.changedTouches == null) return;
+            if (UguiHandledRecently()) return;
+
+            for (int i = 0; i < res.changedTouches.Length; i++)
+            {
+                var t = res.changedTouches[i];
+                int id = t.identifier;
+                Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
+
+                // 1. Virtual joystick check
+                if (virtualJoystick != null && virtualJoystick.ContainsScreenPoint(pos))
+                {
+                    _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Joystick, LastPos = pos };
+                    virtualJoystick.ExternalPointerDown(id, pos);
+                    continue;
+                }
+
+                // 2. Interactive UGUI Button check
+                GameObject btnObj = RaycastButtonAt(pos);
+                if (btnObj != null)
+                {
+                    _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Button, ButtonObj = btnObj, LastPos = pos };
+                    var ped = new PointerEventData(EventSystem.current) { pointerId = id, position = pos, pressPosition = pos };
+                    ExecuteEvents.Execute(btnObj, ped, ExecuteEvents.pointerDownHandler);
+                    continue;
+                }
+
+                // 3. Open screen -> TouchLookPad (camera drag + 3D world tap + Anvil hold)
+                if (touchLookPad != null)
+                {
+                    _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.LookPad, LastPos = pos };
+                    touchLookPad.ExternalPointerDown(id, pos);
+                }
+            }
+        }
+
+        private void OnWxTouchMove(OnTouchStartListenerResult res)
+        {
+            if (res == null || res.changedTouches == null) return;
+            for (int i = 0; i < res.changedTouches.Length; i++)
+            {
+                var t = res.changedTouches[i];
+                if (!_activeTouches.TryGetValue(t.identifier, out ActiveWxTouch active)) continue;
+                Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
+                active.LastPos = pos;
+
+                if (active.Route == TouchRoute.Joystick && virtualJoystick != null)
+                {
+                    virtualJoystick.ExternalDrag(t.identifier, pos);
+                }
+                else if (active.Route == TouchRoute.LookPad && touchLookPad != null)
+                {
+                    touchLookPad.ExternalDrag(t.identifier, pos);
+                }
+            }
+        }
+
+        private void OnWxTouchEnd(OnTouchStartListenerResult res) => HandleTouchFinish(res, false);
+        private void OnWxTouchCancel(OnTouchStartListenerResult res) => HandleTouchFinish(res, true);
+
+        private void HandleTouchFinish(OnTouchStartListenerResult res, bool canceled)
+        {
+            if (res == null || res.changedTouches == null) return;
+            for (int i = 0; i < res.changedTouches.Length; i++)
+            {
+                var t = res.changedTouches[i];
+                if (!_activeTouches.TryGetValue(t.identifier, out ActiveWxTouch active)) continue;
+                _activeTouches.Remove(t.identifier);
+
+                Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
+                if (active.Route == TouchRoute.Joystick && virtualJoystick != null)
+                {
+                    virtualJoystick.ExternalPointerUp(t.identifier);
+                }
+                else if (active.Route == TouchRoute.Button && active.ButtonObj != null)
+                {
+                    var ped = new PointerEventData(EventSystem.current) { pointerId = t.identifier, position = pos };
+                    ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerUpHandler);
+                    if (!canceled)
+                    {
+                        ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerClickHandler);
+                    }
+                }
+                else if (active.Route == TouchRoute.LookPad && touchLookPad != null)
+                {
+                    touchLookPad.ExternalPointerUp(t.identifier, pos);
+                }
+            }
+        }
+
+        private GameObject RaycastButtonAt(Vector2 screenPos)
+        {
+            EventSystem es = EventSystem.current;
+            if (es == null) return null;
+            var ped = new PointerEventData(es) { position = screenPos };
+            _raycastBuffer.Clear();
+            es.RaycastAll(ped, _raycastBuffer);
+            for (int i = 0; i < _raycastBuffer.Count; i++)
+            {
+                GameObject go = _raycastBuffer[i].gameObject;
+                if (go == null) continue;
+                if (touchLookPad != null && go == touchLookPad.gameObject) continue;
+                Button btn = go.GetComponentInParent<Button>();
+                if (btn != null && btn.interactable && btn.gameObject.activeInHierarchy)
+                {
+                    return btn.gameObject;
+                }
+            }
+            return null;
+        }
+#endif
+    }
+}
