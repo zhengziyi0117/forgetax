@@ -15,6 +15,8 @@ namespace ForgeTax.UI
     /// - Short tap fires OnWorldTap(screenPos) for 3D Physics.Raycast interaction.
     /// - Optional long press (>= 0.45s) on the Anvil triggers OnWorldHoldStart/OnWorldHoldEnd,
     ///   guarded by a per-frame hardware touch watchdog so WeChat can NEVER leave it stuck.
+    /// - Temporarily disables raycastTarget when any blocking modal is open so modal taps
+    ///   (e.g. Restart, Menu, EndRun) can NEVER be intercepted on WeChat.
     /// Supports both UGUI EventSystem (Path A) and direct WeChatTouchBridge fallback (Path B).
     /// </summary>
     public sealed class TouchLookPad : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
@@ -35,6 +37,8 @@ namespace ForgeTax.UI
         public Action OnWorldHoldStart;
         public Action OnWorldHoldEnd;
 
+        private Image _padImage;
+        private bool _raycastEnabled = true;
         private int _activePointerId = int.MinValue;
         private Vector2 _downPos;
         private Vector2 _lastPos;
@@ -44,6 +48,20 @@ namespace ForgeTax.UI
         private bool _holdingWorld;
 
         public int LastUguiFrame { get; private set; } = -10;
+        public bool RaycastEnabled => _raycastEnabled;
+
+        private void Awake()
+        {
+            _padImage = GetComponent<Image>();
+        }
+
+        public void SetRaycastEnabled(bool enabled)
+        {
+            _raycastEnabled = enabled;
+            if (_padImage == null) _padImage = GetComponent<Image>();
+            if (_padImage != null) _padImage.raycastTarget = enabled;
+            if (!enabled) EndPointer();
+        }
 
         private void OnDisable() => EndPointer();
         private void OnApplicationFocus(bool hasFocus) { if (!hasFocus) EndPointer(); }
@@ -51,12 +69,14 @@ namespace ForgeTax.UI
 
         public void OnPointerDown(PointerEventData eventData)
         {
+            if (!_raycastEnabled) return;
             LastUguiFrame = Time.frameCount;
             BeginLook(eventData.pointerId, eventData.position);
         }
 
         public void OnDrag(PointerEventData eventData)
         {
+            if (!_raycastEnabled) return;
             LastUguiFrame = Time.frameCount;
             MoveLook(eventData.pointerId, eventData.position);
         }
@@ -67,8 +87,18 @@ namespace ForgeTax.UI
             ReleaseLook(eventData.pointerId, eventData.position);
         }
 
-        public void ExternalPointerDown(int pointerId, Vector2 screenPos) => BeginLook(pointerId, screenPos);
-        public void ExternalDrag(int pointerId, Vector2 screenPos) => MoveLook(pointerId, screenPos);
+        public void ExternalPointerDown(int pointerId, Vector2 screenPos)
+        {
+            if (!_raycastEnabled) return;
+            BeginLook(pointerId, screenPos);
+        }
+
+        public void ExternalDrag(int pointerId, Vector2 screenPos)
+        {
+            if (!_raycastEnabled) return;
+            MoveLook(pointerId, screenPos);
+        }
+
         public void ExternalPointerUp(int pointerId, Vector2 screenPos) => ReleaseLook(pointerId, screenPos);
 
         private void BeginLook(int pointerId, Vector2 pos)
@@ -111,7 +141,8 @@ namespace ForgeTax.UI
         {
             if (pointerId != _activePointerId) return;
             _totalDrag = Mathf.Max(_totalDrag, (pos - _downPos).magnitude);
-            bool isShortTap = !_holdingWorld
+            bool isShortTap = _raycastEnabled
+                && !_holdingWorld
                 && _totalDrag < tapMaxDragPixels
                 && (Time.unscaledTime - _downTime) <= tapMaxDuration;
             EndPointer();
