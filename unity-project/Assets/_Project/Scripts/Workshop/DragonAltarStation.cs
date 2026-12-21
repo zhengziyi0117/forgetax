@@ -420,8 +420,8 @@ namespace ForgeTax.Workshop
 
             if (altarStatusText != null)
             {
-                string metStr = sum.Met ? "<color=#4ade80>已达标 · 可摇铃</color>" : $"<color=#f87171>还差 {ForgeData.FormatGold(sum.Shortfall)} G</color>";
-                altarStatusText.text = $"贡台剑值：{ForgeData.FormatGold(sum.TotalTribute)} G ({sum.AltarCount}把)\n{metStr}\n预计金币：+{ForgeData.FormatGold(sum.GoldReward)} G";
+                string metStr = sum.Met ? "<color=#4ade80>已达标 · 可敲钟</color>" : $"<color=#f87171>还差 {ForgeData.FormatGold(sum.Shortfall)} G</color>";
+                altarStatusText.text = $"贡台剑值：{ForgeData.FormatGold(sum.TotalTribute)} G（{sum.AltarCount} 把）\n{metStr}\n预计金币：+{ForgeData.FormatGold(sum.GoldReward)} G";
             }
 
             if (clawMarkRenderers != null && _lastAppliedRage != _currentRage)

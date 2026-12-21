@@ -44,12 +44,12 @@ namespace ForgeTax.Workshop
             if (dayNum < currentDay)
             {
                 mark = isTributeDay
-                    ? "\n<color=#dc2626>×</color> <color=#1d4ed8>税</color>"
+                    ? "\n<color=#dc2626>×</color> <color=#1d4ed8>贡</color>"
                     : "\n<color=#dc2626>×</color>";
             }
             else if (isTributeDay)
             {
-                mark = "\n<color=#1d4ed8>税</color>";
+                mark = "\n<color=#1d4ed8>贡</color>";
             }
 
             return topTag + numStr + mark;
@@ -70,7 +70,7 @@ namespace ForgeTax.Workshop
             if (titleText != null)
             {
                 long target = ForgeData.GetTributeTarget(currentDay);
-                titleText.text = $"第 {currentDay} 天 · 目标 {ForgeData.FormatGold(target)}G";
+                titleText.text = $"第 {currentDay} 天 · 目标 {ForgeData.FormatGold(target)} G";
             }
 
             if (startLabelText != null)
