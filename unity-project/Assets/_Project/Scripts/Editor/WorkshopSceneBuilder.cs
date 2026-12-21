@@ -1147,7 +1147,7 @@ namespace ForgeTax.Editor
             hud.discardAltarActionButton.gameObject.SetActive(false);
 
             // 9. Floating Toast (top-center below banner)
-            GameObject toastObj = CreateUiRect("ToastText", canvasObj.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -114), new Vector2(780, 42), new Vector2(0.5f, 1));
+            GameObject toastObj = CreateUiRect("ToastText", canvasObj.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 118), new Vector2(780, 42), new Vector2(0.5f, 0));
             hud.toastText = toastObj.AddComponent<Text>();
             hud.toastText.font = font;
             hud.toastText.fontSize = 22;
