@@ -36,6 +36,7 @@ namespace ForgeTax.UI
         private static readonly Color LevelAccent = new Color(0.48f, 0.86f, 1.00f, 1f);    // #7adbf5
         private static readonly Color SpecialAccent = new Color(0.50f, 0.96f, 0.66f, 1f);  // #80f5a8
         private static readonly Color BadgeBgDark = new Color(0.08f, 0.07f, 0.06f, 0.82f);
+        private static readonly char[] TriggerSeparators = { '；', ';', '\n' };
 
         private void Awake()
         {
@@ -120,7 +121,7 @@ namespace ForgeTax.UI
             int pushed = 0;
             if (!string.IsNullOrEmpty(result.RelicTriggered))
             {
-                string[] parts = result.RelicTriggered.Split(new[] { '；', ';', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                string[] parts = result.RelicTriggered.Split(TriggerSeparators, StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < parts.Length && pushed < MaxSlots; i++)
                 {
                     string entry = parts[i].Trim();

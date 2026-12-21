@@ -23,6 +23,9 @@ namespace ForgeTax.UI
         public MobileVirtualJoystick virtualJoystick;
         public TouchLookPad touchLookPad;
 
+        /// <summary>True while Path B direct WX touch callbacks have at least one active finger down.</summary>
+        public static bool HasActiveDirectTouch { get; private set; }
+
         private bool _audioGestureSent;
 
         private void Update()
@@ -47,6 +50,7 @@ namespace ForgeTax.UI
 
         private readonly Dictionary<int, ActiveWxTouch> _activeTouches = new Dictionary<int, ActiveWxTouch>();
         private readonly List<RaycastResult> _raycastBuffer = new List<RaycastResult>(16);
+        private PointerEventData _cachedPed;
         private bool _registered;
 
         private void Start()
@@ -106,12 +110,26 @@ namespace ForgeTax.UI
 
         private void UnregisterDirectTouchListeners()
         {
+            HasActiveDirectTouch = false;
+            _activeTouches.Clear();
             if (!_registered) return;
             _registered = false;
             WX.OffTouchStart(OnWxTouchStart);
             WX.OffTouchMove(OnWxTouchMove);
             WX.OffTouchEnd(OnWxTouchEnd);
             WX.OffTouchCancel(OnWxTouchCancel);
+        }
+
+        private PointerEventData GetReusablePed(int pointerId, Vector2 pos, Vector2 pressPos)
+        {
+            EventSystem es = EventSystem.current;
+            if (_cachedPed == null && es != null) _cachedPed = new PointerEventData(es);
+            if (_cachedPed == null) return null;
+            _cachedPed.Reset();
+            _cachedPed.pointerId = pointerId;
+            _cachedPed.position = pos;
+            _cachedPed.pressPosition = pressPos;
+            return _cachedPed;
         }
 
         private static Vector2 ToUnityScreenPos(float clientX, float clientY)
@@ -142,8 +160,9 @@ namespace ForgeTax.UI
                 if (btnObj != null)
                 {
                     _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Button, ButtonObj = btnObj, LastPos = pos };
-                    var ped = new PointerEventData(EventSystem.current) { pointerId = id, position = pos, pressPosition = pos };
-                    ExecuteEvents.Execute(btnObj, ped, ExecuteEvents.pointerDownHandler);
+                    HasActiveDirectTouch = _activeTouches.Count > 0;
+                    var ped = GetReusablePed(id, pos, pos);
+                    if (ped != null) ExecuteEvents.Execute(btnObj, ped, ExecuteEvents.pointerDownHandler);
                     continue;
                 }
 
@@ -157,6 +176,7 @@ namespace ForgeTax.UI
                 if (virtualJoystick != null && virtualJoystick.isActiveAndEnabled && virtualJoystick.ContainsScreenPoint(pos))
                 {
                     _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Joystick, LastPos = pos };
+                    HasActiveDirectTouch = _activeTouches.Count > 0;
                     virtualJoystick.ExternalPointerDown(id, pos);
                     continue;
                 }
@@ -165,6 +185,7 @@ namespace ForgeTax.UI
                 if (touchLookPad != null && touchLookPad.isActiveAndEnabled && touchLookPad.RaycastEnabled)
                 {
                     _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.LookPad, LastPos = pos };
+                    HasActiveDirectTouch = _activeTouches.Count > 0;
                     touchLookPad.ExternalPointerDown(id, pos);
                 }
             }
@@ -202,6 +223,7 @@ namespace ForgeTax.UI
                 var t = res.changedTouches[i];
                 if (!_activeTouches.TryGetValue(t.identifier, out ActiveWxTouch active)) continue;
                 _activeTouches.Remove(t.identifier);
+                HasActiveDirectTouch = _activeTouches.Count > 0;
 
                 Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
                 if (active.Route == TouchRoute.Joystick && virtualJoystick != null)
@@ -210,11 +232,14 @@ namespace ForgeTax.UI
                 }
                 else if (active.Route == TouchRoute.Button && active.ButtonObj != null)
                 {
-                    var ped = new PointerEventData(EventSystem.current) { pointerId = t.identifier, position = pos };
-                    ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerUpHandler);
-                    if (!canceled)
+                    var ped = GetReusablePed(t.identifier, pos, active.LastPos);
+                    if (ped != null)
                     {
-                        ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerClickHandler);
+                        ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerUpHandler);
+                        if (!canceled && RaycastButtonAt(pos) == active.ButtonObj)
+                        {
+                            ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerClickHandler);
+                        }
                     }
                 }
                 else if (active.Route == TouchRoute.LookPad && touchLookPad != null)
@@ -228,7 +253,8 @@ namespace ForgeTax.UI
         {
             EventSystem es = EventSystem.current;
             if (es == null) return null;
-            var ped = new PointerEventData(es) { position = screenPos };
+            var ped = GetReusablePed(0, screenPos, screenPos);
+            if (ped == null) return null;
             _raycastBuffer.Clear();
             es.RaycastAll(ped, _raycastBuffer);
             for (int i = 0; i < _raycastBuffer.Count; i++)

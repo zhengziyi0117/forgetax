@@ -15,14 +15,15 @@
   - 独立单元测试：`unity-project/tests/ForgeTax.Core.Tests/ForgeCoreTests.cs`
 - **3D 工坊与交互层**：`Assets/_Project/Scripts/Workshop/`
   - `ForgeGameController.cs`（总控、防卡死挥锤循环、实剑搬运闭环、存档节流与场景引用缓存）
-  - `WorkshopCameraRig.cs`、`AnvilSwordVisual.cs`、`FirstPersonHeldSword.cs`、`DragonAltarStation.cs`、`StarterRelicTableStation.cs`、`VendingMachineStation.cs`、`DiegeticWallProbBoard.cs`、`DiegeticCalendarBoard.cs`、`WorkshopHoverAndBeacon.cs`
+  - `SwordModelLibrary.cs`（统一加载 `Resources/Models/Swords/` 全 78 种精雕多材质 3D 剑模型并驱动 PBR / 预热 / 入神 / 大成功光效）
+  - `WorkshopCameraRig.cs`、`AnvilSwordVisual.cs`、`FirstPersonHeldSword.cs`、`SwordRackStation.cs`、`DragonAltarStation.cs`、`StarterRelicTableStation.cs`、`VendingMachineStation.cs`、`DiegeticWallProbBoard.cs`、`DiegeticCalendarBoard.cs`、`WorkshopHoverAndBeacon.cs`
 - **UI / VFX / Audio / Shader / 平台适配**：
-  - `Scripts/UI/`（移动端安全区 HUD、虚拟摇杆、触摸视角、微信触摸桥接）
-  - `Scripts/VFX/`（粒子与预热发光反馈、`SwordHeatVfx.cs`、`ForgeVfxManager.cs`）
+  - `Scripts/UI/`（移动端安全区 HUD、虚拟摇杆、触摸视角、微信触摸桥接与 Path B watchdog 保护）
+  - `Scripts/VFX/`（粒子与预热发光反馈、`SwordHeatVfx.cs`、`ForgeVfxManager.cs`、`RelicAuraVfx.cs`、`TributeVfxController.cs`）
   - `Scripts/Audio/WorkshopAudioManager.cs`（统一 BGM + 熔炉环境音 + 锻造/龙吼音效，支持微信 WebAudio 解锁与切前台恢复）
   - `Shaders/`（`ForgeWorkshopLit.shader`、`CoalGlow.shader`、`GhostTranslucent.shader`、`VfxParticle.shader`，针对 WebGL2/移动端优化）
   - `Scripts/Platform/`（`SaveService.cs`、`WeChatAdService.cs`）
-- **音频生成工具**：`tools/generate_forge_audio.py`（输出到 `Resources/Audio/`）
+- **3D 建模与音频生成工具**：`tools/generate_sculpted_swords.py`（纯 Python 生成全 78 种形态精雕 3D 剑 `.obj` + `.meta`）、`tools/generate_dragon_claw.py`、`tools/generate_forge_audio.py`
 
 ### 打开与构建
 1. 使用 **Unity 2022.3.55f1** 打开 `unity-project/` 目录（详见 [docs/unity_mac_setup.md](docs/unity_mac_setup.md)）。

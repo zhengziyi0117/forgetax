@@ -12,6 +12,7 @@ namespace ForgeTax.VFX
         private static Texture2D _sparkStreak;
         private static Texture2D _emberSmoke;
         private static Material _additiveMat;
+        private static Material _sparkStreakMat;
         private static Material _alphaMat;
         private static Material _coalMat;
         private static bool _ready;
@@ -20,6 +21,7 @@ namespace ForgeTax.VFX
         public static Texture2D SparkStreak { get { Init(); return _sparkStreak; } }
         public static Texture2D EmberSmoke { get { Init(); return _emberSmoke; } }
         public static Material AdditiveParticle { get { Init(); return _additiveMat; } }
+        public static Material SparkStreakParticle { get { Init(); return _sparkStreakMat; } }
         public static Material AlphaParticle { get { Init(); return _alphaMat; } }
         public static Material CoalGlow { get { Init(); return _coalMat; } }
 
@@ -39,6 +41,9 @@ namespace ForgeTax.VFX
 
             _additiveMat = new Material(particleShader) { name = "Mat_ForgeVfx_Additive", hideFlags = HideFlags.DontSave };
             ApplyParticleMaterial(_additiveMat, _softGlow, additive: true);
+
+            _sparkStreakMat = new Material(particleShader) { name = "Mat_ForgeVfx_SparkStreak", hideFlags = HideFlags.DontSave };
+            ApplyParticleMaterial(_sparkStreakMat, _sparkStreak, additive: true);
 
             _alphaMat = new Material(particleShader) { name = "Mat_ForgeVfx_Alpha", hideFlags = HideFlags.DontSave };
             ApplyParticleMaterial(_alphaMat, _emberSmoke, additive: false);

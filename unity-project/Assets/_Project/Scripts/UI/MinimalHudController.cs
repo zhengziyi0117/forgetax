@@ -71,7 +71,10 @@ namespace ForgeTax.UI
         {
             if (!_pressing) return;
 
-            bool hardwarePressed = Input.GetMouseButton(0) || Input.touchCount > 0 || TestSimulateHardwarePress;
+            bool hardwarePressed = Input.GetMouseButton(0)
+                || Input.touchCount > 0
+                || WeChatTouchBridge.HasActiveDirectTouch
+                || TestSimulateHardwarePress;
             if (!hardwarePressed)
             {
                 EndHold();

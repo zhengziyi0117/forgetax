@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ForgeTax.VFX
@@ -5,7 +6,9 @@ namespace ForgeTax.VFX
     /// <summary>Runtime ParticleSystem construction for URP/WebGL2 (no prefab dependency).</summary>
     public static class ForgeParticleBuilder
     {
-        public static ParticleSystem CreateSparks(string name, Transform parent, bool stretched)
+        private static readonly Dictionary<int, Gradient> GradientCache = new Dictionary<int, Gradient>(16);
+
+        public static ParticleSystem CreateSparks(string name, Transform parent, bool stretched, Transform bouncePlane = null)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -52,15 +55,30 @@ namespace ForgeTax.VFX
             sol.limit = 4.5f;
 
             var collision = ps.collision;
-            collision.enabled = true;
-            collision.type = ParticleSystemCollisionType.World;
-            collision.mode = ParticleSystemCollisionMode.Collision3D;
-            collision.dampen = 0.45f;
-            collision.bounce = 0.28f;
-            collision.lifetimeLoss = 0.35f;
-            collision.collidesWith = ~0;
-            collision.enableDynamicColliders = false;
-            collision.sendCollisionMessages = false;
+            if (bouncePlane != null)
+            {
+                collision.enabled = true;
+                collision.type = ParticleSystemCollisionType.Planes;
+                collision.SetPlane(0, bouncePlane);
+                collision.dampen = 0.45f;
+                collision.bounce = 0.28f;
+                collision.lifetimeLoss = 0.35f;
+                collision.sendCollisionMessages = false;
+            }
+            else
+            {
+                collision.enabled = true;
+                collision.type = ParticleSystemCollisionType.World;
+                collision.mode = ParticleSystemCollisionMode.Collision3D;
+                collision.quality = ParticleSystemCollisionQuality.Low;
+                collision.maxCollisionShapes = 4;
+                collision.dampen = 0.45f;
+                collision.bounce = 0.28f;
+                collision.lifetimeLoss = 0.35f;
+                collision.collidesWith = ~0;
+                collision.enableDynamicColliders = false;
+                collision.sendCollisionMessages = false;
+            }
 
             if (stretched)
             {
@@ -68,16 +86,12 @@ namespace ForgeTax.VFX
                 renderer.lengthScale = 2.8f;
                 renderer.velocityScale = 0.12f;
                 renderer.cameraVelocityScale = 0f;
-                renderer.material = new Material(ForgeVfxAssets.AdditiveParticle);
-                if (renderer.material.HasProperty("_BaseMap"))
-                    renderer.material.SetTexture("_BaseMap", ForgeVfxAssets.SparkStreak);
-                if (renderer.material.HasProperty("_MainTex"))
-                    renderer.material.SetTexture("_MainTex", ForgeVfxAssets.SparkStreak);
+                renderer.sharedMaterial = ForgeVfxAssets.SparkStreakParticle;
             }
             else
             {
                 renderer.renderMode = ParticleSystemRenderMode.Billboard;
-                renderer.material = ForgeVfxAssets.AdditiveParticle;
+                renderer.sharedMaterial = ForgeVfxAssets.AdditiveParticle;
             }
 
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -124,7 +138,7 @@ namespace ForgeTax.VFX
             col.color = g;
 
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = ForgeVfxAssets.AlphaParticle;
+            renderer.sharedMaterial = ForgeVfxAssets.AlphaParticle;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return ps;
         }
@@ -159,7 +173,7 @@ namespace ForgeTax.VFX
             col.enabled = true;
 
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = ForgeVfxAssets.AdditiveParticle;
+            renderer.sharedMaterial = ForgeVfxAssets.AdditiveParticle;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return ps;
         }
@@ -217,7 +231,7 @@ namespace ForgeTax.VFX
             col.color = g;
 
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = ForgeVfxAssets.AdditiveParticle;
+            renderer.sharedMaterial = ForgeVfxAssets.AdditiveParticle;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return ps;
         }
@@ -261,7 +275,7 @@ namespace ForgeTax.VFX
             col.color = g;
 
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
-            renderer.material = ForgeVfxAssets.AdditiveParticle;
+            renderer.sharedMaterial = ForgeVfxAssets.AdditiveParticle;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return ps;
         }
@@ -270,21 +284,32 @@ namespace ForgeTax.VFX
         {
             var col = ps.colorOverLifetime;
             col.enabled = true;
-            Gradient g = new Gradient();
-            g.SetKeys(
-                new[]
+            unchecked
+            {
+                int key = ((Color32)hot).GetHashCode();
+                key = key * 397 ^ ((Color32)mid).GetHashCode();
+                key = key * 397 ^ ((Color32)cool).GetHashCode();
+                if (!GradientCache.TryGetValue(key, out Gradient cached))
                 {
-                    new GradientColorKey(hot, 0f),
-                    new GradientColorKey(mid, 0.35f),
-                    new GradientColorKey(cool, 1f)
-                },
-                new[]
-                {
-                    new GradientAlphaKey(1f, 0f),
-                    new GradientAlphaKey(0.9f, 0.45f),
-                    new GradientAlphaKey(0f, 1f)
-                });
-            col.color = g;
+                    cached = new Gradient();
+                    cached.SetKeys(
+                        new[]
+                        {
+                            new GradientColorKey(hot, 0f),
+                            new GradientColorKey(mid, 0.35f),
+                            new GradientColorKey(cool, 1f)
+                        },
+                        new[]
+                        {
+                            new GradientAlphaKey(1f, 0f),
+                            new GradientAlphaKey(0.9f, 0.45f),
+                            new GradientAlphaKey(0f, 1f)
+                        });
+                    if (GradientCache.Count > 32) GradientCache.Clear();
+                    GradientCache[key] = cached;
+                }
+                col.color = cached;
+            }
         }
     }
 }

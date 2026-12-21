@@ -23,6 +23,8 @@ namespace ForgeTax.Workshop
         public Transform chuteExitPoint;
 
         private readonly int[] _slotSwordIds = new int[MaxRackSlots];
+        private readonly string[] _slotFormIds = new string[MaxRackSlots];
+        private readonly GameObject[] _slotDynamicModels = new GameObject[MaxRackSlots];
         private Vector3[] _slotRestPos;
         private Quaternion[] _slotRestRot;
         private Vector3 _hatchRestEuler;
@@ -129,6 +131,7 @@ namespace ForgeTax.Workshop
                 if (slotRoots[slot] != null)
                 {
                     slotRoots[slot].gameObject.SetActive(true);
+                    SwapSlotSwordModel(slot, s);
                     if (!_deliveryPlaying && _slotRestPos != null && slot < _slotRestPos.Length)
                     {
                         slotRoots[slot].localPosition = _slotRestPos[slot];
@@ -148,6 +151,34 @@ namespace ForgeTax.Workshop
             {
                 if (slotRoots[i] != null) slotRoots[i].gameObject.SetActive(false);
             }
+        }
+
+        private void SwapSlotSwordModel(int slot, Sword sword)
+        {
+            if (slot < 0 || slot >= MaxRackSlots || slotRoots == null || slot >= slotRoots.Length || slotRoots[slot] == null) return;
+            string formId = SwordModelLibrary.ResolveFormId(sword);
+            if (_slotFormIds[slot] == formId && _slotDynamicModels[slot] != null) return;
+
+            Transform slotRoot = slotRoots[slot];
+            Transform staticModel = slotRoot.Find("RackSword3D_" + slot);
+            Vector3 localPos = staticModel != null ? staticModel.localPosition : Vector3.zero;
+            Vector3 localEuler = staticModel != null ? staticModel.localEulerAngles : new Vector3(6f, 90f, -90f);
+            Vector3 localScale = staticModel != null ? staticModel.localScale : Vector3.one * 0.78f;
+
+            GameObject next = SwordModelLibrary.InstantiateSwordModel(formId, slotRoot, out _);
+            if (next == null) return;
+            next.transform.localPosition = localPos;
+            next.transform.localEulerAngles = localEuler;
+            next.transform.localScale = localScale;
+
+            if (_slotDynamicModels[slot] != null)
+            {
+                if (Application.isPlaying) Destroy(_slotDynamicModels[slot]);
+                else DestroyImmediate(_slotDynamicModels[slot]);
+            }
+            if (staticModel != null) staticModel.gameObject.SetActive(false);
+            _slotDynamicModels[slot] = next;
+            _slotFormIds[slot] = formId;
         }
 
         /// <summary>

@@ -2130,7 +2130,10 @@ namespace ForgeTax.Editor
 
         private static Sprite LoadStarterSwordSprite()
         {
+            // v23: all 4 stations now render sculpted 3D models from Resources/Models/Swords/.
+            // Keep graceful optional sprite load if a legacy 2D texture is ever added back.
             string assetPath = "Assets/_Project/Resources/Swords/worn_sword.png";
+            if (!System.IO.File.Exists(assetPath)) return null;
             var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
             if (importer != null && importer.textureType != TextureImporterType.Sprite)
             {

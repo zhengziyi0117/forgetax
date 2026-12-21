@@ -93,6 +93,14 @@ namespace ForgeTax.VFX
                 heatLight.intensity = _baseLightIntensity;
                 _hasCapturedLight = false;
             }
+            if (swordVisual != null && swordVisual.ActiveModelRenderers != null && swordVisual.ActiveModelRenderers.Length > 0)
+            {
+                for (int i = 0; i < swordVisual.ActiveModelRenderers.Length; i++)
+                {
+                    if (swordVisual.ActiveModelRenderers[i] != null)
+                        swordVisual.ActiveModelRenderers[i].SetPropertyBlock(null);
+                }
+            }
             if (swordVisual != null && swordVisual.bladeRenderer != null)
             {
                 swordVisual.bladeRenderer.SetPropertyBlock(null);
@@ -136,7 +144,23 @@ namespace ForgeTax.VFX
 
             if (swordVisual != null)
             {
-                if (swordVisual.bladeRenderer != null && swordVisual.bladeRenderer.gameObject.activeInHierarchy)
+                if (swordVisual.ActiveModelRenderers != null && swordVisual.ActiveModelRenderers.Length > 0)
+                {
+                    if (_bladeMpb == null) _bladeMpb = new MaterialPropertyBlock();
+                    Color emit = c * (1.85f * pulse);
+                    for (int i = 0; i < swordVisual.ActiveModelRenderers.Length; i++)
+                    {
+                        Renderer r = swordVisual.ActiveModelRenderers[i];
+                        if (r == null || !r.gameObject.activeInHierarchy) continue;
+                        Material shared = r.sharedMaterial;
+                        if (shared == null || !shared.HasProperty(EmissionColorId)) continue;
+                        Color baseEmit = shared.GetColor(EmissionColorId);
+                        r.GetPropertyBlock(_bladeMpb);
+                        _bladeMpb.SetColor(EmissionColorId, baseEmit + emit * 0.55f);
+                        r.SetPropertyBlock(_bladeMpb);
+                    }
+                }
+                else if (swordVisual.bladeRenderer != null && swordVisual.bladeRenderer.gameObject.activeInHierarchy)
                 {
                     if (_bladeMpb == null) _bladeMpb = new MaterialPropertyBlock();
                     Material shared = swordVisual.bladeRenderer.sharedMaterial;
