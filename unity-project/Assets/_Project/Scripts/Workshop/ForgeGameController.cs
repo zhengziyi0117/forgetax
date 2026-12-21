@@ -4,6 +4,7 @@ using UnityEngine.EventSystems;
 using ForgeTax.Core;
 using ForgeTax.Platform;
 using ForgeTax.UI;
+using ForgeTax.VFX;
 
 namespace ForgeTax.Workshop
 {
@@ -510,6 +511,11 @@ namespace ForgeTax.Workshop
         public void OnPreheatClicked()
         {
             var res = Engine.PreheatSword();
+            if (res.Ok)
+            {
+                var heat = FindObjectOfType<SwordHeatVfx>();
+                if (heat != null) heat.NotifyPreheated();
+            }
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
         }
@@ -537,7 +543,15 @@ namespace ForgeTax.Workshop
                 anvilSwordVisual.PlayHammerStrike(res.Outcome);
             }
 
-            if (cameraRig != null)
+            // ForgeTax VFX pack (self-contained; auto-boots if missing from scene)
+            if (ForgeVfxManager.Instance != null)
+            {
+                int level = Engine.GetSelectedSword() != null ? Engine.GetSelectedSword().Level : 0;
+                Vector3 hit = ForgeVfxManager.Instance.DefaultHitPosition;
+                ForgeVfxManager.Instance.PlayHammerStrike(hit, res.Outcome, level);
+                ForgeVfxManager.Instance.PlayImpactFeel(res.Outcome);
+            }
+            else if (cameraRig != null)
             {
                 float mag = res.Outcome == StrikeOutcome.GreatSuccess ? 0.08f
                           : (res.Outcome == StrikeOutcome.Destroy || res.Outcome == StrikeOutcome.PendingShatter ? 0.12f : 0.03f);
@@ -604,6 +618,11 @@ namespace ForgeTax.Workshop
             {
                 workshopAudio.PlayBellChime();
                 if (!res.Passed || res.BossStarted) workshopAudio.PlayDragonGrowl();
+            }
+            if (res.Ok)
+            {
+                var tributeVfx = FindObjectOfType<TributeVfxController>();
+                if (tributeVfx != null) tributeVfx.PlayBellStrike(res);
             }
             if (!res.Ok)
             {
