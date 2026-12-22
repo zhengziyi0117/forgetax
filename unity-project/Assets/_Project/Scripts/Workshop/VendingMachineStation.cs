@@ -177,6 +177,23 @@ namespace ForgeTax.Workshop
             BuildInsertGraphic(root);
         }
 
+        private static Vector3 FlipX(Vector3 p) { return new Vector3(-p.x, p.y, p.z); }
+
+        // Local +X of the vending root points to the viewer's LEFT, so every x offset is mirrored.
+        private void AddSwordIcon(Vector3 ic, float zz, string tag)
+        {
+            Color steel = new Color(0.88f, 0.86f, 0.80f, 1f);
+            Color brass = new Color(0.80f, 0.62f, 0.30f, 1f);
+            Color grip = new Color(0.55f, 0.22f, 0.16f, 1f);
+            // Upright sword, tip up (as in ref_03_vending_front)
+            MakeBox("InsertIconBlade" + tag, _insertGraphicRoot.transform, ic + new Vector3(0f, 0.030f, 0f), new Vector3(0.022f, 0.110f, zz), "icon", steel);
+            GameObject tip = MakeBox("InsertIconTip" + tag, _insertGraphicRoot.transform, ic + new Vector3(0f, 0.090f, 0f), new Vector3(0.017f, 0.017f, zz), "icon", steel);
+            tip.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            MakeBox("InsertIconGuard" + tag, _insertGraphicRoot.transform, ic + new Vector3(0f, -0.030f, 0.001f), new Vector3(0.064f, 0.012f, zz), "icon", brass);
+            MakeBox("InsertIconGrip" + tag, _insertGraphicRoot.transform, ic + new Vector3(0f, -0.056f, 0f), new Vector3(0.015f, 0.042f, zz), "icon", grip);
+            MakeBox("InsertIconPommel" + tag, _insertGraphicRoot.transform, ic + new Vector3(0f, -0.082f, 0.001f), new Vector3(0.026f, 0.013f, zz), "icon", brass);
+        }
+
         private void BuildInsertGraphic(Transform root)
         {
             // Lower-left sword insertion slot graphic: brass-framed slot + sword icon + ×1 (matches ref_03_vending_front).
@@ -189,19 +206,15 @@ namespace ForgeTax.Workshop
             MakeBox("InsertSlotMouth", _insertGraphicRoot.transform, c + new Vector3(0f, 0.13f, 0.010f), new Vector3(0.58f, 0.13f, 0.010f), "iron", new Color(0.02f, 0.02f, 0.02f, 1f));
             MakeBox("InsertSlotLip", _insertGraphicRoot.transform, c + new Vector3(0f, 0.205f, 0.012f), new Vector3(0.62f, 0.022f, 0.010f), "brass", new Color(0.78f, 0.62f, 0.30f, 1f));
 
-            // Flat sword icon built from primitives, lying horizontally (matches the painted sword icon in ref_03_vending_front).
-            Vector3 ic = c + new Vector3(0.17f, -0.13f, 0.016f);
+            // Flat sword icons built from primitives: sword → sword ×1 (matches ref_03_vending_front).
             const float zz = 0.004f;
-            MakeBox("InsertIconBlade", _insertGraphicRoot.transform, ic + new Vector3(-0.035f, 0f, 0f), new Vector3(0.170f, 0.030f, zz), "icon", new Color(0.88f, 0.86f, 0.80f, 1f));
-            GameObject tip = MakeBox("InsertIconTip", _insertGraphicRoot.transform, ic + new Vector3(-0.128f, 0f, 0f), new Vector3(0.024f, 0.024f, zz), "icon", new Color(0.88f, 0.86f, 0.80f, 1f));
-            tip.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            MakeBox("InsertIconGuard", _insertGraphicRoot.transform, ic + new Vector3(0.055f, 0f, 0.001f), new Vector3(0.014f, 0.085f, zz), "icon", new Color(0.80f, 0.62f, 0.30f, 1f));
-            MakeBox("InsertIconGrip", _insertGraphicRoot.transform, ic + new Vector3(0.095f, 0f, 0f), new Vector3(0.066f, 0.020f, zz), "icon", new Color(0.55f, 0.22f, 0.16f, 1f));
-            MakeBox("InsertIconPommel", _insertGraphicRoot.transform, ic + new Vector3(0.134f, 0f, 0.001f), new Vector3(0.016f, 0.034f, zz), "icon", new Color(0.80f, 0.62f, 0.30f, 1f));
-
+            AddSwordIcon(c + FlipX(new Vector3(-0.25f, -0.12f, 0.016f)), zz, "A");
+            AddSwordIcon(c + FlipX(new Vector3(0.03f, -0.12f, 0.016f)), zz, "B");
             Font font = ForgeTax.UI.ForgeFontProvider.GetFont();
-            GameObject label = CreateWorldPlaque("InsertLabel", _insertGraphicRoot.transform, c + new Vector3(-0.13f, -0.13f, 0.014f), new Vector2(150f, 60f), 0.0022f, new Color(0f, 0f, 0f, 0f));
-            AddPlaqueText(label.transform, "Text", "→  ×1", font, 40, new Color(0.98f, 0.86f, 0.50f, 1f), Vector2.zero, new Vector2(150f, 60f));
+            GameObject label = CreateWorldPlaque("InsertLabel", _insertGraphicRoot.transform, c + FlipX(new Vector3(-0.11f, -0.12f, 0.016f)), new Vector2(60f, 60f), 0.0022f, new Color(0f, 0f, 0f, 0f));
+            AddPlaqueText(label.transform, "Text", "→", font, 40, new Color(0.98f, 0.86f, 0.50f, 1f), Vector2.zero, new Vector2(60f, 60f));
+            GameObject label2 = CreateWorldPlaque("InsertCount", _insertGraphicRoot.transform, c + FlipX(new Vector3(0.19f, -0.12f, 0.016f)), new Vector2(70f, 60f), 0.0022f, new Color(0f, 0f, 0f, 0f));
+            AddPlaqueText(label2.transform, "Text", "×1", font, 34, new Color(0.98f, 0.86f, 0.50f, 1f), Vector2.zero, new Vector2(70f, 60f));
 
             // Red refresh button disc on the lower right
             GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -225,7 +238,7 @@ namespace ForgeTax.Workshop
             TintRenderer(rr, new Color(0.72f, 0.56f, 0.26f, 1f));
         }
 
-        private void RepositionVendingHoverPill()
+        public void RepositionVendingHoverPill()
         {
             GameObject pill = GameObject.Find("AimPromptPill");
             if (pill == null)
@@ -247,7 +260,7 @@ namespace ForgeTax.Workshop
             }
             if (vendingHover)
             {
-                _hoverPillRect.anchoredPosition = new Vector2(_hoverPillBasePos.x, -236f);
+                _hoverPillRect.anchoredPosition = new Vector2(_hoverPillBasePos.x, 260f); // above the display windows, clear of name/price plaques
                 _hoverPillMoved = true;
             }
             else if (_hoverPillMoved)
@@ -363,7 +376,7 @@ namespace ForgeTax.Workshop
             GameObject coinPlaque = CreateWorldPlaque(
                 "LowerCoinCounter_v25",
                 _showcaseRoot.transform,
-                new Vector3(0.02f, 0.58f, 0.595f),
+                new Vector3(0.02f, 0.58f, 0.606f), // in front of VendingLowerWoodPanel_v25 (front face z≈0.598), otherwise hidden behind it
                 new Vector2(180f, 82f),
                 0.0026f,
                 new Color(0.04f, 0.05f, 0.05f, 0.96f));
@@ -372,7 +385,7 @@ namespace ForgeTax.Workshop
             GameObject rerollPlaque = CreateWorldPlaque(
                 "LowerRerollPrice_v25",
                 _showcaseRoot.transform,
-                new Vector3(-0.66f, 0.34f, 0.595f),
+                new Vector3(-0.66f, 0.34f, 0.606f),
                 new Vector2(180f, 44f),
                 0.0024f,
                 new Color(0.08f, 0.06f, 0.05f, 0.90f));

@@ -347,11 +347,36 @@ namespace ForgeTax.Workshop
             if (GhostPresence == null)
                 GhostPresence = GetComponent<GhostMerchantPresence>() ?? gameObject.AddComponent<GhostMerchantPresence>();
             RelicPreviewRig.BindPreviewProvider();
+            if (GetComponent<ModalHudOcclusionGuard>() == null) gameObject.AddComponent<ModalHudOcclusionGuard>();
             if (CodexStore == null)
                 CodexStore = GetComponent<SwordCodexStore>() ?? gameObject.AddComponent<SwordCodexStore>();
             if (CodexPreview == null)
                 CodexPreview = GetComponent<SwordCodexPreviewRig>() ?? gameObject.AddComponent<SwordCodexPreviewRig>();
             EnsureFirstPersonHammerRig();
+            Camera.onPreRender -= DriveModalAndHoverPolish;
+            Camera.onPreRender += DriveModalAndHoverPolish;
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= DriveModalAndHoverPolishSRP;
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += DriveModalAndHoverPolishSRP;
+            Canvas.willRenderCanvases -= DriveHoverPillPlacement;
+            Canvas.willRenderCanvases += DriveHoverPillPlacement;
+        }
+
+        private void DriveHoverPillPlacement()
+        {
+            var vs = FindObjectOfType<VendingMachineStation>();
+            if (vs != null) vs.RepositionVendingHoverPill();
+            if (GhostPresence != null) GhostPresence.RepositionGhostHoverPill();
+        }
+
+        private void DriveModalAndHoverPolishSRP(UnityEngine.Rendering.ScriptableRenderContext ctx, Camera c) { DriveModalAndHoverPolish(c); }
+
+        private void DriveModalAndHoverPolish(Camera c)
+        {
+            var guard = GetComponent<ModalHudOcclusionGuard>();
+            if (guard != null) guard.ApplyNow();
+            var vs = FindObjectOfType<VendingMachineStation>();
+            if (vs != null) vs.RepositionVendingHoverPill();
+            if (GhostPresence != null) GhostPresence.RepositionGhostHoverPill();
         }
 
         public FirstPersonHammerRig EnsureFirstPersonHammerRig()

@@ -1796,6 +1796,7 @@ namespace ForgeTax.Editor
         }
 
 
+
         public static void CaptureV25TrackAShots()
         {
             const string shotDir = "/workspace/forge-fix-round/v25_track_a_shots";
@@ -1853,8 +1854,8 @@ namespace ForgeTax.Editor
             ctrl.OnSelectStarterRelic(starterId);
             if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
             if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
-            camRig.transform.position = new Vector3(-0.55f, 1.62f, 1.35f);
-            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.50f, 1.35f));
+            camRig.transform.position = new Vector3(-1.45f, 1.72f, 1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.66f, 1.35f));
             ctrl.RefreshAll();
             Snap("v25_01_west_shelf_starter_claimed.jpg");
 
@@ -1867,8 +1868,8 @@ namespace ForgeTax.Editor
             };
             foreach (var id in showcase8) engine.State.Relics.Add(id);
             ctrl.RefreshAll();
-            camRig.transform.position = new Vector3(-0.55f, 1.62f, 1.35f);
-            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.45f, 1.35f));
+            camRig.transform.position = new Vector3(-1.45f, 1.72f, 1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.66f, 1.35f));
             GameObject s3 = ctrl.starterRelicTable.GetEquippedSlotRoot(3);
             WorkshopInteractable s3Wi = s3 != null ? s3.GetComponent<WorkshopInteractable>() : null;
             ctrl.SetContextualTargetsForTest(s3Wi, s3Wi);
@@ -1954,6 +1955,13 @@ namespace ForgeTax.Editor
             camRig.transform.position = new Vector3(0.35f, 1.50f, -1.15f);
             camRig.LookAtWorldPointImmediate(new Vector3(3.42f, 1.35f, -1.15f));
             if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            // Show the ghost merchant's own hover prompt (not a stale vending relic tooltip) in the world-view shots
+            WorkshopInteractable ghostWi = null;
+            foreach (WorkshopInteractable wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                if (wi.kind == InteractableKind.GhostMerchant) { ghostWi = wi; break; }
+            ctrl.SetContextualTargetsForTest(ghostWi, ghostWi);
+            hud.SetContextualTarget(ghostWi, ghostWi, engine);
+            hud.Refresh(engine, camRig.CurrentStation);
             Snap("v25_09_ghost_merchant_world_3d_goods.jpg");
             engine.State.GhostMerchant.DisplaySlots = 3;
             engine.State.GhostMerchant.Offers = new List<string> { "cool_stardust", "ticket_success", "merchant_sword" };

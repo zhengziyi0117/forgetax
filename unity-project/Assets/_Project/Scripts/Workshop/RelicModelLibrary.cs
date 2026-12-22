@@ -168,6 +168,7 @@ namespace ForgeTax.Workshop
             inst.transform.localScale = Vector3.one;
 
             ApplySharedRelicMaterials(inst);
+            ApplyReadabilityLift(inst);
             NormalizeScaleOnly(inst, targetMaxExtent);
             return inst;
         }
@@ -175,6 +176,45 @@ namespace ForgeTax.Workshop
         /// <summary>
         /// Instantiates a 3D model for any of the 10 Ghost Merchant goods under <paramref name="parent"/>.
         /// Applies ghostly translucent cyan tint or ticket-kind MPB color with zero material allocations.
+        /// </summary>
+        /// <summary>
+        /// v25 polish: dark parts (dark iron, leather...) get a small emission lift via MPB so relic
+        /// silhouettes and details stay readable on the dim west shelf. Shared materials only.
+        /// </summary>
+        public static void ApplyReadabilityLift(GameObject inst)
+        {
+            if (inst == null) return;
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || r.sharedMaterial == null) continue;
+                Material m = r.sharedMaterial;
+                Color c = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : (m.HasProperty("_Color") ? m.GetColor("_Color") : Color.gray);
+                float lum = 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+                if (lum >= 0.55f) continue;
+                float lift = Mathf.Lerp(0.55f, 0.10f, lum / 0.55f);
+                Color e = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.black;
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetColor("_EmissionColor", e + new Color(c.r, c.g, c.b) * lift + new Color(lift, lift, lift) * 0.45f);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private static void ApplyGhostSheenMpb(GameObject inst)
+        {
+            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true)) ApplyGhostSheenToRenderer(r);
+        }
+
+        /// <summary>Faint cool sheen on a ghost good without replacing its own colour.</summary>
+        private static void ApplyGhostSheenToRenderer(Renderer r)
+        {
+            if (r == null) return;
+            _mpb ??= new MaterialPropertyBlock();
+            r.GetPropertyBlock(_mpb);
+            _mpb.SetColor("_EmissionColor", new Color(0.05f, 0.10f, 0.13f));
+            r.SetPropertyBlock(_mpb);
+        }
+
         /// </summary>
         public static GameObject InstantiateGhostItem(string ghostItemId, Transform parent, float targetMaxExtent = 0.34f)
         {
@@ -191,7 +231,7 @@ namespace ForgeTax.Workshop
                 SwordModelLibrary.InstantiateSwordModel(swordFormId, inst.transform, out _);
                 foreach (Collider col in inst.GetComponentsInChildren<Collider>(true)) col.enabled = false;
                 NormalizeScaleOnly(inst, targetMaxExtent * 1.25f);
-                ApplyGhostTintMpb(inst, new Color(0.55f, 0.90f, 1.0f, 0.92f), new Color(0.18f, 0.45f, 0.65f));
+                ApplyGhostSheenMpb(inst); // keep the sword's own colours, add a faint spectral sheen
                 return inst;
             }
 
@@ -216,6 +256,30 @@ namespace ForgeTax.Workshop
             if (TryGetGhostTicketColors(ghostItemId, out ticketBase, out ticketEmit))
             {
                 ApplyGhostTintMpb(inst, ticketBase, ticketEmit);
+            }
+            else
+            {
+                // Keep each good's own part colours (brass, gold, iron...); the "ghost_cyan" body part
+                // gets an item-specific recognisable colour instead of one flat cyan for everything.
+                Color body;
+                switch (ghostItemId)
+                {
+                    case "cool_stardust": body = new Color(0.36f, 0.62f, 0.98f, 1f); break;   // blue pouch
+                    case "dragon_scale": body = new Color(0.30f, 0.72f, 0.52f, 1f); break;    // green scale
+                    case "regret_clock": body = new Color(0.86f, 0.70f, 0.40f, 1f); break;    // brass clock face
+                    default: body = new Color(0.62f, 0.80f, 0.92f, 1f); break;
+                }
+                foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null || r.sharedMaterial == null) continue;
+                    if (!r.sharedMaterial.name.Contains("ghost")) { ApplyGhostSheenToRenderer(r); continue; }
+                    _mpb ??= new MaterialPropertyBlock();
+                    r.GetPropertyBlock(_mpb);
+                    _mpb.SetColor("_BaseColor", body);
+                    _mpb.SetColor("_Color", body);
+                    _mpb.SetColor("_EmissionColor", body * 0.18f);
+                    r.SetPropertyBlock(_mpb);
+                }
             }
             return inst;
         }
@@ -529,6 +593,69 @@ namespace ForgeTax.Workshop
             _mpb.SetColor(ColorId, col);
             _mpb.SetColor(EmissionColorId, col * intensity);
             ringRenderer.SetPropertyBlock(_mpb);
+        }
+    }
+}
+
+namespace ForgeTax.Workshop
+{
+    /// <summary>
+    /// v25 polish (Track A side): while the relic / vending / ghost shop modal is open, hide in-game HUD
+    /// elements that overlap it (starter guide banner, aim prompt pill, bottom-right gameplay buttons that
+    /// duplicate the panel's own controls). Only hides objects that were visible; restores them on close.
+    /// </summary>
+    public sealed class ModalHudOcclusionGuard : MonoBehaviour
+    {
+        private readonly System.Collections.Generic.List<GameObject> _hidden = new System.Collections.Generic.List<GameObject>();
+        private ForgeTax.UI.RelicPanelOverlay _panel;
+        private ForgeTax.UI.MinimalHudController _hud;
+        private bool _wasOpen;
+
+        private void OnEnable() { Canvas.willRenderCanvases += Apply; Camera.onPreRender += OnCamPreRender; }
+        private void OnCamPreRender(Camera c) { Apply(); }
+        private void OnDestroy() { Canvas.willRenderCanvases -= Apply; Camera.onPreRender -= OnCamPreRender; }
+
+        // Runs in play mode and in edit-mode batch captures (LateUpdate does not run outside play mode).
+        private void LateUpdate() { Apply(); }
+
+        public void ApplyNow() { Apply(); }
+
+        private void Apply()
+        {
+            if (_panel == null) _panel = FindObjectOfType<ForgeTax.UI.RelicPanelOverlay>(true);
+            if (_hud == null) _hud = FindObjectOfType<ForgeTax.UI.MinimalHudController>(true);
+            bool open = _panel != null && _panel.IsOpen;
+            if (open)
+            {
+                if (_hud != null)
+                {
+                    HideIfVisible(_hud.starterHintBanner);
+                    HideIfVisible(_hud.aimPromptRoot);
+                    if (_hud.bottomActionBarRect != null) HideIfVisible(_hud.bottomActionBarRect.gameObject);
+                    if (_hud.relicActionBarRect != null) HideIfVisible(_hud.relicActionBarRect.gameObject);
+                }
+                GameObject pill = GameObject.Find("AimPromptPill");
+                HideIfVisible(pill);
+            }
+            else if (_wasOpen)
+            {
+                foreach (GameObject go in _hidden) if (go != null) go.SetActive(true);
+                _hidden.Clear();
+            }
+            _wasOpen = open;
+        }
+
+        private void HideIfVisible(GameObject go)
+        {
+            if (go == null || !go.activeSelf) return;
+            go.SetActive(false);
+            if (!_hidden.Contains(go)) _hidden.Add(go);
+        }
+
+        private void OnDisable()
+        {
+            foreach (GameObject go in _hidden) if (go != null) go.SetActive(true);
+            _hidden.Clear();
         }
     }
 }

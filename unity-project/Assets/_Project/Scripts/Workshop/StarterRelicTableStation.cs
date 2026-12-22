@@ -48,6 +48,7 @@ namespace ForgeTax.Workshop
         private readonly bool[] _pendingArrival = new bool[MaxEquippedDisplaySlots];
         private readonly Coroutine[] _popRoutines = new Coroutine[MaxEquippedDisplaySlots];
         private readonly GameObject[] _persistentTopPads = new GameObject[3];
+        private const float ShelfRelicExtent = 0.50f; // larger on-shelf display so claimed relics read clearly
         private GameObject _creditStandExtensionRoot;
         private Light _topShelfLight;
         private Light _botShelfLight;
@@ -227,7 +228,7 @@ namespace ForgeTax.Workshop
             _botShelfLight = CreateShelfLight("ShelfWarmLight_Bot", new Vector3(0f, 1.18f, -0.45f));
             // v25 polish: front fill so dark iron relics (e.g. 铁梳) read clearly against the dark west wall
             _frontFillLight = CreateShelfLight("ShelfFrontFillLight_v25", new Vector3(1.25f, 1.55f, 0f));
-            _frontFillLight.intensity = 3.2f;
+            _frontFillLight.intensity = 5.0f;
             _frontFillLight.range = 4.2f;
 
             Mesh ringMesh = RelicModelLibrary.GetOrCreateSlotRingMesh();
@@ -409,12 +410,12 @@ namespace ForgeTax.Workshop
                 {
                     _equippedRelicIds[i] = relicId;
                     ClearAnchorChildren(_equippedModelAnchors[i]);
-                    GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, _equippedModelAnchors[i], 0.34f);
+                    GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, _equippedModelAnchors[i], ShelfRelicExtent);
                     if (inst != null)
                     {
                         float padTopWorldY = GetSlotWorldPosition(i).y;
                         RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
-                        RelicModelLibrary.NormalizeAndSeat(inst, padTopWorldY, 0.34f);
+                        RelicModelLibrary.NormalizeAndSeat(inst, padTopWorldY, ShelfRelicExtent);
                     }
                 }
 
@@ -466,7 +467,7 @@ namespace ForgeTax.Workshop
             MeshFilter selfMf = anchor.GetComponent<MeshFilter>();
             if (selfMf != null) selfMf.sharedMesh = null;
 
-            GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, anchor, 0.34f);
+            GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, anchor, ShelfRelicExtent);
             if (inst == null) return;
 
             Renderer first = inst.GetComponentInChildren<Renderer>(true);
@@ -475,7 +476,7 @@ namespace ForgeTax.Workshop
 
             float padTopY = ResolveStarterPadTopY(slot, anchor);
             RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
-            RelicModelLibrary.NormalizeAndSeat(inst, padTopY, 0.34f);
+            RelicModelLibrary.NormalizeAndSeat(inst, padTopY, ShelfRelicExtent);
         }
 
         private float ResolveStarterPadTopY(int slot, Transform anchor)

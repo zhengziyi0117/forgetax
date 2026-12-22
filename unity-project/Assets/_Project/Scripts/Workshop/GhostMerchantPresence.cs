@@ -44,7 +44,7 @@ namespace ForgeTax.Workshop
             new Vector3( 0.84f, 1.82f, 0.24f),
             new Vector3(-0.74f, 1.80f, 0.24f),
             new Vector3(-0.62f, 1.28f, 0.24f),
-            new Vector3( 0.00f, 2.24f, 0.22f),
+            new Vector3(-1.08f, 1.52f, 0.24f), // 5th good beside the merchant (was above the hood, peeking over the shop panel)
         };
         public int ActiveFloatingOfferCount
         {
@@ -83,6 +83,7 @@ namespace ForgeTax.Workshop
         private void OnDisable()
         {
             StopTransition();
+            Canvas.willRenderCanvases -= RepositionGhostHoverPill;
         }
 
         public void BindSceneObjects()
@@ -444,6 +445,47 @@ namespace ForgeTax.Workshop
                     }
                     RelicModelLibrary.InstantiateGhostItem(itemId, slotGo.transform, 0.34f);
                 }
+            }
+        }
+
+        private RectTransform _ghostPillRect;
+        private Vector2 _ghostPillBase;
+        private bool _ghostPillMoved;
+
+        private void OnEnable() { Canvas.willRenderCanvases += RepositionGhostHoverPill; }
+
+        // Move the ghost merchant's hover prompt below the figure so it never crosses the torso.
+        public void RepositionGhostHoverPill()
+        {
+            if (_ghostPillRect == null)
+            {
+                GameObject pill = GameObject.Find("AimPromptPill");
+                if (pill == null)
+                {
+                    foreach (RectTransform rt in Resources.FindObjectsOfTypeAll<RectTransform>())
+                        if (rt.name == "AimPromptPill" && rt.gameObject.scene.IsValid()) { pill = rt.gameObject; break; }
+                }
+                if (pill == null) return;
+                _ghostPillRect = pill.GetComponent<RectTransform>();
+                if (_ghostPillRect == null) return;
+                _ghostPillBase = _ghostPillRect.anchoredPosition;
+            }
+            bool ghostHover = false;
+            if (_ghostPillRect.gameObject.activeInHierarchy)
+            {
+                ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
+                WorkshopInteractable aimed = ctrl != null ? ctrl.CurrentAimedInteractable : null;
+                ghostHover = aimed != null && aimed.kind == InteractableKind.GhostMerchant;
+            }
+            if (ghostHover)
+            {
+                _ghostPillRect.anchoredPosition = new Vector2(_ghostPillBase.x, -300f);
+                _ghostPillMoved = true;
+            }
+            else if (_ghostPillMoved)
+            {
+                _ghostPillRect.anchoredPosition = _ghostPillBase;
+                _ghostPillMoved = false;
             }
         }
 
