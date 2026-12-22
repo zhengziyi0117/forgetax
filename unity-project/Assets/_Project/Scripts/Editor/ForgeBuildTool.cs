@@ -61,6 +61,13 @@ namespace ForgeTax.Editor
                 ? (highProfile ? "Builds/Android/ForgeTax_AppHigh.aab" : "Builds/Android/ForgeTax_WeChatLite.aab")
                 : (highProfile ? "Builds/Android/ForgeTax_AppHigh.apk" : "Builds/Android/ForgeTax_WeChatLite.apk");
             string outPath = GetArg("-customBuildPath", GetArg("-buildPath", defaultOut));
+            string ext = aab ? ".aab" : ".apk";
+            if (!outPath.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+            {
+                outPath = outPath.EndsWith("/") || outPath.EndsWith("\\")
+                    ? outPath + (highProfile ? "ForgeTax_AppHigh" : "ForgeTax_WeChatLite") + ext
+                    : outPath + ext;
+            }
 
             BuildResult result = BuildAndroid(highProfile, aab, outPath);
             if (Application.isBatchMode)
