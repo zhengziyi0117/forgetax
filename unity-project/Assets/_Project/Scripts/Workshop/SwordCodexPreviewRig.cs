@@ -68,6 +68,8 @@ namespace ForgeTax.Workshop
             EnsureStageBuilt();
             string resolvedId = string.IsNullOrEmpty(formId) ? "worn_sword" : formId;
 
+            if (_stageRoot != null && !_stageRoot.activeSelf) _stageRoot.SetActive(true);
+
             if (_currentModel == null || _currentFormId != resolvedId)
             {
                 DestroyCurrentModel();
@@ -89,11 +91,13 @@ namespace ForgeTax.Workshop
             _pitchDeg = 8f;
             ApplyTurntableRotation();
 
-            if (_stageRoot != null && !_stageRoot.activeSelf) _stageRoot.SetActive(true);
             if (_previewCam != null)
             {
                 _previewCam.enabled = true;
-                _previewCam.Render();
+                if (!Application.isPlaying)
+                {
+                    _previewCam.Render();
+                }
             }
         }
 

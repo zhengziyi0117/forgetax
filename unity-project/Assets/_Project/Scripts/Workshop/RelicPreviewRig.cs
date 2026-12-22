@@ -32,6 +32,7 @@ namespace ForgeTax.Workshop
         private string _liveKey;
         private MaterialPropertyBlock _mpb;
         private bool _stageBuilt;
+        private readonly List<Light> _stageLights = new List<Light>(3);
 
         private readonly Dictionary<string, Texture2D> _thumbCache = new Dictionary<string, Texture2D>();
 
@@ -65,7 +66,11 @@ namespace ForgeTax.Workshop
 
         private void OnDestroy()
         {
-            if (_instance == this) _instance = null;
+            if (_instance == this)
+            {
+                _instance = null;
+                RelicPanelOverlay.PreviewTextureProvider = null;
+            }
             ClearCache();
             ReleaseRenderTexture(ref _thumbRt);
             ReleaseRenderTexture(ref _liveRt);
@@ -123,6 +128,7 @@ namespace ForgeTax.Workshop
             _cam.allowHDR = false;
             _cam.allowMSAA = false;
 
+            _stageLights.Clear();
             EnsureLight("KeyWarm", new Vector3(0.75f, 0.95f, -0.95f), new Color(1.0f, 0.91f, 0.76f), 4.2f, 5.0f);
             EnsureLight("RimCool", new Vector3(-0.85f, 0.55f, 0.85f), new Color(0.65f, 0.82f, 1.0f), 2.8f, 5.0f);
             EnsureLight("FillEmber", new Vector3(0.0f, -0.35f, -0.80f), new Color(1.0f, 0.80f, 0.55f), 2.0f, 4.5f);
@@ -132,16 +138,36 @@ namespace ForgeTax.Workshop
 
         private void EnsureLight(string lightName, Vector3 localPos, Color col, float intensity, float range)
         {
-            if (transform.Find(lightName) != null) return;
-            GameObject lgo = new GameObject(lightName);
-            lgo.transform.SetParent(transform, false);
-            lgo.transform.localPosition = localPos;
-            Light lt = lgo.AddComponent<Light>();
+            Transform existing = transform.Find(lightName);
+            Light lt;
+            if (existing != null)
+            {
+                lt = existing.GetComponent<Light>();
+                if (lt == null) lt = existing.gameObject.AddComponent<Light>();
+            }
+            else
+            {
+                GameObject lgo = new GameObject(lightName);
+                lgo.transform.SetParent(transform, false);
+                lgo.transform.localPosition = localPos;
+                lt = lgo.AddComponent<Light>();
+            }
             lt.type = LightType.Point;
             lt.color = col;
             lt.intensity = intensity;
             lt.range = range;
             lt.shadows = LightShadows.None;
+            lt.enabled = false;
+            _stageLights.Add(lt);
+        }
+
+        private void SetStageLightsEnabled(bool enabled)
+        {
+            for (int i = 0; i < _stageLights.Count; i++)
+            {
+                Light lt = _stageLights[i];
+                if (lt != null) lt.enabled = enabled;
+            }
         }
 
         /// <summary>
@@ -238,8 +264,16 @@ namespace ForgeTax.Workshop
             RenderTexture rt = GetLivePreviewTexture();
             _cam.aspect = 1f;
             _cam.targetTexture = rt;
-            _cam.Render();
-            _cam.targetTexture = null;
+            try
+            {
+                SetStageLightsEnabled(true);
+                _cam.Render();
+            }
+            finally
+            {
+                SetStageLightsEnabled(false);
+                _cam.targetTexture = null;
+            }
         }
 
         private Texture2D RenderThumbnail(string cacheKey, string id, bool isGhost)
@@ -272,8 +306,16 @@ namespace ForgeTax.Workshop
             RenderTexture prevActive = RenderTexture.active;
             _cam.aspect = (float)ThumbWidth / ThumbHeight;
             _cam.targetTexture = _thumbRt;
-            _cam.Render();
-            _cam.targetTexture = null;
+            try
+            {
+                SetStageLightsEnabled(true);
+                _cam.Render();
+            }
+            finally
+            {
+                SetStageLightsEnabled(false);
+                _cam.targetTexture = null;
+            }
 
             RenderTexture.active = _thumbRt;
             Texture2D tex = new Texture2D(ThumbWidth, ThumbHeight, TextureFormat.RGB24, false)

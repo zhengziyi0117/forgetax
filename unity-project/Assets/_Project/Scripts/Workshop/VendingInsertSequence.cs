@@ -26,6 +26,7 @@ namespace ForgeTax.Workshop
         private bool _hasVendingBasePos;
         private Material _orbMat;
         private GameObject _previewObj;
+        private readonly System.Collections.Generic.Dictionary<int, Transform> _vendingBayBySlot = new System.Collections.Generic.Dictionary<int, Transform>(8);
 
         public bool IsPlaying => _isPlaying;
 
@@ -383,11 +384,11 @@ namespace ForgeTax.Workshop
 
         private void ResolveVendingAnchors(out Vector3 slotWorldPos, out Vector3 intoSlotDir)
         {
-            GameObject vendObj = GameObject.Find("VendingMachine");
-            if (vendObj != null)
+            CacheVendingTransform();
+            if (_vendingTransform != null)
             {
                 // Front face of the South-wall vending machine (lower-left slot facing +Z into the workshop)
-                Vector3 basePos = vendObj.transform.position;
+                Vector3 basePos = _vendingTransform.position;
                 slotWorldPos = new Vector3(basePos.x + 0.48f, 0.92f, basePos.z + 0.58f);
                 intoSlotDir = Vector3.back;
                 return;
@@ -396,15 +397,23 @@ namespace ForgeTax.Workshop
             intoSlotDir = Vector3.back;
         }
 
-        private static Vector3 ResolveVendingBayWorldPos(int slotIndex)
+        private Vector3 ResolveVendingBayWorldPos(int slotIndex)
         {
+            if (_vendingBayBySlot.TryGetValue(slotIndex, out Transform cached) && cached != null)
+            {
+                return cached.position;
+            }
             WorkshopInteractable[] all = FindObjectsOfType<WorkshopInteractable>(false);
             for (int i = 0; i < all.Length; i++)
             {
-                if (all[i] != null && all[i].kind == InteractableKind.VendingSlot && all[i].slotIndex == slotIndex)
+                if (all[i] != null && all[i].kind == InteractableKind.VendingSlot)
                 {
-                    return all[i].transform.position;
+                    _vendingBayBySlot[all[i].slotIndex] = all[i].transform;
                 }
+            }
+            if (_vendingBayBySlot.TryGetValue(slotIndex, out Transform resolved) && resolved != null)
+            {
+                return resolved.position;
             }
             return FallbackVendingWorld + new Vector3(0f, 1.55f, 0.55f);
         }

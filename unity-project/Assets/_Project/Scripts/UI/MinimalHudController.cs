@@ -416,7 +416,7 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             CloseMenuPanel();
-            _relicPanelOverlay?.Close();
+            _relicPanelOverlay?.CloseSilent();
             _codexOverlay?.Hide();
             _codexUnlocked = Mathf.Max(0, codexUnlocked);
             _codexTotal = Mathf.Max(1, codexTotal);
@@ -430,9 +430,19 @@ namespace ForgeTax.UI
         private void OnCodexOverlayClosed()
         {
             ApplyTitleScreenHudVisibility();
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        private void OnRelicPanelClosed()
+        {
+            if (_controller != null) _controller.RefreshAll();
+            else SetTouchInterceptionBlocked(IsMenuModalOpen || _ghostModalOpen);
         }
 
         private readonly Dictionary<GameObject, bool> _titleHiddenHudStates = new Dictionary<GameObject, bool>();
+        private readonly List<GameObject> _titleHideTargets = new List<GameObject>(48);
+        private readonly List<Canvas> _cachedWorldCanvases = new List<Canvas>(16);
+        private bool _worldCanvasesCached;
         private bool _titleHudHidden;
 
         /// <summary>
@@ -445,7 +455,8 @@ namespace ForgeTax.UI
             if (!hide && !_titleHudHidden) return;
             _titleHudHidden = hide;
 
-            var targets = new List<GameObject>();
+            var targets = _titleHideTargets;
+            targets.Clear();
             void Add(Component c) { if (c != null) targets.Add(c.gameObject); }
             void AddGo(GameObject g) { if (g != null) targets.Add(g); }
             Add(menuButton); Add(menuButtonRect); Add(topCornerStripRect); Add(stationLabelRect); AddGo(starterHintBanner);
@@ -458,10 +469,22 @@ namespace ForgeTax.UI
             if (hide || _titleHudHidden)
             {
                 // World-space station boards (calendar, probability board, signs) sit on top of the title scrim.
-                foreach (Canvas c in FindObjectsOfType<Canvas>(true))
+                if (!_worldCanvasesCached || HasNullCanvas(_cachedWorldCanvases))
                 {
-                    if (c == null || c.renderMode != RenderMode.WorldSpace || c.gameObject == gameObject) continue;
-                    targets.Add(c.gameObject);
+                    _cachedWorldCanvases.Clear();
+                    Canvas[] allCanvases = FindObjectsOfType<Canvas>(true);
+                    for (int i = 0; i < allCanvases.Length; i++)
+                    {
+                        Canvas c = allCanvases[i];
+                        if (c != null && c.renderMode == RenderMode.WorldSpace && c.gameObject != gameObject)
+                            _cachedWorldCanvases.Add(c);
+                    }
+                    _worldCanvasesCached = true;
+                }
+                for (int i = 0; i < _cachedWorldCanvases.Count; i++)
+                {
+                    Canvas c = _cachedWorldCanvases[i];
+                    if (c != null) targets.Add(c.gameObject);
                 }
                 foreach (var kv in _titleHiddenHudStates)
                 {
@@ -471,8 +494,9 @@ namespace ForgeTax.UI
 
             if (hide)
             {
-                foreach (GameObject g in targets)
+                for (int i = 0; i < targets.Count; i++)
                 {
+                    GameObject g = targets[i];
                     if (!_titleHiddenHudStates.ContainsKey(g)) _titleHiddenHudStates[g] = g.activeSelf;
                     g.SetActive(false);
                 }
@@ -485,6 +509,15 @@ namespace ForgeTax.UI
                 }
                 _titleHiddenHudStates.Clear();
             }
+        }
+
+        private static bool HasNullCanvas(List<Canvas> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] == null) return true;
+            }
+            return false;
         }
 
         public void HideMainMenu()
@@ -505,6 +538,7 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             if (_codexOverlay == null) _codexOverlay = SwordCodexOverlay.EnsureOn(this);
+            _codexOverlay.OnClosed = OnCodexOverlayClosed;
             _codexOverlay.BindCallbacks(getAllForms, getRecord, showPreviewForm, dragPreview, hidePreview, getPreviewTexture);
         }
 
@@ -536,6 +570,7 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             if (_codexOverlay == null) _codexOverlay = SwordCodexOverlay.EnsureOn(this);
+            _codexOverlay.OnClosed = OnCodexOverlayClosed;
             if (_codexTotal <= 0) _codexTotal = SwordForms.FormCount;
             _codexOverlay.Show(_codexUnlocked, _codexTotal);
             ApplyTitleScreenHudVisibility();
@@ -613,7 +648,9 @@ namespace ForgeTax.UI
             _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
             WireMainMenuCallbacks();
             _codexOverlay = SwordCodexOverlay.EnsureOn(this);
+            _codexOverlay.OnClosed = OnCodexOverlayClosed;
             _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             if (_controller != null) _relicPanelOverlay.Bind(_controller);
         }
 
@@ -799,8 +836,11 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             if (_controller != null) _relicPanelOverlay.Bind(_controller);
             _relicPanelOverlay.OpenEquippedDrawer();
+            if (_controller != null) _controller.RefreshAll();
+            else SetTouchInterceptionBlocked(true);
         }
 
         /// <summary>
@@ -810,6 +850,7 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             if (_controller != null) _relicPanelOverlay.Bind(_controller);
             _ghostModalOpen = false;
             _relicPanelOverlay.ShowReplaceSelect(vendingSlotIndex);
@@ -970,7 +1011,11 @@ namespace ForgeTax.UI
             _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
             if (_swordInfoOverlay != null) _swordInfoOverlay.Bind(controller);
             if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
-            _relicPanelOverlay?.Bind(controller);
+            if (_relicPanelOverlay != null)
+            {
+                _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
+                _relicPanelOverlay.Bind(controller);
+            }
             EnsureDropButton();
             ApplySafeArea();
 
@@ -1192,7 +1237,7 @@ namespace ForgeTax.UI
             if (relicInspectCard != null) relicInspectCard.SetActive(false);
             if (leftTurnArrow != null) leftTurnArrow.SetActive(false);
             if (rightTurnArrow != null) rightTurnArrow.SetActive(false);
-            _relicPanelOverlay?.Close();
+            _relicPanelOverlay?.CloseSilent();
             _codexOverlay?.Hide();
             _mainMenuOverlay?.Hide();
             SetTouchInterceptionBlocked(false);
@@ -1311,24 +1356,41 @@ namespace ForgeTax.UI
         /// Reads WeChat window safeArea (logical px, origin top-left) and converts to a Unity Screen.safeArea-style
         /// rect (pixels, origin bottom-left). Returns false if unavailable.
         /// </summary>
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+        private static bool _wxReflectionInit;
+        private static Type _wxType;
+        private static MethodInfo _wxGetWindowInfo;
+        private static MethodInfo _wxGetSystemInfoSync;
+        private static MethodInfo _wxGetMenuButtonRect;
+
+        private static void EnsureWxReflection()
+        {
+            if (_wxReflectionInit) return;
+            _wxReflectionInit = true;
+            _wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
+            if (_wxType == null) return;
+            _wxGetWindowInfo = _wxType.GetMethod("GetWindowInfo", BindingFlags.Public | BindingFlags.Static);
+            _wxGetSystemInfoSync = _wxType.GetMethod("GetSystemInfoSync", BindingFlags.Public | BindingFlags.Static);
+            _wxGetMenuButtonRect = _wxType.GetMethod("GetMenuButtonBoundingClientRect", BindingFlags.Public | BindingFlags.Static);
+        }
+#endif
+
         private static bool TryGetWeChatSafeArea(out Rect result)
         {
             result = Screen.safeArea;
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
             try
             {
-                Type wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
-                if (wxType == null) return false;
+                EnsureWxReflection();
+                if (_wxType == null) return false;
                 object info = null;
-                MethodInfo getWindow = wxType.GetMethod("GetWindowInfo", BindingFlags.Public | BindingFlags.Static);
-                if (getWindow != null)
+                if (_wxGetWindowInfo != null)
                 {
-                    try { info = getWindow.Invoke(null, null); } catch { info = null; }
+                    try { info = _wxGetWindowInfo.Invoke(null, null); } catch { info = null; }
                 }
-                if (info == null)
+                if (info == null && _wxGetSystemInfoSync != null)
                 {
-                    MethodInfo getSys = wxType.GetMethod("GetSystemInfoSync", BindingFlags.Public | BindingFlags.Static);
-                    if (getSys != null) info = getSys.Invoke(null, null);
+                    info = _wxGetSystemInfoSync.Invoke(null, null);
                 }
                 if (info == null) return false;
 
@@ -1378,24 +1440,19 @@ namespace ForgeTax.UI
 #if WEIXINMINIGAME && !UNITY_EDITOR
             try
             {
-                Type wxType = Type.GetType("WeChatWASM.WX, Wx") ?? Type.GetType("WeChatWASM.WX, Assembly-CSharp");
-                if (wxType != null)
+                EnsureWxReflection();
+                if (_wxGetMenuButtonRect != null && _wxGetSystemInfoSync != null)
                 {
-                    MethodInfo getMenu = wxType.GetMethod("GetMenuButtonBoundingClientRect", BindingFlags.Public | BindingFlags.Static);
-                    MethodInfo getSys = wxType.GetMethod("GetSystemInfoSync", BindingFlags.Public | BindingFlags.Static);
-                    if (getMenu != null && getSys != null)
+                    object menuRect = _wxGetMenuButtonRect.Invoke(null, null);
+                    object sysInfo = _wxGetSystemInfoSync.Invoke(null, null);
+                    if (menuRect != null && sysInfo != null)
                     {
-                        object menuRect = getMenu.Invoke(null, null);
-                        object sysInfo = getSys.Invoke(null, null);
-                        if (menuRect != null && sysInfo != null)
+                        double left = ReadNumericMember(menuRect, "left");
+                        double winW = ReadNumericMember(sysInfo, "windowWidth");
+                        if (winW > 100.0 && left > 0.0 && left < winW)
                         {
-                            double left = ReadNumericMember(menuRect, "left");
-                            double winW = ReadNumericMember(sysInfo, "windowWidth");
-                            if (winW > 100.0 && left > 0.0 && left < winW)
-                            {
-                                float occupiedRight = (float)((winW - left) / winW) * canvasW;
-                                return Mathf.Max(fallback, occupiedRight + 20f);
-                            }
+                            float occupiedRight = (float)((winW - left) / winW) * canvasW;
+                            return Mathf.Max(fallback, occupiedRight + 20f);
                         }
                     }
                 }
@@ -1408,7 +1465,7 @@ namespace ForgeTax.UI
             return fallback;
         }
 
-#if WEIXINMINIGAME && !UNITY_EDITOR
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
         private static double ReadNumericMember(object obj, string name)
         {
             Type t = obj.GetType();
@@ -1527,11 +1584,12 @@ namespace ForgeTax.UI
 
             EnsureRuntimeUi();
             if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             _relicPanelOverlay.Bind(_controller);
 
             if (_relicPanelOverlay.IsGhostShopView)
             {
-                _relicPanelOverlay.Close();
+                _relicPanelOverlay.CloseSilent();
                 _ghostModalOpen = false;
             }
             else
@@ -2360,6 +2418,7 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             _relicPanelOverlay.Bind(_controller);
             _relicPanelOverlay.ShowVendingShowcase();
             if (_controller != null) _controller.RefreshAll();
@@ -2369,6 +2428,7 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             _relicPanelOverlay.Bind(_controller);
             _relicPanelOverlay.ShowStarterPick();
             if (relicInspectCard != null) relicInspectCard.SetActive(false);

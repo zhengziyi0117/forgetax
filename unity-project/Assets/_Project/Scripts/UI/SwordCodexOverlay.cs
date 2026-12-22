@@ -33,8 +33,22 @@ namespace ForgeTax.UI
         private RawImage _previewImage;
         private Text _dossierTitle;
         private Text _dossierBody;
+        private sealed class CardView
+        {
+            public GameObject Root;
+            public Image Bg;
+            public Outline Outline;
+            public Button Btn;
+            public Text Name;
+            public Text Badge;
+            public Text Value;
+            public Text Hint;
+            public GameObject LockIcon;
+            public string BoundFormId;
+        }
+
         private readonly List<Button> _filterTabs = new List<Button>();
-        private readonly List<GameObject> _cardPool = new List<GameObject>();
+        private readonly List<CardView> _cardPool = new List<CardView>(80);
         private int _filterIndex;
         private string _selectedFormId;
         private Font _font;
@@ -115,10 +129,9 @@ namespace ForgeTax.UI
 
         private void Update()
         {
-            if (!IsOpen || _previewImage == null) return;
+            if (!IsOpen || _previewImage == null || _previewImage.texture != null) return;
             Texture tex = _getPreviewTexture?.Invoke();
-            if (tex != null && _previewImage.texture != tex)
-                _previewImage.texture = tex;
+            if (tex != null) _previewImage.texture = tex;
         }
 
         private void EnsureBuilt(MinimalHudController hud)
@@ -196,10 +209,7 @@ namespace ForgeTax.UI
             scroll.horizontal = false;
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
-            Image leftMaskImg = left.AddComponent<Image>();
-            leftMaskImg.color = new Color(0f, 0f, 0f, 0.01f);
-            Mask mask = left.AddComponent<Mask>();
-            mask.showMaskGraphic = false;
+            left.AddComponent<RectMask2D>();
 
             GameObject content = CreateRect("Content", left.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 0f), new Vector2(0.5f, 1f));
             _gridContent = content.GetComponent<RectTransform>();
@@ -290,9 +300,11 @@ namespace ForgeTax.UI
             if (_progressFill != null)
             {
                 RectTransform rt = _progressFill.rectTransform;
-                float parentW = 320f;
-                if (rt.parent is RectTransform pr) parentW = Mathf.Max(40f, pr.rect.width);
-                rt.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, parentW * (unlocked / (float)total));
+                float ratio = unlocked / (float)total;
+                rt.anchorMin = new Vector2(0f, 0.15f);
+                rt.anchorMax = new Vector2(ratio, 0.85f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
             }
         }
 
@@ -303,7 +315,7 @@ namespace ForgeTax.UI
 
             for (int i = 0; i < _cardPool.Count; i++)
             {
-                if (_cardPool[i] != null) _cardPool[i].SetActive(false);
+                if (_cardPool[i] != null && _cardPool[i].Root != null) _cardPool[i].Root.SetActive(false);
             }
 
             int cardIndex = 0;
@@ -311,9 +323,9 @@ namespace ForgeTax.UI
             {
                 SwordFormDef form = forms[i];
                 if (form == null || !PassesFilter(form)) continue;
-                GameObject card = EnsureCard(cardIndex++);
-                BindCard(card, form);
-                card.SetActive(true);
+                CardView view = EnsureCard(cardIndex++);
+                BindCard(view, form);
+                view.Root.SetActive(true);
             }
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_gridContent);
@@ -338,7 +350,7 @@ namespace ForgeTax.UI
             }
         }
 
-        private GameObject EnsureCard(int index)
+        private CardView EnsureCard(int index)
         {
             while (_cardPool.Count <= index)
             {
@@ -352,35 +364,7 @@ namespace ForgeTax.UI
                 btn.targetGraphic = bg;
                 card.AddComponent<ButtonPressFeedback>().pressedScale = 0.96f;
 
-                AddText(card.transform, "Name", "", _font, 16, TextAnchor.UpperLeft, Parchment);
-                AddText(card.transform, "Badge", "", _font, 14, TextAnchor.UpperRight, Brass);
-                AddText(card.transform, "Value", "", _font, 13, TextAnchor.LowerLeft, new Color(0.88f, 0.80f, 0.62f, 1f));
-                AddText(card.transform, "Hint", "", _font, 12, TextAnchor.LowerCenter, new Color(0.70f, 0.65f, 0.55f, 1f));
-                BuildLockIcon(card.transform);
-
-                _cardPool.Add(card);
-            }
-            return _cardPool[index];
-        }
-
-        private void BindCard(GameObject card, SwordFormDef form)
-        {
-            (bool unlocked, int bestLv, long bestVal, int count) record = _getRecord != null ? _getRecord(form.Id) : (false, 0, 0L, 0);
-            bool unlocked = record.unlocked;
-            Image bg = card.GetComponent<Image>();
-            Outline outline = card.GetComponent<Outline>();
-            if (bg != null) bg.color = unlocked ? new Color(0.16f, 0.13f, 0.10f, 0.96f) : LockedFill;
-            if (outline != null) outline.effectColor = unlocked ? Brass : new Color(0.35f, 0.30f, 0.24f, 0.8f);
-
-            Text name = card.transform.Find("Name")?.GetComponent<Text>();
-            Text badge = card.transform.Find("Badge")?.GetComponent<Text>();
-            Text value = card.transform.Find("Value")?.GetComponent<Text>();
-            Text hint = card.transform.Find("Hint")?.GetComponent<Text>();
-            Transform lockIcon = card.transform.Find("LockIcon");
-
-            if (name != null)
-            {
-                name.text = unlocked ? form.NameZh : "???";
+                Text name = AddText(card.transform, "Name", "", _font, 16, TextAnchor.UpperLeft, Parchment);
                 RectTransform nrt = name.rectTransform;
                 nrt.anchorMin = new Vector2(0f, 0.55f);
                 nrt.anchorMax = new Vector2(0.72f, 1f);
@@ -389,58 +373,76 @@ namespace ForgeTax.UI
                 name.resizeTextForBestFit = true;
                 name.resizeTextMinSize = 11;
                 name.resizeTextMaxSize = 17;
-            }
-            if (badge != null)
-            {
-                badge.text = unlocked && record.bestLv > 0 ? $"+{record.bestLv}" : "";
+
+                Text badge = AddText(card.transform, "Badge", "", _font, 14, TextAnchor.UpperRight, Brass);
                 RectTransform brt = badge.rectTransform;
                 brt.anchorMin = new Vector2(0.72f, 0.62f);
                 brt.anchorMax = new Vector2(1f, 1f);
-                brt.offsetMin = new Vector2(0f, 0f);
+                brt.offsetMin = Vector2.zero;
                 brt.offsetMax = new Vector2(-8f, -8f);
-            }
-            if (value != null)
-            {
-                value.text = unlocked ? $"{ForgeUiText.FormatGoldCompact(record.bestVal)} G" : "";
+
+                Text value = AddText(card.transform, "Value", "", _font, 13, TextAnchor.LowerLeft, new Color(0.88f, 0.80f, 0.62f, 1f));
                 RectTransform vrt = value.rectTransform;
                 vrt.anchorMin = new Vector2(0f, 0f);
                 vrt.anchorMax = new Vector2(1f, 0.38f);
                 vrt.offsetMin = new Vector2(8f, 6f);
                 vrt.offsetMax = new Vector2(-8f, 0f);
-            }
-            if (hint != null)
-            {
-                hint.text = unlocked ? "" : UnlockHint(form);
+
+                Text hint = AddText(card.transform, "Hint", "", _font, 12, TextAnchor.LowerCenter, new Color(0.70f, 0.65f, 0.55f, 1f));
                 RectTransform hrt = hint.rectTransform;
                 hrt.anchorMin = new Vector2(0f, 0f);
                 hrt.anchorMax = new Vector2(1f, 0.42f);
                 hrt.offsetMin = new Vector2(8f, 6f);
                 hrt.offsetMax = new Vector2(-8f, 0f);
-            }
-            if (lockIcon != null) lockIcon.gameObject.SetActive(!unlocked);
 
-            Button btn = card.GetComponent<Button>();
-            btn.onClick.RemoveAllListeners();
-            string formId = form.Id;
-            btn.onClick.AddListener(() => SelectForm(formId));
+                GameObject lockIcon = BuildLockIcon(card.transform);
+
+                var view = new CardView
+                {
+                    Root = card,
+                    Bg = bg,
+                    Outline = outline,
+                    Btn = btn,
+                    Name = name,
+                    Badge = badge,
+                    Value = value,
+                    Hint = hint,
+                    LockIcon = lockIcon
+                };
+                btn.onClick.AddListener(() =>
+                {
+                    if (!string.IsNullOrEmpty(view.BoundFormId)) SelectForm(view.BoundFormId);
+                });
+
+                _cardPool.Add(view);
+            }
+            return _cardPool[index];
+        }
+
+        private void BindCard(CardView view, SwordFormDef form)
+        {
+            (bool unlocked, int bestLv, long bestVal, int count) record = _getRecord != null ? _getRecord(form.Id) : (false, 0, 0L, 0);
+            bool unlocked = record.unlocked;
+            view.BoundFormId = form.Id;
+
+            if (view.Bg != null) view.Bg.color = unlocked ? new Color(0.16f, 0.13f, 0.10f, 0.96f) : LockedFill;
+            if (view.Outline != null) view.Outline.effectColor = unlocked ? Brass : new Color(0.35f, 0.30f, 0.24f, 0.8f);
+            if (view.Name != null) view.Name.text = unlocked ? form.NameZh : "???";
+            if (view.Badge != null) view.Badge.text = unlocked && record.bestLv > 0 ? $"+{record.bestLv}" : "";
+            if (view.Value != null) view.Value.text = unlocked ? $"{ForgeUiText.FormatGoldCompact(record.bestVal)} G" : "";
+            if (view.Hint != null) view.Hint.text = unlocked ? "" : UnlockHint(form);
+            if (view.LockIcon != null) view.LockIcon.SetActive(!unlocked);
         }
 
         private void SelectFirstVisible()
         {
             for (int i = 0; i < _cardPool.Count; i++)
             {
-                if (_cardPool[i] != null && _cardPool[i].activeSelf)
+                if (_cardPool[i] != null && _cardPool[i].Root != null && _cardPool[i].Root.activeSelf)
                 {
-                    // Re-bind selection by finding matching form from name is fragile; rebuild selects via first filtered form.
-                    SwordFormDef[] forms = _getAllForms != null ? _getAllForms() : SwordForms.All;
-                    if (forms == null) return;
-                    for (int f = 0; f < forms.Length; f++)
+                    if (!string.IsNullOrEmpty(_cardPool[i].BoundFormId))
                     {
-                        if (forms[f] != null && PassesFilter(forms[f]))
-                        {
-                            SelectForm(forms[f].Id);
-                            return;
-                        }
+                        SelectForm(_cardPool[i].BoundFormId);
                     }
                     return;
                 }
@@ -548,7 +550,7 @@ namespace ForgeTax.UI
             }
         }
 
-        private static void BuildLockIcon(Transform parent)
+        private static GameObject BuildLockIcon(Transform parent)
         {
             GameObject root = CreateRect("LockIcon", parent, new Vector2(0.5f, 0.55f), new Vector2(0.5f, 0.55f), Vector2.zero, new Vector2(28f, 32f), new Vector2(0.5f, 0.5f));
             GameObject body = CreateRect("Body", root.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 2f), new Vector2(20f, 14f), new Vector2(0.5f, 0f));
@@ -560,6 +562,7 @@ namespace ForgeTax.UI
             shackleImg.color = new Color(0.55f, 0.50f, 0.40f, 0.9f);
             shackleImg.raycastTarget = false;
             root.SetActive(false);
+            return root;
         }
 
         private Button CreateFilterTab(Transform parent, string label, Font font)

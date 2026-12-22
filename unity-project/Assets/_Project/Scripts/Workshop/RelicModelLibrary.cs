@@ -676,21 +676,47 @@ namespace ForgeTax.Workshop
         private readonly System.Collections.Generic.List<GameObject> _hidden = new System.Collections.Generic.List<GameObject>();
         private ForgeTax.UI.RelicPanelOverlay _panel;
         private ForgeTax.UI.MinimalHudController _hud;
+        private ForgeGameController _ctrl;
+        private WorkshopCameraRig _camRig;
+        private Camera _viewCam;
+        private Transform _badgeTransform;
+        private UnityEngine.UI.Text _badgeLabel;
+        private UnityEngine.UI.LayoutElement _badgeLe;
+        private RectTransform _badgeRow;
+        private Canvas _cachedPillCanvas;
+        private Camera _cachedPillUiCam;
+        private string _lastBadgeText;
+        private int _lastAppliedFrame = -1;
         private bool _wasOpen;
 
         private void OnEnable() { Canvas.willRenderCanvases += Apply; Camera.onPreRender += OnCamPreRender; }
-        private void OnCamPreRender(Camera c) { Apply(); }
+        private void OnCamPreRender(Camera c)
+        {
+            if (c != null && c.targetTexture != null) return;
+            Apply();
+        }
         private void OnDestroy() { Canvas.willRenderCanvases -= Apply; Camera.onPreRender -= OnCamPreRender; }
 
         // Runs in play mode and in edit-mode batch captures (LateUpdate does not run outside play mode).
         private void LateUpdate() { Apply(); }
 
-        public void ApplyNow() { Apply(); }
+        public void ApplyNow()
+        {
+            _lastAppliedFrame = -1;
+            Apply();
+        }
 
         private void Apply()
         {
+            if (Application.isPlaying)
+            {
+                int f = Time.frameCount;
+                if (_lastAppliedFrame == f) return;
+                _lastAppliedFrame = f;
+            }
             if (_panel == null) _panel = FindObjectOfType<ForgeTax.UI.RelicPanelOverlay>(true);
             if (_hud == null) _hud = FindObjectOfType<ForgeTax.UI.MinimalHudController>(true);
+            if (_ctrl == null) _ctrl = FindObjectOfType<ForgeGameController>(true);
             bool open = _panel != null && _panel.IsOpen;
             FixSlotBadge();
             PlaceEquippedRelicHover();
@@ -703,8 +729,12 @@ namespace ForgeTax.Workshop
                     if (_hud.bottomActionBarRect != null) HideIfVisible(_hud.bottomActionBarRect.gameObject);
                     if (_hud.relicActionBarRect != null) HideIfVisible(_hud.relicActionBarRect.gameObject);
                 }
-                GameObject pill = GameObject.Find("AimPromptPill");
-                HideIfVisible(pill);
+                if (_pillRect == null)
+                {
+                    GameObject pill = GameObject.Find("AimPromptPill");
+                    if (pill != null) CachePillRefs(pill);
+                }
+                if (_pillRect != null) HideIfVisible(_pillRect.gameObject);
             }
             else if (_wasOpen)
             {
@@ -712,6 +742,19 @@ namespace ForgeTax.Workshop
                 _hidden.Clear();
             }
             _wasOpen = open;
+        }
+
+        private void CachePillRefs(GameObject pill)
+        {
+            _pillRect = pill.GetComponent<RectTransform>();
+            if (_pillRect == null) return;
+            _pillBasePos = _pillRect.anchoredPosition;
+            _pillBaseSize = _pillRect.sizeDelta;
+            _pillText = pill.GetComponentInChildren<UnityEngine.UI.Text>(true);
+            _cachedPillCanvas = _pillRect.GetComponentInParent<Canvas>();
+            _cachedPillUiCam = _cachedPillCanvas != null && _cachedPillCanvas.renderMode != RenderMode.ScreenSpaceOverlay
+                ? _cachedPillCanvas.worldCamera
+                : null;
         }
 
 
@@ -731,45 +774,62 @@ namespace ForgeTax.Workshop
         private void FixSlotBadge()
         {
             if (_panel == null) return;
-            Transform badge = null;
-            foreach (Transform t in _panel.GetComponentsInChildren<Transform>(true))
-                if (t.name == "BadgeSlots") { badge = t; break; }
-            if (badge == null) return;
-            UnityEngine.UI.Text label = badge.GetComponentInChildren<UnityEngine.UI.Text>(true);
-            UnityEngine.UI.LayoutElement le = badge.GetComponent<UnityEngine.UI.LayoutElement>();
-            if (label == null || le == null) return;
-            label.horizontalOverflow = HorizontalWrapMode.Overflow;
-            label.verticalOverflow = VerticalWrapMode.Overflow;
-            float need = label.preferredWidth + 28f;
+            if (_badgeTransform == null)
+            {
+                foreach (Transform t in _panel.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t.name == "BadgeSlots") { _badgeTransform = t; break; }
+                }
+                if (_badgeTransform == null) return;
+                _badgeLabel = _badgeTransform.GetComponentInChildren<UnityEngine.UI.Text>(true);
+                _badgeLe = _badgeTransform.GetComponent<UnityEngine.UI.LayoutElement>();
+                _badgeRow = _badgeTransform.parent as RectTransform;
+            }
+            if (_badgeLabel == null || _badgeLe == null) return;
+            string currentText = _badgeLabel.text ?? string.Empty;
+            bool textChanged = currentText != _lastBadgeText;
+            if (!textChanged && Application.isPlaying) return;
+            _lastBadgeText = currentText;
+
+            _badgeLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _badgeLabel.verticalOverflow = VerticalWrapMode.Overflow;
+            float need = _badgeLabel.preferredWidth + 28f;
             float w = Mathf.Max(210f, need);
-            if (!Mathf.Approximately(le.preferredWidth, w)) { le.preferredWidth = w; le.minWidth = w; }
-            RectTransform brt = badge as RectTransform;
-            if (brt != null && brt.rect.width < w - 0.5f) brt.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, w);
-            RectTransform lrt = label.rectTransform;
+            bool layoutDirty = textChanged;
+            if (!Mathf.Approximately(_badgeLe.preferredWidth, w)) { _badgeLe.preferredWidth = w; _badgeLe.minWidth = w; layoutDirty = true; }
+            RectTransform brt = _badgeTransform as RectTransform;
+            if (brt != null && brt.rect.width < w - 0.5f) { brt.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, w); layoutDirty = true; }
+            RectTransform lrt = _badgeLabel.rectTransform;
             if (brt != null && lrt.rect.width < w - 8f)
             {
                 lrt.anchorMin = new Vector2(0f, 0f); lrt.anchorMax = new Vector2(1f, 1f);
                 lrt.offsetMin = new Vector2(4f, 0f); lrt.offsetMax = new Vector2(-4f, 0f);
+                layoutDirty = true;
             }
-            if (brt != null && row0Height(badge) > 0f && brt.rect.height > row0Height(badge) + 0.5f)
-                brt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, row0Height(badge));
-            label.verticalOverflow = VerticalWrapMode.Overflow;
-            label.alignment = TextAnchor.MiddleCenter;
-            label.resizeTextForBestFit = false;
-            label.fontSize = 16;
-            RectTransform row = badge.parent as RectTransform;
-            if (row != null) UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(row);
+            float rowH = row0Height(_badgeTransform);
+            if (brt != null && rowH > 0f && brt.rect.height > rowH + 0.5f)
+            {
+                brt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, rowH);
+                layoutDirty = true;
+            }
+            _badgeLabel.verticalOverflow = VerticalWrapMode.Overflow;
+            _badgeLabel.alignment = TextAnchor.MiddleCenter;
+            _badgeLabel.resizeTextForBestFit = false;
+            _badgeLabel.fontSize = 16;
+            if (layoutDirty && _badgeRow != null) UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(_badgeRow);
         }
 
-        private static Camera FindViewCamera()
+        private Camera FindViewCamera()
         {
-            WorkshopCameraRig rig = FindObjectOfType<WorkshopCameraRig>();
-            if (rig != null)
+            if (_viewCam != null) return _viewCam;
+            if (_camRig == null) _camRig = FindObjectOfType<WorkshopCameraRig>();
+            if (_camRig != null)
             {
-                Camera c = rig.GetComponentInChildren<Camera>(true);
-                if (c != null) return c;
+                _viewCam = _camRig.GetComponentInChildren<Camera>(true);
+                if (_viewCam != null) return _viewCam;
             }
-            return Camera.main;
+            _viewCam = Camera.main;
+            return _viewCam;
         }
 
         /// <summary>
@@ -782,13 +842,10 @@ namespace ForgeTax.Workshop
             {
                 GameObject pill = GameObject.Find("AimPromptPill");
                 if (pill == null) return;
-                _pillRect = pill.GetComponent<RectTransform>();
+                CachePillRefs(pill);
                 if (_pillRect == null) return;
-                _pillBasePos = _pillRect.anchoredPosition;
-                _pillBaseSize = _pillRect.sizeDelta;
-                _pillText = pill.GetComponentInChildren<UnityEngine.UI.Text>(true);
             }
-            ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
+            ForgeGameController ctrl = _ctrl;
             WorkshopInteractable aimed = ctrl != null ? ctrl.CurrentAimedInteractable : null;
             bool relicHover = _pillRect.gameObject.activeInHierarchy && aimed != null && aimed.kind == InteractableKind.EquippedRelicSlot;
             if (!relicHover)
@@ -807,8 +864,7 @@ namespace ForgeTax.Workshop
             StarterRelicTableStation table = ctrl.starterRelicTable;
             if (parent == null || cam == null || table == null) return;
             float pw = parent.rect.width, ph = parent.rect.height;
-            Canvas canvas = _pillRect.GetComponentInParent<Canvas>();
-            Camera uiCam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+            Camera uiCam = _cachedPillUiCam;
 
             float minY = float.MaxValue, maxX = float.MinValue;
             bool any = false;

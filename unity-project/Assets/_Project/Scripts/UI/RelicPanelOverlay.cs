@@ -85,6 +85,8 @@ namespace ForgeTax.UI
         private string _pendingDiscardId;
         private bool _pendingHighLevelConfirm;
 
+        public Action OnClosed;
+
         public bool IsOpen => _mode != ViewMode.None && _root != null && _root.activeSelf;
         public bool IsGhostShopView => _mode == ViewMode.GhostShop && IsOpen;
         public bool IsReplaceSelectView => _mode == ViewMode.ReplaceSelect && IsOpen;
@@ -190,8 +192,13 @@ namespace ForgeTax.UI
             RefreshStarter();
         }
 
-        public void Close()
+        public void Close() => CloseInternal(notify: true);
+
+        public void CloseSilent() => CloseInternal(notify: false);
+
+        private void CloseInternal(bool notify)
         {
+            bool wasOpen = IsOpen;
             _mode = ViewMode.None;
             _pendingBuySlot = -1;
             _pendingDiscardId = null;
@@ -199,6 +206,7 @@ namespace ForgeTax.UI
             _focusRelicId = null;
             HideInspect();
             if (_root != null) _root.SetActive(false);
+            if (notify && wasOpen) OnClosed?.Invoke();
         }
 
         public void RefreshFromEngine()

@@ -116,7 +116,8 @@ namespace ForgeTax.Workshop
             if (string.IsNullOrEmpty(savedJson) || !Engine.LoadFromJson(savedJson))
             {
                 Engine.StartNewRun();
-                SaveService.SaveJson(Engine.SaveToJson());
+                // Do not auto-write an empty Day 1 save on first launch so brand-new players
+                // don't see "继续游戏" or the overwrite-save warning before playing.
             }
 
             SyncInitialSwordLocation();
@@ -1677,6 +1678,7 @@ namespace ForgeTax.Workshop
         {
             if (IsInputLocked) return;
             var res = Engine.UseRegretClock();
+            if (res.Ok && anvilSwordVisual != null) anvilSwordVisual.ClearPendingShatterGlow();
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
         }
@@ -1685,6 +1687,7 @@ namespace ForgeTax.Workshop
         {
             if (IsInputLocked) return;
             var res = Engine.RescueShatterWithDragonScale();
+            if (res.Ok && anvilSwordVisual != null) anvilSwordVisual.ClearPendingShatterGlow();
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
         }
@@ -2368,6 +2371,7 @@ namespace ForgeTax.Workshop
             // 3. Clear save, floor swords & reset core engine cleanly to Day 1.
             SaveService.ClearSave();
             if (FloorSwords != null) FloorSwords.ClearAll(clearPrefs: true);
+            if (CodexStore != null) CodexStore.ResetSessionSeenKeys();
             Engine.StartNewRun();
             TotalStrikesExecuted = 0;
             CacheInteractables();

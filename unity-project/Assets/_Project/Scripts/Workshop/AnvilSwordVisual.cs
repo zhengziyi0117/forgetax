@@ -14,6 +14,9 @@ namespace ForgeTax.Workshop
     public sealed class AnvilSwordVisual : MonoBehaviour
     {
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int BlendModeId = Shader.PropertyToID("_BlendMode");
 
         private enum SwingPhase
         {
@@ -32,7 +35,7 @@ namespace ForgeTax.Workshop
             public Vector3 AngularVel;
             public float Age;
             public float Lifetime;
-            public float BaseScale;
+            public Vector3 BaseScale;
         }
 
         [Header("Scene References")]
@@ -133,6 +136,8 @@ namespace ForgeTax.Workshop
         private float _scalePopPeak = 1.05f;
         private float _scalePopDuration = 0.18f;
         private bool _pendingShatterCrackGlow;
+        private bool _hammerAtRest = true;
+        private bool _swordBodyIdle = true;
 
         // GreatSuccess golden light pillar (reused, zero leaks)
         private GameObject _greatPillarObj;
@@ -150,13 +155,10 @@ namespace ForgeTax.Workshop
 
         private void Awake()
         {
-            if (bladeRenderer != null)
+            if (bladeRenderer != null && formMeshFilter == null)
             {
-                _runtimeBladeMat = bladeRenderer.material;
-                if (formMeshFilter == null) formMeshFilter = bladeRenderer.GetComponent<MeshFilter>();
+                formMeshFilter = bladeRenderer.GetComponent<MeshFilter>();
             }
-            if (swordSprite != null)
-                _runtimeSpriteMat = swordSprite.material;
             if (swordRoot == null)
             {
                 if (swordSprite != null) swordRoot = swordSprite.transform;
@@ -274,6 +276,7 @@ namespace ForgeTax.Workshop
             _windupStartAngle = _currentHammerAngle;
             _phaseTimer = 0f;
             _swingPhase = SwingPhase.Windup;
+            _hammerAtRest = false;
             StrikeAnimationCount++;
         }
 
@@ -305,6 +308,7 @@ namespace ForgeTax.Workshop
             _depressStrength = outcome == StrikeOutcome.Maintain ? 0.55f : 1f;
             _jitterTimer = outcome == StrikeOutcome.Maintain ? 99f : 0f;
             _redPulseTimer = 0f;
+            _swordBodyIdle = false;
 
             switch (outcome)
             {
@@ -343,6 +347,14 @@ namespace ForgeTax.Workshop
             {
                 sparkParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             }
+        }
+
+        /// <summary>Clears the red pending-shatter crack pulse after a dragon-scale or regret-clock rescue.</summary>
+        public void ClearPendingShatterGlow()
+        {
+            if (!_pendingShatterCrackGlow) return;
+            _pendingShatterCrackGlow = false;
+            ApplySwordEmissionWithOverlay(Color.black);
         }
 
         /// <summary>
@@ -399,7 +411,7 @@ namespace ForgeTax.Workshop
                     AngularVel = new Vector3(280f * side, 210f, -340f * side),
                     Age = 0f,
                     Lifetime = 0.55f,
-                    BaseScale = 1f
+                    BaseScale = shardGo.transform.localScale
                 });
             }
         }
@@ -416,6 +428,7 @@ namespace ForgeTax.Workshop
             _swingPhase = SwingPhase.Hitstop;
             _phaseTimer = 0f;
             _currentHammerAngle = TargetHitAngle;
+            _hammerAtRest = false;
             if (hammerPivot != null) hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _currentHammerAngle);
             ApplyImpactFeedback(outcome);
         }
@@ -493,11 +506,11 @@ namespace ForgeTax.Workshop
             if (_pillarMat != null) return _pillarMat;
             Shader sh = Shader.Find("ForgeTax/VfxParticle") ?? Shader.Find("Sprites/Default");
             _pillarMat = new Material(sh);
-            if (_pillarMat.HasProperty("_BlendMode")) _pillarMat.SetFloat("_BlendMode", 0f); // Additive
+            if (_pillarMat.HasProperty(BlendModeId)) _pillarMat.SetFloat(BlendModeId, 0f); // Additive
             // Premultiplied additive RGB (Blend One OneMinusSrcAlpha with alpha=0 => pure soft additive glow)
             Color gold = new Color(0.26f, 0.19f, 0.05f, 0f);
-            if (_pillarMat.HasProperty("_Color")) _pillarMat.SetColor("_Color", gold);
-            if (_pillarMat.HasProperty("_BaseColor")) _pillarMat.SetColor("_BaseColor", gold);
+            if (_pillarMat.HasProperty(ColorId)) _pillarMat.SetColor(ColorId, gold);
+            if (_pillarMat.HasProperty(BaseColorId)) _pillarMat.SetColor(BaseColorId, gold);
             return _pillarMat;
         }
 
@@ -507,9 +520,9 @@ namespace ForgeTax.Workshop
             Shader sh = Shader.Find("ForgeTax/WorkshopLit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             _shardMat = new Material(sh);
             Color steel = new Color(0.58f, 0.60f, 0.65f, 1f);
-            if (_shardMat.HasProperty("_BaseColor")) _shardMat.SetColor("_BaseColor", steel);
-            if (_shardMat.HasProperty("_Color")) _shardMat.SetColor("_Color", steel);
-            if (_shardMat.HasProperty("_EmissionColor")) _shardMat.SetColor("_EmissionColor", new Color(0.95f, 0.28f, 0.08f) * 0.45f);
+            if (_shardMat.HasProperty(BaseColorId)) _shardMat.SetColor(BaseColorId, steel);
+            if (_shardMat.HasProperty(ColorId)) _shardMat.SetColor(ColorId, steel);
+            if (_shardMat.HasProperty(EmissionColorId)) _shardMat.SetColor(EmissionColorId, new Color(0.95f, 0.28f, 0.08f) * 0.45f);
             return _shardMat;
         }
 
@@ -675,17 +688,25 @@ namespace ForgeTax.Workshop
                 intensity = 0.25f + sword.PeakLevel * 0.15f;
             }
 
+            if (swordSprite != null && _runtimeSpriteMat == null)
+            {
+                _runtimeSpriteMat = swordSprite.material;
+            }
             if (_runtimeSpriteMat != null)
             {
                 _runtimeSpriteMat.EnableKeyword("_EMISSION");
-                _runtimeSpriteMat.SetColor("_EmissionColor", emissionColor * intensity * 0.35f);
+                _runtimeSpriteMat.SetColor(EmissionColorId, emissionColor * intensity * 0.35f);
                 if (swordSprite != null)
                     swordSprite.color = Color.Lerp(Color.white, emissionColor, Mathf.Clamp01(intensity * 0.08f));
+            }
+            if (bladeRenderer != null && swordSprite == null && _runtimeBladeMat == null)
+            {
+                _runtimeBladeMat = bladeRenderer.material;
             }
             if (_runtimeBladeMat != null)
             {
                 _runtimeBladeMat.EnableKeyword("_EMISSION");
-                _runtimeBladeMat.SetColor("_EmissionColor", emissionColor * intensity);
+                _runtimeBladeMat.SetColor(EmissionColorId, emissionColor * intensity);
             }
             if (swordGlowLight != null)
             {
@@ -877,10 +898,15 @@ namespace ForgeTax.Workshop
             if (hammerPivot == null) return;
             if (_swingPhase == SwingPhase.Idle)
             {
-                _currentHammerAngle = _hammerRestAngle;
-                hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _hammerRestAngle);
+                if (!_hammerAtRest)
+                {
+                    _currentHammerAngle = _hammerRestAngle;
+                    hammerPivot.localRotation = Quaternion.Euler(0f, 0f, _hammerRestAngle);
+                    _hammerAtRest = true;
+                }
                 return;
             }
+            _hammerAtRest = false;
 
             _phaseTimer += dt;
             switch (_swingPhase)
@@ -947,6 +973,7 @@ namespace ForgeTax.Workshop
                         _currentHammerAngle = _hammerRestAngle;
                         _swingPhase = SwingPhase.Idle;
                         _phaseTimer = 0f;
+                        _hammerAtRest = true;
                     }
                     break;
                 }
@@ -958,6 +985,22 @@ namespace ForgeTax.Workshop
         private void UpdateSwordBodyFeedback(float dt)
         {
             if (_modelAnchor == null) return;
+            bool anyActive = _depressTimer < 0.18f
+                || _jitterTimer < 0.12f
+                || _damageWobbleTimer < 0.25f
+                || _scalePopTimer < _scalePopDuration;
+            if (!anyActive)
+            {
+                if (!_swordBodyIdle)
+                {
+                    _modelAnchor.localPosition = _modelAnchorRestPos;
+                    _modelAnchor.localEulerAngles = _modelLocalEuler;
+                    _modelAnchor.localScale = Vector3.one * _modelScale;
+                    _swordBodyIdle = true;
+                }
+                return;
+            }
+            _swordBodyIdle = false;
 
             Vector3 posOffset = Vector3.zero;
             Vector3 rotOffset = Vector3.zero;
@@ -1029,8 +1072,8 @@ namespace ForgeTax.Workshop
             if (_pillarMat != null)
             {
                 Color c = new Color(0.26f * (1f - u), 0.19f * (1f - u), 0.05f * (1f - u), 0f);
-                if (_pillarMat.HasProperty("_Color")) _pillarMat.SetColor("_Color", c);
-                if (_pillarMat.HasProperty("_BaseColor")) _pillarMat.SetColor("_BaseColor", c);
+                if (_pillarMat.HasProperty(ColorId)) _pillarMat.SetColor(ColorId, c);
+                if (_pillarMat.HasProperty(BaseColorId)) _pillarMat.SetColor(BaseColorId, c);
             }
         }
 
@@ -1062,7 +1105,7 @@ namespace ForgeTax.Workshop
                 float remain = 1f - Mathf.Clamp01(s.Age / s.Lifetime);
                 if (remain < 0.35f)
                 {
-                    s.Go.transform.localScale *= Mathf.Lerp(0.92f, 1f, remain / 0.35f);
+                    s.Go.transform.localScale = s.BaseScale * Mathf.Lerp(0.15f, 1f, remain / 0.35f);
                 }
             }
         }

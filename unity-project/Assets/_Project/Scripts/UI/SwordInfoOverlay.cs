@@ -60,6 +60,7 @@ namespace ForgeTax.UI
         private bool _aimedVisible;
 
         private GameObject _heldRoot;
+        private RectTransform _heldRt;
         private Text _heldText;
 
         private GameObject _hintRoot;
@@ -72,9 +73,11 @@ namespace ForgeTax.UI
         private ForgeGameController _controller;
         private readonly StringBuilder _sb = new StringBuilder(256);
 
-        // Cache keys to skip redundant string allocations when nothing changed.
-        private string _lastAimedKey = string.Empty;
-        private string _lastHeldKey = string.Empty;
+        // Value-based cache to skip string allocations when nothing changed.
+        private SwordOverlayInfo _lastAimed;
+        private bool _hasLastAimed;
+        private SwordOverlayInfo _lastHeld;
+        private bool _hasLastHeld;
         private string _lastHintArrow = string.Empty;
 
         public static SwordInfoOverlay EnsureOn(MinimalHudController hud)
@@ -226,6 +229,7 @@ namespace ForgeTax.UI
             // Persistent held-sword card (top-left under status / clear of joystick)
             _heldRoot = CreatePanel("HeldSwordCard", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(24f, -96f), new Vector2(340f, 44f), new Vector2(0f, 1f));
+            _heldRt = _heldRoot.GetComponent<RectTransform>();
             Image heldBg = _heldRoot.AddComponent<Image>();
             heldBg.color = new Color(0.10f, 0.08f, 0.06f, 0.78f);
             heldBg.raycastTarget = false;
@@ -422,9 +426,9 @@ namespace ForgeTax.UI
         {
             if (_aimedRoot == null) return;
 
-            string key = BuildAimedCacheKey(info);
-            bool contentChanged = key != _lastAimedKey;
-            _lastAimedKey = key;
+            bool contentChanged = !_hasLastAimed || !SameAimed(_lastAimed, info);
+            _lastAimed = info;
+            _hasLastAimed = true;
 
             _aimedVisible = true;
             _aimedAlpha = 1f;
@@ -452,16 +456,30 @@ namespace ForgeTax.UI
             }
 
             if (_aimedRt != null)
-                _aimedRt.anchoredPosition = new Vector2(0f, AimedCardOffsetY);
+            {
+                Vector2 targetPos = new Vector2(0f, AimedCardOffsetY);
+                if ((_aimedRt.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
+                    _aimedRt.anchoredPosition = targetPos;
+            }
         }
 
-        private static string BuildAimedCacheKey(SwordOverlayInfo info)
+        private static bool SameAimed(SwordOverlayInfo a, SwordOverlayInfo b)
         {
-            if (info.IsAltarSummary)
+            if (a.IsAltarSummary != b.IsAltarSummary) return false;
+            if (a.IsAltarSummary)
             {
-                return "A|" + info.AltarSwordCount + "|" + info.AltarTotalValue + "|" + info.DailyQuota + "|" + (info.AltarDetailLines ?? string.Empty);
+                return a.AltarSwordCount == b.AltarSwordCount
+                    && a.AltarTotalValue == b.AltarTotalValue
+                    && a.DailyQuota == b.DailyQuota
+                    && string.Equals(a.AltarDetailLines, b.AltarDetailLines, StringComparison.Ordinal);
             }
-            return "S|" + info.SwordId + "|" + (info.Name ?? string.Empty) + "|" + info.Level + "|" + info.Value + "|" + info.PreheatLeft + "|" + (info.LocationLabel ?? string.Empty);
+            return a.SwordId == b.SwordId
+                && a.Level == b.Level
+                && a.Value == b.Value
+                && a.PreheatLeft == b.PreheatLeft
+                && a.Preheated == b.Preheated
+                && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
+                && string.Equals(a.LocationLabel, b.LocationLabel, StringComparison.Ordinal);
         }
 
         private static string CompactAltarDetails(string details)
@@ -490,14 +508,14 @@ namespace ForgeTax.UI
         private void BeginAimedFadeOut()
         {
             _aimedVisible = false;
-            _lastAimedKey = string.Empty;
+            _hasLastAimed = false;
         }
 
         private void HideAimedImmediate()
         {
             _aimedVisible = false;
             _aimedAlpha = 0f;
-            _lastAimedKey = string.Empty;
+            _hasLastAimed = false;
             ApplyAimedAlpha();
             if (_aimedRoot != null) _aimedRoot.SetActive(false);
         }
@@ -511,10 +529,18 @@ namespace ForgeTax.UI
         {
             if (_heldRoot == null || _heldText == null) return;
 
-            string key = "H|" + info.SwordId + "|" + (info.Name ?? string.Empty) + "|" + info.Level + "|" + info.Value + "|" + info.PreheatLeft;
-            if (key != _lastHeldKey)
+            bool changed = !_hasLastHeld
+                || _lastHeld.SwordId != info.SwordId
+                || _lastHeld.Level != info.Level
+                || _lastHeld.Value != info.Value
+                || _lastHeld.PreheatLeft != info.PreheatLeft
+                || _lastHeld.Preheated != info.Preheated
+                || !string.Equals(_lastHeld.Name, info.Name, StringComparison.Ordinal);
+
+            if (changed)
             {
-                _lastHeldKey = key;
+                _lastHeld = info;
+                _hasLastHeld = true;
                 _sb.Length = 0;
                 _sb.Append(info.Name ?? ForgeUiText.SwordFallbackName)
                     .Append(" +").Append(info.Level)
@@ -530,7 +556,7 @@ namespace ForgeTax.UI
 
         private void SetHeldVisible(bool visible)
         {
-            if (!visible) _lastHeldKey = string.Empty;
+            if (!visible) _hasLastHeld = false;
             if (_heldRoot != null && _heldRoot.activeSelf != visible)
                 _heldRoot.SetActive(visible);
         }
@@ -543,9 +569,7 @@ namespace ForgeTax.UI
 
         private void LayoutHeldCard()
         {
-            if (_heldRoot == null) return;
-            RectTransform rt = _heldRoot.GetComponent<RectTransform>();
-            if (rt == null) return;
+            if (_heldRt == null) return;
 
             float left = 24f;
             float top = -96f;
@@ -557,7 +581,9 @@ namespace ForgeTax.UI
                 top = strip.anchoredPosition.y - 56f;
                 left = Mathf.Max(18f, strip.anchoredPosition.x);
             }
-            rt.anchoredPosition = new Vector2(left, top);
+            Vector2 targetPos = new Vector2(left, top);
+            if ((_heldRt.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
+                _heldRt.anchoredPosition = targetPos;
         }
 
         private void LayoutDirectionHint()

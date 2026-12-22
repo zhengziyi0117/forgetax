@@ -166,24 +166,26 @@ namespace ForgeTax.UI
 
         private static bool _sceneOverridesApplied;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _sceneOverridesApplied = false;
+        }
+
         public static string FormatGoldWithUnit(long value)
         {
             return FormatGoldCompact(value) + " " + GoldUnit;
         }
 
         /// <summary>
-        /// Compact gold for top-bar / menu: keeps 6-digit commas, uses 万 / 亿 (and M) past 1,000,000.
+        /// Compact gold for top-bar / menu: keeps 6-digit commas, uses 万 / 亿 past 1,000,000.
         /// </summary>
         public static string FormatGoldCompact(long value)
         {
             if (value >= 100_000_000L)
                 return (value / 100_000_000.0).ToString("0.##") + "亿";
             if (value >= 1_000_000L)
-            {
-                double wan = value / 10_000.0;
-                if (wan >= 100.0) return wan.ToString("0.#") + "万";
-                return (value / 1_000_000.0).ToString("0.##") + "M";
-            }
+                return (value / 10_000.0).ToString("0.#") + "万";
             return value.ToString("N0");
         }
 

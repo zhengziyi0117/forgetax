@@ -47,7 +47,12 @@ namespace ForgeTax.Workshop
         }
 
         private readonly Dictionary<string, SwordCodexRecord> _records = new Dictionary<string, SwordCodexRecord>(96);
-        private readonly HashSet<string> _seenSwordFormKeys = new HashSet<string>();
+        private readonly HashSet<(int, string)> _seenSwordFormKeys = new HashSet<(int, string)>();
+        private string _cachedSummaryJson;
+        private bool _cachedHasSummary;
+        private int _cachedDay = 1;
+        private long _cachedGold;
+        private int _cachedRelics;
         private bool _loaded;
         private bool _dirty;
         private float _saveTimer;
@@ -142,6 +147,13 @@ namespace ForgeTax.Workshop
             return CreateEmptyRecord(formId);
         }
 
+        public void ResetSessionSeenKeys()
+        {
+            _seenSwordFormKeys.Clear();
+            _cachedSummaryJson = null;
+            _cachedHasSummary = false;
+        }
+
         public bool TryGetSavedRunSummary(out int day, out long gold, out int relicCount)
         {
             day = 1;
@@ -149,21 +161,46 @@ namespace ForgeTax.Workshop
             relicCount = 0;
 
             string json = SaveService.LoadJson();
-            if (string.IsNullOrEmpty(json)) return false;
+            if (string.IsNullOrEmpty(json))
+            {
+                _cachedSummaryJson = null;
+                _cachedHasSummary = false;
+                return false;
+            }
+
+            if (string.Equals(json, _cachedSummaryJson, StringComparison.Ordinal))
+            {
+                day = _cachedDay;
+                gold = _cachedGold;
+                relicCount = _cachedRelics;
+                return _cachedHasSummary;
+            }
 
             try
             {
                 ForgeEngine probeEngine = new ForgeEngine();
-                if (!probeEngine.LoadFromJson(json) || probeEngine.State == null) return false;
-                if (probeEngine.State.GameOver) return false;
+                if (!probeEngine.LoadFromJson(json) || probeEngine.State == null || probeEngine.State.GameOver)
+                {
+                    _cachedSummaryJson = json;
+                    _cachedHasSummary = false;
+                    return false;
+                }
 
-                day = Mathf.Max(1, probeEngine.State.Day);
-                gold = probeEngine.State.Gold;
-                relicCount = probeEngine.State.Relics != null ? probeEngine.State.Relics.Count : 0;
+                _cachedSummaryJson = json;
+                _cachedHasSummary = true;
+                _cachedDay = Mathf.Max(1, probeEngine.State.Day);
+                _cachedGold = probeEngine.State.Gold;
+                _cachedRelics = probeEngine.State.Relics != null ? probeEngine.State.Relics.Count : 0;
+
+                day = _cachedDay;
+                gold = _cachedGold;
+                relicCount = _cachedRelics;
                 return true;
             }
             catch
             {
+                _cachedSummaryJson = json;
+                _cachedHasSummary = false;
                 return false;
             }
         }
@@ -184,8 +221,7 @@ namespace ForgeTax.Workshop
                 Sword sw = engine.State.Swords[i];
                 if (sw == null) continue;
                 string formId = SwordModelLibrary.ResolveFormId(sw);
-                string dedupKey = sw.Id + ":" + formId;
-                bool isFirstSightForSword = _seenSwordFormKeys.Add(dedupKey);
+                bool isFirstSightForSword = _seenSwordFormKeys.Add((sw.Id, formId));
                 if (RecordSwordInternal(sw, formId, day, engine, incrementCount: isFirstSightForSword))
                 {
                     anyChanged = true;
@@ -208,7 +244,7 @@ namespace ForgeTax.Workshop
             EnsureLoaded();
             if (sword == null) return false;
             string formId = SwordModelLibrary.ResolveFormId(sword);
-            _seenSwordFormKeys.Add(sword.Id + ":" + formId);
+            _seenSwordFormKeys.Add((sword.Id, formId));
 
             bool changed = RecordSwordInternal(sword, formId, Mathf.Max(1, currentDay), engine, incrementCount: true);
             if (changed)

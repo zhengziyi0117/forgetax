@@ -40,13 +40,17 @@ namespace ForgeTax.UI
         }
 
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
-        private enum TouchRoute { None, Joystick, Button, LookPad }
+        private enum TouchRoute { None, Joystick, Button, Drag, LookPad }
         private sealed class ActiveWxTouch
         {
             public TouchRoute Route;
             public GameObject ButtonObj;
+            public GameObject DragObj;
+            public Vector2 PressPos;
             public Vector2 LastPos;
+            public bool Dragging;
         }
+        private const float DragPromoteThresholdSq = 144f; // 12px
 
         private readonly Dictionary<int, ActiveWxTouch> _activeTouches = new Dictionary<int, ActiveWxTouch>();
         private readonly List<RaycastResult> _raycastBuffer = new List<RaycastResult>(16);
@@ -120,7 +124,7 @@ namespace ForgeTax.UI
             WX.OffTouchCancel(OnWxTouchCancel);
         }
 
-        private PointerEventData GetReusablePed(int pointerId, Vector2 pos, Vector2 pressPos)
+        private PointerEventData GetReusablePed(int pointerId, Vector2 pos, Vector2 pressPos, Vector2 delta = default)
         {
             EventSystem es = EventSystem.current;
             if (_cachedPed == null && es != null) _cachedPed = new PointerEventData(es);
@@ -129,6 +133,7 @@ namespace ForgeTax.UI
             _cachedPed.pointerId = pointerId;
             _cachedPed.position = pos;
             _cachedPed.pressPosition = pressPos;
+            _cachedPed.delta = delta;
             return _cachedPed;
         }
 
@@ -154,15 +159,43 @@ namespace ForgeTax.UI
                 int id = t.identifier;
                 Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
 
-                // 1. Interactive UGUI Button ALWAYS takes highest priority (prevents joystick/lookpad
-                //    from ever swallowing clicks on EndRunRestartBtn, MenuModal, or HUD buttons).
-                GameObject btnObj = RaycastButtonAt(pos);
+                // 1. Interactive UGUI Button / ScrollRect / IDragHandler ALWAYS take highest priority
+                //    (prevents joystick/lookpad from swallowing modal clicks, and enables Codex scroll & 3D sword drag on Path B).
+                RaycastUiAt(pos, out GameObject btnObj, out GameObject dragObj);
                 if (btnObj != null)
                 {
-                    _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Button, ButtonObj = btnObj, LastPos = pos };
+                    _activeTouches[id] = new ActiveWxTouch
+                    {
+                        Route = TouchRoute.Button,
+                        ButtonObj = btnObj,
+                        DragObj = dragObj,
+                        PressPos = pos,
+                        LastPos = pos,
+                        Dragging = false
+                    };
                     HasActiveDirectTouch = _activeTouches.Count > 0;
                     var ped = GetReusablePed(id, pos, pos);
                     if (ped != null) ExecuteEvents.Execute(btnObj, ped, ExecuteEvents.pointerDownHandler);
+                    continue;
+                }
+
+                if (dragObj != null)
+                {
+                    _activeTouches[id] = new ActiveWxTouch
+                    {
+                        Route = TouchRoute.Drag,
+                        DragObj = dragObj,
+                        PressPos = pos,
+                        LastPos = pos,
+                        Dragging = true
+                    };
+                    HasActiveDirectTouch = _activeTouches.Count > 0;
+                    var ped = GetReusablePed(id, pos, pos);
+                    if (ped != null)
+                    {
+                        ExecuteEvents.Execute(dragObj, ped, ExecuteEvents.initializePotentialDrag);
+                        ExecuteEvents.Execute(dragObj, ped, ExecuteEvents.beginDragHandler);
+                    }
                     continue;
                 }
 
@@ -199,9 +232,35 @@ namespace ForgeTax.UI
                 var t = res.changedTouches[i];
                 if (!_activeTouches.TryGetValue(t.identifier, out ActiveWxTouch active)) continue;
                 Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
+                Vector2 delta = pos - active.LastPos;
                 active.LastPos = pos;
 
-                if (active.Route == TouchRoute.Joystick && virtualJoystick != null)
+                if (active.Route == TouchRoute.Button && active.DragObj != null && !active.Dragging
+                    && (pos - active.PressPos).sqrMagnitude >= DragPromoteThresholdSq)
+                {
+                    var promotePed = GetReusablePed(t.identifier, pos, active.PressPos, delta);
+                    if (promotePed != null)
+                    {
+                        if (active.ButtonObj != null)
+                        {
+                            ExecuteEvents.Execute(active.ButtonObj, promotePed, ExecuteEvents.pointerExitHandler);
+                            ExecuteEvents.Execute(active.ButtonObj, promotePed, ExecuteEvents.pointerUpHandler);
+                        }
+                        active.Dragging = true;
+                        active.Route = TouchRoute.Drag;
+                        ExecuteEvents.Execute(active.DragObj, promotePed, ExecuteEvents.initializePotentialDrag);
+                        ExecuteEvents.Execute(active.DragObj, promotePed, ExecuteEvents.beginDragHandler);
+                        ExecuteEvents.Execute(active.DragObj, promotePed, ExecuteEvents.dragHandler);
+                    }
+                    continue;
+                }
+
+                if (active.Route == TouchRoute.Drag && active.DragObj != null)
+                {
+                    var dragPed = GetReusablePed(t.identifier, pos, active.PressPos, delta);
+                    if (dragPed != null) ExecuteEvents.Execute(active.DragObj, dragPed, ExecuteEvents.dragHandler);
+                }
+                else if (active.Route == TouchRoute.Joystick && virtualJoystick != null)
                 {
                     virtualJoystick.ExternalDrag(t.identifier, pos);
                 }
@@ -226,17 +285,22 @@ namespace ForgeTax.UI
                 HasActiveDirectTouch = _activeTouches.Count > 0;
 
                 Vector2 pos = ToUnityScreenPos(t.clientX, t.clientY);
-                if (active.Route == TouchRoute.Joystick && virtualJoystick != null)
+                if (active.Route == TouchRoute.Drag && active.DragObj != null)
+                {
+                    var ped = GetReusablePed(t.identifier, pos, active.PressPos);
+                    if (ped != null) ExecuteEvents.Execute(active.DragObj, ped, ExecuteEvents.endDragHandler);
+                }
+                else if (active.Route == TouchRoute.Joystick && virtualJoystick != null)
                 {
                     virtualJoystick.ExternalPointerUp(t.identifier);
                 }
                 else if (active.Route == TouchRoute.Button && active.ButtonObj != null)
                 {
-                    var ped = GetReusablePed(t.identifier, pos, active.LastPos);
+                    var ped = GetReusablePed(t.identifier, pos, active.PressPos);
                     if (ped != null)
                     {
                         ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerUpHandler);
-                        if (!canceled && RaycastButtonAt(pos) == active.ButtonObj)
+                        if (!canceled && !active.Dragging && RaycastButtonAt(pos) == active.ButtonObj)
                         {
                             Button clicked = active.ButtonObj.GetComponent<Button>();
                             if (clicked != null && clicked.interactable)
@@ -258,12 +322,14 @@ namespace ForgeTax.UI
             }
         }
 
-        private GameObject RaycastButtonAt(Vector2 screenPos)
+        private void RaycastUiAt(Vector2 screenPos, out GameObject btnObj, out GameObject dragObj)
         {
+            btnObj = null;
+            dragObj = null;
             EventSystem es = EventSystem.current;
-            if (es == null) return null;
+            if (es == null) return;
             var ped = GetReusablePed(0, screenPos, screenPos);
-            if (ped == null) return null;
+            if (ped == null) return;
             _raycastBuffer.Clear();
             es.RaycastAll(ped, _raycastBuffer);
             for (int i = 0; i < _raycastBuffer.Count; i++)
@@ -271,15 +337,43 @@ namespace ForgeTax.UI
                 GameObject go = _raycastBuffer[i].gameObject;
                 if (go == null) continue;
                 if (touchLookPad != null && go == touchLookPad.gameObject) continue;
-                Button btn = go.GetComponentInParent<Button>();
-                // v26: swallow touches on visible buttons even when disabled, so tapping a
-                // greyed-out action does not rotate the camera or trigger a 3D world click.
-                if (btn != null && btn.gameObject.activeInHierarchy)
+
+                if (btnObj == null)
                 {
-                    return btn.gameObject;
+                    Button btn = go.GetComponentInParent<Button>();
+                    // v26: swallow touches on visible buttons even when disabled, so tapping a
+                    // greyed-out action does not rotate the camera or trigger a 3D world click.
+                    if (btn != null && btn.gameObject.activeInHierarchy)
+                    {
+                        btnObj = btn.gameObject;
+                    }
                 }
+
+                if (dragObj == null)
+                {
+                    ScrollRect scroll = go.GetComponentInParent<ScrollRect>();
+                    if (scroll != null && scroll.isActiveAndEnabled)
+                    {
+                        dragObj = scroll.gameObject;
+                    }
+                    else
+                    {
+                        GameObject handler = ExecuteEvents.GetEventHandler<IDragHandler>(go);
+                        if (handler != null && handler.activeInHierarchy)
+                        {
+                            dragObj = handler;
+                        }
+                    }
+                }
+
+                if (btnObj != null && dragObj != null) return;
             }
-            return null;
+        }
+
+        private GameObject RaycastButtonAt(Vector2 screenPos)
+        {
+            RaycastUiAt(screenPos, out GameObject btnObj, out _);
+            return btnObj;
         }
 #endif
     }

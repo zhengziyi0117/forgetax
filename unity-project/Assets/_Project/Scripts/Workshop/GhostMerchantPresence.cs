@@ -86,6 +86,23 @@ namespace ForgeTax.Workshop
             Canvas.willRenderCanvases -= RepositionGhostHoverPill;
         }
 
+        private void OnDestroy()
+        {
+            Canvas.willRenderCanvases -= RepositionGhostHoverPill;
+            if (_ghostFaceMat != null)
+            {
+                if (Application.isPlaying) Destroy(_ghostFaceMat);
+                else DestroyImmediate(_ghostFaceMat);
+                _ghostFaceMat = null;
+            }
+            if (_ghostCloakMat != null)
+            {
+                if (Application.isPlaying) Destroy(_ghostCloakMat);
+                else DestroyImmediate(_ghostCloakMat);
+                _ghostCloakMat = null;
+            }
+        }
+
         public void BindSceneObjects()
         {
             if (_initialized && _ghostRoot != null) return;
@@ -365,14 +382,14 @@ namespace ForgeTax.Workshop
                     }
                     if (_eerieLight != null)
                     {
-                        _eerieLight.intensity = Mathf.Lerp(0f, 2.0f, ease);
+                        _eerieLight.intensity = Mathf.Lerp(0f, _targetLightIntensity, ease);
                     }
                     yield return null;
                 }
 
                 ApplyAlpha(1f);
                 if (_ghostRoot != null) _ghostRoot.transform.localPosition = _baseLocalPos;
-                if (_eerieLight != null) _eerieLight.intensity = 2.0f;
+                if (_eerieLight != null) _eerieLight.intensity = _targetLightIntensity;
             }
             finally
             {
@@ -526,6 +543,7 @@ namespace ForgeTax.Workshop
         private RectTransform _ghostPillRect;
         private Vector2 _ghostPillBase;
         private bool _ghostPillMoved;
+        private ForgeGameController _cachedCtrl;
 
         private void OnEnable() { Canvas.willRenderCanvases += RepositionGhostHoverPill; }
 
@@ -548,14 +566,18 @@ namespace ForgeTax.Workshop
             bool ghostHover = false;
             if (_ghostPillRect.gameObject.activeInHierarchy)
             {
-                ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
-                WorkshopInteractable aimed = ctrl != null ? ctrl.CurrentAimedInteractable : null;
+                if (_cachedCtrl == null) _cachedCtrl = FindObjectOfType<ForgeGameController>();
+                WorkshopInteractable aimed = _cachedCtrl != null ? _cachedCtrl.CurrentAimedInteractable : null;
                 ghostHover = aimed != null && aimed.kind == InteractableKind.GhostMerchant;
             }
             if (ghostHover)
             {
-                _ghostPillRect.anchoredPosition = new Vector2(_ghostPillBase.x, -300f);
-                _ghostPillMoved = true;
+                Vector2 targetPos = new Vector2(_ghostPillBase.x, -300f);
+                if (!_ghostPillMoved || (_ghostPillRect.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
+                {
+                    _ghostPillRect.anchoredPosition = targetPos;
+                    _ghostPillMoved = true;
+                }
             }
             else if (_ghostPillMoved)
             {

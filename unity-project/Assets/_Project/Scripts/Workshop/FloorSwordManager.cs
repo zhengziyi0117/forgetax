@@ -6,6 +6,10 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using ForgeTax.Core;
 using ForgeTax.Audio;
+using ForgeTax.Platform;
+#if WEIXINMINIGAME && !UNITY_EDITOR
+using WeChatWASM;
+#endif
 
 namespace ForgeTax.Workshop
 {
@@ -69,14 +73,17 @@ namespace ForgeTax.Workshop
             public Vector3 FlyStartPos;
             public float SpinDir;
             public float RingHoverBlend;
+            public bool RingTransformDirty;
         }
 
         private readonly Dictionary<int, FloorSwordEntry> _entries = new Dictionary<int, FloorSwordEntry>(16);
+        private readonly Dictionary<int, Sword> _swordByIdCache = new Dictionary<int, Sword>(16);
         private readonly HashSet<int> _floorIdCache = new HashSet<int>();
         private readonly List<int> _removeBuffer = new List<int>(8);
         private MaterialPropertyBlock _mpb;
         private Transform _container;
         private Light _focusLight;
+        private Camera _cachedMainCam;
         private int _hoveredSwordId = -1;
 
         public int Count => _entries.Count;
@@ -322,18 +329,18 @@ namespace ForgeTax.Workshop
 
             _removeBuffer.Clear();
             bool frenzyActive = engine.State.Frenzy.Active;
-            var byId = new Dictionary<int, Sword>(engine.State.Swords.Count);
+            _swordByIdCache.Clear();
             for (int i = 0; i < engine.State.Swords.Count; i++)
             {
                 Sword s = engine.State.Swords[i];
-                if (s != null) byId[s.Id] = s;
+                if (s != null) _swordByIdCache[s.Id] = s;
             }
 
             foreach (var kv in _entries)
             {
                 int id = kv.Key;
                 FloorSwordEntry entry = kv.Value;
-                if (!byId.TryGetValue(id, out Sword sw) || sw == null || sw.OnAltar || id == activeNonFloorSwordId)
+                if (!_swordByIdCache.TryGetValue(id, out Sword sw) || sw == null || sw.OnAltar || id == activeNonFloorSwordId)
                 {
                     _removeBuffer.Add(id);
                     continue;
@@ -373,15 +380,15 @@ namespace ForgeTax.Workshop
         {
             ClearAll(clearPrefs: false);
             if (engine == null || engine.State == null || engine.State.Swords == null) return;
-            string raw = PlayerPrefs.GetString(PrefsKey, string.Empty);
+            string raw = ReadPrefsRaw();
             if (string.IsNullOrEmpty(raw)) return;
 
             EnsureContainer();
-            var byId = new Dictionary<int, Sword>(engine.State.Swords.Count);
+            _swordByIdCache.Clear();
             for (int i = 0; i < engine.State.Swords.Count; i++)
             {
                 Sword s = engine.State.Swords[i];
-                if (s != null && !s.OnAltar) byId[s.Id] = s;
+                if (s != null && !s.OnAltar) _swordByIdCache[s.Id] = s;
             }
 
             string[] parts = raw.Split(';');
@@ -395,7 +402,7 @@ namespace ForgeTax.Workshop
                     changed = true;
                     continue;
                 }
-                if (!byId.TryGetValue(id, out Sword sw))
+                if (!_swordByIdCache.TryGetValue(id, out Sword sw))
                 {
                     changed = true;
                     continue;
@@ -430,7 +437,7 @@ namespace ForgeTax.Workshop
         {
             if (_entries.Count == 0)
             {
-                PlayerPrefs.DeleteKey(PrefsKey);
+                DeletePrefsRaw();
                 return;
             }
             var sb = new StringBuilder(_entries.Count * 20);
@@ -446,7 +453,7 @@ namespace ForgeTax.Workshop
                   .Append(':')
                   .Append(e.LandedPos.z.ToString("F2", CultureInfo.InvariantCulture));
             }
-            PlayerPrefs.SetString(PrefsKey, sb.ToString());
+            WritePrefsRaw(sb.ToString());
         }
 
         public void ClearAll(bool clearPrefs)
@@ -461,7 +468,72 @@ namespace ForgeTax.Workshop
             if (_focusLight != null) _focusLight.enabled = false;
             if (clearPrefs)
             {
+                DeletePrefsRaw();
+            }
+        }
+
+        private static string ReadPrefsRaw()
+        {
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                return WX.StorageGetStringSync(PrefsKey, string.Empty) ?? string.Empty;
+#else
+                return PlayerPrefs.GetString(PrefsKey, string.Empty);
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[FloorSwordManager] Read failed: " + ex.Message);
+                return string.Empty;
+            }
+        }
+
+        private static void WritePrefsRaw(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return;
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                WX.StorageSetStringSync(PrefsKey, value);
+#else
+                PlayerPrefs.SetString(PrefsKey, value);
+                PlayerPrefs.Save();
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[FloorSwordManager] Write failed: " + ex.Message);
+            }
+        }
+
+        private static void DeletePrefsRaw()
+        {
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                WX.StorageDeleteKeySync(PrefsKey);
+#else
                 PlayerPrefs.DeleteKey(PrefsKey);
+                PlayerPrefs.Save();
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[FloorSwordManager] Delete failed (non-fatal): " + ex.Message);
+                try
+                {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                    WX.StorageSetStringSync(PrefsKey, string.Empty);
+#else
+                    PlayerPrefs.SetString(PrefsKey, string.Empty);
+                    PlayerPrefs.Save();
+#endif
+                }
+                catch { /* ignore secondary fallback error */ }
             }
         }
 
@@ -538,6 +610,7 @@ namespace ForgeTax.Workshop
             if (_entries.TryGetValue(sword.Id, out FloorSwordEntry existing))
             {
                 existing.LandedPos = landedPos;
+                existing.RingTransformDirty = true;
                 UpdateEntryVisuals(existing, sword, engine.State.Frenzy.Active);
                 return existing;
             }
@@ -591,7 +664,8 @@ namespace ForgeTax.Workshop
                 RingRenderer = ringMr,
                 Interactable = wi,
                 LandedPos = landedPos,
-                LandedRot = landedRot
+                LandedRot = landedRot,
+                RingTransformDirty = true
             };
 
             RebuildEntryModel(entry, sword);
@@ -797,6 +871,7 @@ namespace ForgeTax.Workshop
                 if (u >= 1f)
                 {
                     e.IsFlying = false;
+                    e.RingTransformDirty = true;
                     e.RootObj.transform.position = e.LandedPos;
                     e.RootObj.transform.rotation = e.LandedRot;
                     if (WorkshopAudioManager.Instance != null)
@@ -831,8 +906,8 @@ namespace ForgeTax.Workshop
             float breath = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (Mathf.PI * 2f / 2.4f));
             float baseAlpha = Mathf.Lerp(0.24f, 0.38f, breath);
 
-            Camera cam = Camera.main;
-            Vector3 refPos = cam != null ? cam.transform.position : Vector3.zero;
+            if (_cachedMainCam == null) _cachedMainCam = Camera.main;
+            Vector3 refPos = _cachedMainCam != null ? _cachedMainCam.transform.position : Vector3.zero;
             FloorSwordEntry focusEntry = null;
             float bestDistSq = float.MaxValue;
 
@@ -849,8 +924,12 @@ namespace ForgeTax.Workshop
                 if (e.RingRenderer != null)
                 {
                     // Keep anchor ring flush horizontally on the floor at y = 0.015 even if sword is leaned or flying
-                    e.RingRenderer.transform.position = new Vector3(e.LandedPos.x, 0.015f, e.LandedPos.z);
-                    e.RingRenderer.transform.rotation = Quaternion.identity;
+                    if (e.IsFlying || e.RingTransformDirty)
+                    {
+                        e.RingRenderer.transform.position = new Vector3(e.LandedPos.x, 0.015f, e.LandedPos.z);
+                        e.RingRenderer.transform.rotation = Quaternion.identity;
+                        if (!e.IsFlying) e.RingTransformDirty = false;
+                    }
 
                     float alpha = Mathf.Lerp(baseAlpha, 0.68f, e.RingHoverBlend);
                     Color ringCol = new Color(RingBaseColor.r, RingBaseColor.g, RingBaseColor.b, alpha);
