@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using ForgeTax.Core;
 
 namespace ForgeTax.Workshop
 {
@@ -27,7 +28,7 @@ namespace ForgeTax.Workshop
         [SerializeField] private float _moveSpeed = 2.65f;
         [SerializeField] private float _lookSensitivity = 0.22f;
         [SerializeField] private float _minPitch = -35f;
-        [SerializeField] private float _maxPitch = 45f;
+        [SerializeField] private float _maxPitch = 68f;
 
         [Header("Workshop Walkable Bounds")]
         [SerializeField] private float _minX = -2.45f;
@@ -60,6 +61,18 @@ namespace ForgeTax.Workshop
         private float _shakeMagnitude;
         private bool _frenzyActive;
 
+        // v24 #3: First-person hammer windup lift + 5-tier impact pitch kick & FOV pulse
+        private float _impactPitchOffset;
+        private float _impactPitchVelocity;
+        private float _impactFovPulse;
+
+        // v24 #5: Main menu 3D workshop slow orbit mode
+        private bool _titleOrbitMode;
+        private float _titleOrbitTime;
+        private Vector3 _savedPreOrbitPos;
+        private float _savedPreOrbitYaw;
+        private float _savedPreOrbitPitch;
+
         // Optional smooth turn target (canceled immediately if player drags camera)
         private bool _hasLookTarget;
         private float _targetYaw;
@@ -70,6 +83,9 @@ namespace ForgeTax.Workshop
         public Vector3 SpawnPosition => _spawnPosition;
         public float Yaw => _yaw;
         public float Pitch => _pitch;
+        private const float MinSupportedMaxPitch = 68f;
+        public float MaxPitch => Mathf.Max(_maxPitch, MinSupportedMaxPitch);
+        public bool IsTitleOrbitMode => _titleOrbitMode;
         public float MoveInputMagnitude => _moveInput.magnitude;
         public Action<WorkshopStation> OnStationChanged;
 
@@ -90,12 +106,17 @@ namespace ForgeTax.Workshop
 
             transform.position = _spawnPosition;
             _yaw = Mathf.Repeat(overrideYaw ?? _spawnYaw, 360f);
-            _pitch = Mathf.Clamp(overridePitch ?? _spawnPitch, _minPitch, _maxPitch);
+            _maxPitch = Mathf.Max(_maxPitch, MinSupportedMaxPitch);
+            _pitch = Mathf.Clamp(overridePitch ?? _spawnPitch, _minPitch, MaxPitch);
             _moveInput = Vector2.zero;
             _hasLookTarget = false;
             _shakeTimeLeft = 0f;
             _shakeMagnitude = 0f;
             _frenzyActive = false;
+            _impactPitchOffset = 0f;
+            _impactPitchVelocity = 0f;
+            _impactFovPulse = 0f;
+            _titleOrbitMode = false;
             transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
 
             if (_cam != null)
@@ -115,7 +136,7 @@ namespace ForgeTax.Workshop
             float horizDist = Mathf.Sqrt(delta.x * delta.x + delta.z * delta.z);
             yaw = horizDist > 0.0001f ? Mathf.Repeat(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 360f) : _yaw;
             float rawPitch = horizDist > 0.0001f ? -Mathf.Atan2(delta.y, horizDist) * Mathf.Rad2Deg : 0f;
-            pitch = Mathf.Clamp(rawPitch, _minPitch, _maxPitch);
+            pitch = Mathf.Clamp(rawPitch, _minPitch, MaxPitch);
         }
 
         /// <summary>
@@ -124,7 +145,7 @@ namespace ForgeTax.Workshop
         public void SetYawPitchImmediate(float yaw, float pitch)
         {
             _yaw = Mathf.Repeat(yaw, 360f);
-            _pitch = Mathf.Clamp(pitch, _minPitch, _maxPitch);
+            _pitch = Mathf.Clamp(pitch, _minPitch, MaxPitch);
             _hasLookTarget = false;
             transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
             UpdateCurrentStation(InferContextualStation());
@@ -176,7 +197,7 @@ namespace ForgeTax.Workshop
         {
             _hasLookTarget = false;
             _yaw = Mathf.Repeat(_yaw + pixelDelta.x * _lookSensitivity, 360f);
-            _pitch = Mathf.Clamp(_pitch - pixelDelta.y * _lookSensitivity, _minPitch, _maxPitch);
+            _pitch = Mathf.Clamp(_pitch - pixelDelta.y * _lookSensitivity, _minPitch, MaxPitch);
         }
 
         public void SetStation(WorkshopStation station)
@@ -212,9 +233,102 @@ namespace ForgeTax.Workshop
             _frenzyActive = active;
         }
 
+        /// <summary>
+        /// v24 #3: Subtle upward camera breath (-1.1 deg) as the player raises the blacksmith hammer.
+        /// </summary>
+        public void TriggerWindupLift()
+        {
+            _impactPitchOffset = Mathf.Min(_impactPitchOffset, -1.1f);
+            _impactPitchVelocity = 0f;
+        }
+
+        /// <summary>
+        /// v24 #3: 5-tier camera impact pitch kick + directional shake + transient FOV pulse at exact hammer hit frame.
+        /// </summary>
+        public void TriggerForgeImpactKick(StrikeOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case StrikeOutcome.GreatSuccess:
+                    _impactPitchOffset = 2.6f;
+                    _impactFovPulse = 3.2f;
+                    TriggerShake(0.075f, 0.14f);
+                    break;
+                case StrikeOutcome.Destroy:
+                case StrikeOutcome.PendingShatter:
+                    _impactPitchOffset = 3.2f;
+                    _impactFovPulse = 2.4f;
+                    TriggerShake(0.115f, 0.22f);
+                    break;
+                case StrikeOutcome.Damage:
+                    _impactPitchOffset = 2.0f;
+                    TriggerShake(0.060f, 0.14f);
+                    break;
+                case StrikeOutcome.Success:
+                    _impactPitchOffset = 1.8f;
+                    TriggerShake(0.045f, 0.11f);
+                    break;
+                default: // Maintain
+                    _impactPitchOffset = 1.2f;
+                    TriggerShake(0.025f, 0.09f);
+                    break;
+            }
+            _impactPitchVelocity = 0f;
+        }
+
+        /// <summary>
+        /// v24 #5: Enables or disables the slow scenic 3D workshop orbit used behind the Main Menu.
+        /// </summary>
+        public void SetTitleOrbitMode(bool active)
+        {
+            if (_titleOrbitMode == active) return;
+            _titleOrbitMode = active;
+            if (active)
+            {
+                _savedPreOrbitPos = transform.position;
+                _savedPreOrbitYaw = _yaw;
+                _savedPreOrbitPitch = _pitch;
+                _titleOrbitTime = 0f;
+                _moveInput = Vector2.zero;
+                _hasLookTarget = false;
+                ApplyTitleOrbitPose(0f);
+            }
+            else
+            {
+                transform.position = _savedPreOrbitPos;
+                _yaw = _savedPreOrbitYaw;
+                _pitch = Mathf.Clamp(_savedPreOrbitPitch, _minPitch, MaxPitch);
+                transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
+                UpdateCurrentStation(InferContextualStation());
+            }
+        }
+
+        private void ApplyTitleOrbitPose(float t)
+        {
+            Vector3 orbitPos = new Vector3(
+                -0.25f + Mathf.Sin(t * 0.18f) * 0.45f,
+                1.84f,
+                -0.35f + Mathf.Cos(t * 0.14f) * 0.30f);
+            float orbitYaw = Mathf.Repeat(16f + Mathf.Sin(t * 0.22f) * 34f, 360f);
+            float orbitPitch = 8f + Mathf.Sin(t * 0.16f) * 2.2f;
+            transform.position = orbitPos;
+            transform.rotation = Quaternion.Euler(orbitPitch, orbitYaw, 0f);
+        }
+
         private void Update()
         {
             float dt = Time.deltaTime;
+
+            if (_titleOrbitMode)
+            {
+                _titleOrbitTime += Time.unscaledDeltaTime;
+                ApplyTitleOrbitPose(_titleOrbitTime);
+                if (_cam != null)
+                {
+                    _cam.fieldOfView = Mathf.Lerp(_cam.fieldOfView, _baseFov, dt * _fovSmoothSpeed);
+                }
+                return;
+            }
 
             // Optional smooth turn when SetStation / LookAtWorldPointSmooth was invoked
             if (_hasLookTarget)
@@ -242,8 +356,28 @@ namespace ForgeTax.Workshop
                 transform.position = pos;
             }
 
+            // Decay v24 #3 forge impact pitch kick & transient FOV pulse smoothly
+            if (Mathf.Abs(_impactPitchOffset) > 0.005f || Mathf.Abs(_impactPitchVelocity) > 0.005f)
+            {
+                _impactPitchOffset = Mathf.SmoothDamp(_impactPitchOffset, 0f, ref _impactPitchVelocity, 0.075f, 120f, dt);
+            }
+            else
+            {
+                _impactPitchOffset = 0f;
+                _impactPitchVelocity = 0f;
+            }
+            if (_impactFovPulse > 0.01f)
+            {
+                _impactFovPulse = Mathf.Lerp(_impactFovPulse, 0f, dt * 10f);
+            }
+            else
+            {
+                _impactFovPulse = 0f;
+            }
+
             // Apply rotation + subtle screen shake
-            Quaternion baseRot = Quaternion.Euler(_pitch, _yaw, 0f);
+            float effectivePitch = Mathf.Clamp(_pitch + _impactPitchOffset, _minPitch - 4f, MaxPitch + 6f);
+            Quaternion baseRot = Quaternion.Euler(effectivePitch, _yaw, 0f);
             if (_shakeTimeLeft > 0f)
             {
                 _shakeTimeLeft -= dt;
@@ -262,7 +396,7 @@ namespace ForgeTax.Workshop
             // Smooth FOV for frenzy
             if (_cam != null)
             {
-                float targetFov = _frenzyActive ? _frenzyFov : _baseFov;
+                float targetFov = (_frenzyActive ? _frenzyFov : _baseFov) + _impactFovPulse;
                 _cam.fieldOfView = Mathf.Lerp(_cam.fieldOfView, targetFov, dt * _fovSmoothSpeed);
             }
 

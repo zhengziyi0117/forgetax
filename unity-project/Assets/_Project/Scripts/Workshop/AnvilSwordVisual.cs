@@ -70,6 +70,18 @@ namespace ForgeTax.Workshop
         public int StrikeAnimationCount { get; private set; }
         public bool IsSwordVisibleOnAnvil => _swordVisibleOnAnvil;
         public bool IsHammerSwinging => _swingPhase != SwingPhase.Idle;
+        public bool IsStaticHammerVisible => hammerPivot != null && hammerPivot.gameObject.activeSelf;
+
+        /// <summary>
+        /// v24 #3: Strict single-hammer mutual exclusion — hides static hammer beside anvil when player holds FirstPersonHammerRig.
+        /// </summary>
+        public void SetStaticHammerVisible(bool visible)
+        {
+            if (hammerPivot != null && hammerPivot.gameObject.activeSelf != visible)
+            {
+                hammerPivot.gameObject.SetActive(visible);
+            }
+        }
         public bool IsInHitstop => _swingPhase == SwingPhase.Hitstop;
         public float CurrentHammerAngle => _currentHammerAngle;
         public int ActiveShardCount => _shards.Count;

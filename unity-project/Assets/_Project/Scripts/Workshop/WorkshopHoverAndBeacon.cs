@@ -74,7 +74,7 @@ namespace ForgeTax.Workshop
                 Renderer r = renderers[i];
                 if (r == null || !r.enabled) continue;
                 if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
-                if (r.gameObject.name.Contains("Beacon")) continue;
+                if (r.gameObject.name.Contains("Beacon") || r.gameObject.name.Contains("AnchorRing")) continue;
 
                 var saved = new MaterialPropertyBlock();
                 r.GetPropertyBlock(saved);
@@ -117,7 +117,8 @@ namespace ForgeTax.Workshop
         {
             if (_pulseBlock == null) _pulseBlock = new MaterialPropertyBlock();
             float pulse = 0.72f + 0.28f * Mathf.Sin(Time.unscaledTime * 4.5f);
-            Color glow = new Color(0.58f, 0.42f, 0.12f) * pulse;
+            bool isFloorSword = _hoveredTarget != null && _hoveredTarget.kind == InteractableKind.FloorSword;
+            Color glow = (isFloorSword ? new Color(0.76f, 0.56f, 0.18f) : new Color(0.58f, 0.42f, 0.12f)) * pulse;
 
             for (int i = 0; i < _highlightedRenderers.Count; i++)
             {
