@@ -297,7 +297,9 @@ namespace ForgeTax.UI
         /// <summary>Track A: return from in-run menu to the title screen.</summary>
         public event Action ReturnToMainMenuRequested;
 
-        public bool IsGhostModalOpen => _ghostModalOpen;
+        public bool IsGhostModalOpen =>
+            _ghostModalOpen
+            || (_relicPanelOverlay != null && _relicPanelOverlay.IsGhostShopView);
         /// <summary>
         /// True for in-run MenuModal, title/codex, or relic panel — piggybacks ForgeGameController.HasBlockingModalOpen on 4c20bd5.
         /// </summary>
@@ -305,6 +307,9 @@ namespace ForgeTax.UI
             _menuModalOpen
             || IsMainMenuOrCodexOpen
             || (_relicPanelOverlay != null && _relicPanelOverlay.IsOpen);
+
+        /// <summary>Track A §4.2: EquippedRelicSlot = 10 (enum lands with Track A).</summary>
+        private const InteractableKind EquippedRelicSlotKind = (InteractableKind)10;
         public bool IsMainMenuOrCodexOpen =>
             (_mainMenuOverlay != null && _mainMenuOverlay.IsOpen)
             || (_codexOverlay != null && _codexOverlay.IsOpen);
@@ -777,6 +782,20 @@ namespace ForgeTax.UI
             if (_controller != null) _relicPanelOverlay.Bind(_controller);
             _relicPanelOverlay.OpenEquippedDrawer();
         }
+
+        /// <summary>
+        /// Track A §4.2 contract: open full-slot replace picker for a vending shop card.
+        /// </summary>
+        public void OpenRelicReplaceModal(int vendingSlotIndex)
+        {
+            EnsureRuntimeUi();
+            if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            if (_controller != null) _relicPanelOverlay.Bind(_controller);
+            _ghostModalOpen = false;
+            _relicPanelOverlay.ShowReplaceSelect(vendingSlotIndex);
+            if (_controller != null) _controller.RefreshAll();
+        }
+
 
         private void StyleWorkshopActionButtons()
         {
@@ -1402,7 +1421,22 @@ namespace ForgeTax.UI
                 ShowToast("幽灵商人每3天到访一次（第3/6/9…天）");
                 return;
             }
-            _ghostModalOpen = !_ghostModalOpen;
+
+            EnsureRuntimeUi();
+            if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.Bind(_controller);
+
+            if (_relicPanelOverlay.IsGhostShopView)
+            {
+                _relicPanelOverlay.Close();
+                _ghostModalOpen = false;
+            }
+            else
+            {
+                _ghostModalOpen = false; // v25: use RelicPanelOverlay GhostShop, not the 3-button scene modal
+                if (ghostMerchantPanel != null) ghostMerchantPanel.SetActive(false);
+                _relicPanelOverlay.ShowGhostShop();
+            }
             _controller.RefreshAll();
         }
 
@@ -1439,7 +1473,7 @@ namespace ForgeTax.UI
                 case InteractableKind.VendingInsert:
                     return loc == SwordCarryLocation.InPlayerHand ? "遗物售卖机 · 投入剑" : "遗物售卖机 · 拿剑投入换币";
                 case InteractableKind.VendingSlot:
-                    return "遗物售卖机 · 查看/购买遗物";
+                    return BuildVendingSlotHover(aimed, engine);
                 case InteractableKind.GhostMerchant:
                     return "幽灵商人 · 查看商品";
                 case InteractableKind.DragonAltar:
@@ -1453,10 +1487,57 @@ namespace ForgeTax.UI
                         ? ForgeUiText.PickUpFloorSword
                         : $"{aimed.displayName} · {ForgeUiText.PickUpFloorSword}";
                 default:
+                    if (aimed.kind == EquippedRelicSlotKind)
+                        return BuildEquippedRelicHover(aimed, engine);
                     return !string.IsNullOrEmpty(aimed.displayName) && !string.IsNullOrEmpty(aimed.actionHint)
                         ? $"{aimed.displayName} · {aimed.actionHint}"
                         : aimed.actionHint ?? string.Empty;
             }
+        }
+
+        private string BuildVendingSlotHover(WorkshopInteractable aimed, ForgeEngine engine)
+        {
+            if (engine?.State?.ShopRelics == null || aimed == null)
+                return "遗物售卖机 · 查看/购买遗物";
+            int idx = aimed.slotIndex;
+            if (idx < 0 || idx >= engine.State.ShopRelics.Count)
+                return "遗物售卖机 · 查看/购买遗物";
+            ShopRelicSlot slot = engine.State.ShopRelics[idx];
+            RelicDef def = ForgeData.GetRelic(slot.RelicId);
+            if (def == null) return "遗物售卖机 · 查看/购买遗物";
+            string rarity = def.Rarity == RelicRarity.Legendary ? "传说"
+                : def.Rarity == RelicRarity.Rare ? "稀有" : "普通";
+            string effect = string.IsNullOrEmpty(def.ShortDesc) ? def.Description : def.ShortDesc;
+            return ForgeUiText.FormatVendingHover(
+                def.Name, rarity, effect, def.CostSwords, engine.State.VendingSwordCoins, slot.Bought);
+        }
+
+        private string BuildEquippedRelicHover(WorkshopInteractable aimed, ForgeEngine engine)
+        {
+            if (_controller == null || aimed == null) return ForgeUiText.ViewRelicDrawer;
+            string id = ResolveEquippedRelicId(aimed);
+            RelicDef def = !string.IsNullOrEmpty(id) ? ForgeData.GetRelic(id) : null;
+            if (def == null) return ForgeUiText.ViewRelicDrawer;
+            int max = engine != null
+                ? ForgeData.GetMaxRelicSlots(engine.State.ExtraRelicSlots)
+                : ForgeData.MaxRelicSlots;
+            string rarity = def.Rarity == RelicRarity.Legendary ? "传说"
+                : def.Rarity == RelicRarity.Rare ? "稀有" : "普通";
+            string effect = string.IsNullOrEmpty(def.ShortDesc) ? def.Description : def.ShortDesc;
+            return ForgeUiText.FormatEquippedHover(def.Name, rarity, effect, aimed.slotIndex, max);
+        }
+
+        private string ResolveEquippedRelicId(WorkshopInteractable aimed)
+        {
+            if (aimed == null) return null;
+            // Track A may expose public string relicId on WorkshopInteractable.
+            var field = typeof(WorkshopInteractable).GetField("relicId");
+            if (field != null)
+            {
+                string fromField = field.GetValue(aimed) as string;
+                if (!string.IsNullOrEmpty(fromField)) return fromField;
+            }
+            return _controller != null ? _controller.GetEquippedRelicIdAtSlot(aimed.slotIndex) : null;
         }
 
         private void Update()
@@ -1702,27 +1783,13 @@ namespace ForgeTax.UI
                         break;
 
                     case InteractableKind.VendingSlot:
-                    {
-                        SetActionBtn(primaryActionButton, primaryActionLabel, "打开遗物货架", true);
-                        bool holdingSword = loc == SwordCarryLocation.InPlayerHand && sw != null;
-                        SetActionBtn(secondaryActionButton, secondaryActionLabel,
-                            holdingSword ? "投入剑" : $"剑币 ({st.VendingSwordCoins})", holdingSword);
-                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"刷新 ({engine.GetRerollCost()} G)", true);
-                        break;
-                    }
-
                     case InteractableKind.VendingInsert:
-                    {
-                        bool holdingSword = loc == SwordCarryLocation.InPlayerHand && sw != null;
-                        SetActionBtn(primaryActionButton, primaryActionLabel,
-                            holdingSword ? "投入剑" : $"手持剑投币 ({st.VendingSwordCoins})", holdingSword);
-                        SetActionBtn(secondaryActionButton, secondaryActionLabel, "打开遗物货架", true);
-                        SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "广告刷新", true);
+                        RefreshVendingContextButtons(engine, st, loc, sw);
                         break;
-                    }
 
                     case InteractableKind.GhostMerchant:
-                        SetActionBtn(primaryActionButton, primaryActionLabel, "查看商品", st.GhostMerchant.Active);
+                        SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.ViewGoods, st.GhostMerchant.Active);
+                        SetActionBtn(secondaryActionButton, secondaryActionLabel, ForgeUiText.BrowseAllShelves, true);
                         break;
 
                     case InteractableKind.DragonAltar:
@@ -1752,6 +1819,14 @@ namespace ForgeTax.UI
 
                     case InteractableKind.FloorSword:
                         SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.PickUpFloorSword, true);
+                        break;
+
+                    default:
+                        if (_activeContextTarget.kind == EquippedRelicSlotKind)
+                        {
+                            SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.ViewRelicDrawer, true);
+                            SetActionBtn(secondaryActionButton, secondaryActionLabel, ForgeUiText.BrowseAllShelves, true);
+                        }
                         break;
                 }
             }
@@ -1808,6 +1883,57 @@ namespace ForgeTax.UI
             if (label != null) label.text = text;
         }
 
+        private void RefreshVendingContextButtons(ForgeEngine engine, RunState st, SwordCarryLocation loc, Sword sw)
+        {
+            WorkshopInteractable aimed = _activeContextTarget;
+            bool holdingSword = loc == SwordCarryLocation.InPlayerHand && sw != null;
+            bool freeVoucher = st.WornVoucherRerollsLeft > 0;
+            int rerollCost = engine.GetRerollCost();
+
+            ShopRelicSlot shopSlot = null;
+            RelicDef shopDef = null;
+            if (aimed != null && aimed.kind == InteractableKind.VendingSlot
+                && st.ShopRelics != null && aimed.slotIndex >= 0 && aimed.slotIndex < st.ShopRelics.Count)
+            {
+                shopSlot = st.ShopRelics[aimed.slotIndex];
+                if (shopSlot != null && !shopSlot.Bought)
+                    shopDef = ForgeData.GetRelic(shopSlot.RelicId);
+            }
+
+            bool slotsFull = _controller != null && _controller.IsRelicSlotsFull();
+            bool canAfford = shopDef != null && st.VendingSwordCoins >= shopDef.CostSwords;
+            bool occupies = shopDef != null && shopDef.Id != "fate_carving_knife";
+
+            if (shopDef != null && canAfford)
+            {
+                string buyLabel = slotsFull && occupies
+                    ? ForgeUiText.FormatBuyReplace(shopDef.CostSwords)
+                    : ForgeUiText.FormatRedeemNamed(shopDef.Name, shopDef.CostSwords);
+                SetActionBtn(primaryActionButton, primaryActionLabel, buyLabel, true);
+            }
+            else if (shopDef != null && !canAfford && holdingSword)
+            {
+                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.InsertHeldSwordCoin, true);
+            }
+            else if (shopDef != null && !canAfford)
+            {
+                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.OpenVendingQuickInsert, true);
+            }
+            else if (aimed != null && aimed.kind == InteractableKind.VendingInsert && holdingSword)
+            {
+                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.InsertHeldSwordCoin, true);
+            }
+            else
+            {
+                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.OpenVendingQuickInsert, true);
+            }
+
+            SetActionBtn(secondaryActionButton, secondaryActionLabel, ForgeUiText.BrowseAllShelves, true);
+            SetActionBtn(tertiaryActionButton, tertiaryActionLabel,
+                ForgeUiText.FormatRefreshContext(rerollCost, freeVoucher),
+                freeVoucher || st.Gold >= rerollCost);
+        }
+
         private void OnPrimaryAction()
         {
             if (_controller == null || _activeContextTarget == null) return;
@@ -1823,17 +1949,34 @@ namespace ForgeTax.UI
                         return;
                 }
             }
+
+            if (_activeContextTarget.kind == EquippedRelicSlotKind)
+            {
+                string focusId = ResolveEquippedRelicId(_activeContextTarget);
+                EnsureRuntimeUi();
+                if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+                _relicPanelOverlay.Bind(_controller);
+                _relicPanelOverlay.OpenEquippedDrawer(focusId);
+                _controller.RefreshAll();
+                return;
+            }
+
             switch (_activeContextTarget.kind)
             {
                 case InteractableKind.StarterRelic:
                     OpenStarterRelicPanel();
                     break;
                 case InteractableKind.VendingSlot:
-                    OpenVendingShowcase();
+                    OnVendingPrimaryAction();
+                    break;
+                case InteractableKind.VendingInsert:
+                    if (loc == SwordCarryLocation.InPlayerHand)
+                        _controller.OnInsertSwordToVendingClicked();
+                    else
+                        OpenVendingShowcase();
                     break;
                 case InteractableKind.SwordRack:
                 case InteractableKind.Furnace:
-                case InteractableKind.VendingInsert:
                 case InteractableKind.GhostMerchant:
                 case InteractableKind.FloorSword:
                     _controller.InteractWith(_activeContextTarget);
@@ -1848,6 +1991,52 @@ namespace ForgeTax.UI
                     else _controller.OnRingBellClicked();
                     break;
             }
+        }
+
+        private void OnVendingPrimaryAction()
+        {
+            if (_controller == null || _activeContextTarget == null) return;
+            var st = _controller.Engine.State;
+            int slotIndex = _activeContextTarget.slotIndex;
+            SwordCarryLocation loc = _controller.SwordLocation;
+            bool holdingSword = loc == SwordCarryLocation.InPlayerHand && _controller.Engine.GetSelectedSword() != null;
+
+            if (st.ShopRelics == null || slotIndex < 0 || slotIndex >= st.ShopRelics.Count)
+            {
+                OpenVendingShowcase();
+                return;
+            }
+
+            ShopRelicSlot slot = st.ShopRelics[slotIndex];
+            RelicDef def = slot != null && !slot.Bought ? ForgeData.GetRelic(slot.RelicId) : null;
+            if (def == null)
+            {
+                OpenVendingShowcase();
+                return;
+            }
+
+            bool canAfford = st.VendingSwordCoins >= def.CostSwords;
+            bool occupies = def.Id != "fate_carving_knife";
+            bool slotsFull = _controller.IsRelicSlotsFull();
+
+            if (canAfford)
+            {
+                if (occupies && slotsFull)
+                {
+                    OpenRelicReplaceModal(slotIndex);
+                    return;
+                }
+                _controller.OnBuyRelicClicked(slotIndex);
+                return;
+            }
+
+            if (holdingSword)
+            {
+                _controller.OnInsertSwordToVendingClicked();
+                return;
+            }
+
+            OpenVendingShowcase();
         }
 
         private void OpenVendingShowcase()
@@ -1873,6 +2062,13 @@ namespace ForgeTax.UI
         {
             if (_controller == null || _activeContextTarget == null) return;
             SwordCarryLocation loc = _controller.SwordLocation;
+
+            if (_activeContextTarget.kind == EquippedRelicSlotKind)
+            {
+                OpenVendingShowcase();
+                return;
+            }
+
             switch (_activeContextTarget.kind)
             {
                 case InteractableKind.Anvil:
@@ -1882,9 +2078,10 @@ namespace ForgeTax.UI
                     _controller.CycleSword(1);
                     break;
                 case InteractableKind.VendingSlot:
-                    _controller.OnInsertSwordToVendingClicked();
-                    break;
                 case InteractableKind.VendingInsert:
+                    OpenVendingShowcase();
+                    break;
+                case InteractableKind.GhostMerchant:
                     OpenVendingShowcase();
                     break;
                 case InteractableKind.DragonAltar:
@@ -1904,10 +2101,8 @@ namespace ForgeTax.UI
                     _controller.OnUseRegretClockClicked();
                     break;
                 case InteractableKind.VendingSlot:
-                    _controller.OnRerollRelicsClicked();
-                    break;
                 case InteractableKind.VendingInsert:
-                    _controller.OnFreeAdRerollClicked();
+                    _controller.OnRerollRelicsClicked();
                     break;
                 case InteractableKind.DragonAltar:
                 case InteractableKind.TributeBell:
