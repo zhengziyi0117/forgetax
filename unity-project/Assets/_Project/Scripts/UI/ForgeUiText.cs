@@ -42,6 +42,20 @@ namespace ForgeTax.UI
         public const string CalendarTributeMark = "贡";
         public const string ViewGoods = "查看商品";
 
+        // ---- Track B title / codex / HUD ----
+        public const string GameTitle = "铁匠造剑铺";
+        public const string GameSubtitle = "锻造神兵 · 纳贡巨龙";
+        public const string ContinueGame = "继续游戏";
+        public const string NewGame = "开始新局";
+        public const string NewGameConfirm = "开始新局将重置当前进度，剑图鉴会完整保留，是否继续？";
+        public const string SwordCodex = "剑图鉴";
+        public const string CodexTitle = "打造剑图鉴";
+        public const string CodexBack = "返回";
+        public const string CodexDragHint = "拖动旋转 3D 模型";
+        public const string PickUpFloorSword = "捡起剑";
+        public const string ReturnToMainMenu = "返回主界面";
+        public const string OpenRelics = "遗物";
+
         // ---- Outcomes ----
         public const string OutcomeDestroy = "破坏";
         public const string OutcomeDamage = "损伤";
@@ -55,7 +69,23 @@ namespace ForgeTax.UI
 
         public static string FormatGoldWithUnit(long value)
         {
-            return ForgeData.FormatGold(value) + " " + GoldUnit;
+            return FormatGoldCompact(value) + " " + GoldUnit;
+        }
+
+        /// <summary>
+        /// Compact gold for top-bar / menu: keeps 6-digit commas, uses 万 / 亿 (and M) past 1,000,000.
+        /// </summary>
+        public static string FormatGoldCompact(long value)
+        {
+            if (value >= 100_000_000L)
+                return (value / 100_000_000.0).ToString("0.##") + "亿";
+            if (value >= 1_000_000L)
+            {
+                double wan = value / 10_000.0;
+                if (wan >= 100.0) return wan.ToString("0.#") + "万";
+                return (value / 1_000_000.0).ToString("0.##") + "M";
+            }
+            return value.ToString("N0");
         }
 
         public static string FormatSecondsLeft(float seconds)
