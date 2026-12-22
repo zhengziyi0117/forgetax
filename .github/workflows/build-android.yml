@@ -35,10 +35,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: unity-project/Library
-          key: Library-Android-${{ matrix.profile }}-${{ hashFiles('unity-project/Assets/**', 'unity-project/Packages/**', 'unity-project/ProjectSettings/**') }}
+          key: Library-Android-2022.3.68f1-${{ matrix.profile }}-${{ hashFiles('unity-project/Assets/**', 'unity-project/Packages/**', 'unity-project/ProjectSettings/**') }}
           restore-keys: |
-            Library-Android-${{ matrix.profile }}-
-            Library-Android-
+            Library-Android-2022.3.68f1-${{ matrix.profile }}-
+            Library-Android-2022.3.68f1-
 
       - name: Free disk space on runner
         run: |
@@ -54,12 +54,44 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           projectPath: unity-project
-          unityVersion: 2022.3.55f1
+          unityVersion: 2022.3.68f1
           targetPlatform: Android
           buildMethod: ForgeTax.Editor.ForgeBuildTool.BuildAndroidApkCli
           buildsPath: builds
           buildName: ForgeTax_${{ matrix.profile }}
           customParameters: -forgeProfile ${{ matrix.profile }} -buildFormat apk
+
+      - name: Verify 16 KB ELF alignment
+        run: |
+          python3 - <<'PY'
+          import glob, struct, sys, zipfile
+
+          apks = sorted(glob.glob("builds/Android/*.apk"))
+          assert apks, "No APK found in builds/Android/"
+          failed = []
+          for apk in apks:
+              with zipfile.ZipFile(apk) as z:
+                  sos = [i for i in z.infolist() if i.filename.endswith(".so")]
+                  assert sos, f"No .so found in {apk}"
+                  for info in sos:
+                      data = z.read(info.filename)
+                      e_phoff, = struct.unpack_from("<Q", data, 32)
+                      e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+                      aligns = []
+                      for idx in range(e_phnum):
+                          off = e_phoff + idx * e_phentsize
+                          p_type, = struct.unpack_from("<I", data, off)
+                          if p_type == 1:
+                              p_align, = struct.unpack_from("<Q", data, off + 48)
+                              aligns.append(p_align)
+                      print(f"{apk} :: {info.filename} PT_LOAD p_align={[hex(a) for a in aligns]}")
+                      if not aligns or any(a < 0x4000 for a in aligns):
+                          failed.append((apk, info.filename, aligns))
+          if failed:
+              print("ERROR: Found .so with PT_LOAD p_align < 16KB:", failed, file=sys.stderr)
+              sys.exit(1)
+          print("All native .so libraries are 16 KB aligned (>= 0x4000)!")
+          PY
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
