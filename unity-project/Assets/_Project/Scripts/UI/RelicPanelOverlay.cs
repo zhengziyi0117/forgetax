@@ -3,17 +3,25 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using ForgeTax.Core;
-using ForgeTax.Platform;
 using ForgeTax.Workshop;
 
 namespace ForgeTax.UI
 {
     /// <summary>
     /// v25 Track B: equipped drawer, vending showcase (3–7), full-slot replace, ghost shop (3–5).
-    /// Calls Track A §4.2 APIs; soft stubs in <see cref="V25TrackAContractStubs"/> keep Track B compiling alone.
+    /// Calls Track A §4.2 ForgeGameController instance methods directly (no soft stubs).
+    /// Optional 3D card previews via <see cref="PreviewTextureProvider"/> (Track A RelicPreviewRig).
     /// </summary>
     public sealed class RelicPanelOverlay : MonoBehaviour
     {
+        /// <summary>
+        /// Track A supplies a Texture (typically a shared RenderTexture) for a relic or ghost item id.
+        /// Return null to hide the card preview cleanly.
+        /// </summary>
+        public delegate Texture PreviewTextureProviderHandler(string itemId);
+
+        /// <summary>Set by Track A (e.g. RelicPreviewRig) so shop / replace / ghost cards can show 3D previews.</summary>
+        public static PreviewTextureProviderHandler PreviewTextureProvider { get; set; }
         public static readonly Color ForgedIron = new Color(0.082f, 0.075f, 0.067f, 0.96f);
         public static readonly Color CharcoalPlate = new Color(0.114f, 0.094f, 0.082f, 0.96f);
         public static readonly Color BrushedBrass = new Color(0.769f, 0.604f, 0.294f, 1f);
@@ -324,9 +332,9 @@ namespace ForgeTax.UI
             Button close = CreateBtn(_vendingRoot.transform, "CloseBtn", ForgeUiText.Close, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-56f, -26f), new Vector2(88f, 34f), CharcoalPlate);
             close.onClick.AddListener(Close);
 
-            GameObject gridHost = CreateRect("CardGrid", _vendingRoot.transform, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), Vector2.zero, new Vector2(1120f, 360f), new Vector2(0.5f, 0.5f));
+            GameObject gridHost = CreateRect("CardGrid", _vendingRoot.transform, new Vector2(0.5f, 0.52f), new Vector2(0.5f, 0.52f), Vector2.zero, new Vector2(1120f, 380f), new Vector2(0.5f, 0.5f));
             _vendGrid = gridHost.AddComponent<GridLayoutGroup>();
-            _vendGrid.cellSize = new Vector2(260f, 168f);
+            _vendGrid.cellSize = new Vector2(260f, 188f);
             _vendGrid.spacing = new Vector2(12f, 10f);
             _vendGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             _vendGrid.constraintCount = 4;
@@ -347,28 +355,30 @@ namespace ForgeTax.UI
                 btn.targetGraphic = cardBg;
                 card.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
 
-                Text name = AddText(card.transform, "Name", "", _font, 18, TextAnchor.UpperCenter, Parchment);
-                Place(name.rectTransform, 0.05f, 0.72f, 0.95f, 0.96f);
+                AddPreviewHost(card.transform, "PreviewHost", 0.18f, 0.62f, 0.82f, 0.96f);
+
+                Text name = AddText(card.transform, "Name", "", _font, 17, TextAnchor.UpperCenter, Parchment);
+                Place(name.rectTransform, 0.05f, 0.48f, 0.95f, 0.62f);
                 name.resizeTextForBestFit = true;
-                name.resizeTextMinSize = 13;
-                name.resizeTextMaxSize = 20;
+                name.resizeTextMinSize = 12;
+                name.resizeTextMaxSize = 18;
 
-                Text rarity = AddText(card.transform, "Rarity", "", _font, 14, TextAnchor.MiddleCenter, BrushedBrass);
-                Place(rarity.rectTransform, 0.05f, 0.60f, 0.95f, 0.74f);
+                Text rarity = AddText(card.transform, "Rarity", "", _font, 13, TextAnchor.MiddleCenter, BrushedBrass);
+                Place(rarity.rectTransform, 0.05f, 0.40f, 0.48f, 0.52f);
 
-                Text cost = AddText(card.transform, "Cost", "", _font, 15, TextAnchor.MiddleCenter, SwordCoinGreen);
-                Place(cost.rectTransform, 0.05f, 0.48f, 0.95f, 0.62f);
+                Text cost = AddText(card.transform, "Cost", "", _font, 14, TextAnchor.MiddleCenter, SwordCoinGreen);
+                Place(cost.rectTransform, 0.48f, 0.40f, 0.95f, 0.52f);
 
-                Text desc = AddText(card.transform, "Desc", "", _font, 13, TextAnchor.UpperLeft, new Color(0.88f, 0.82f, 0.70f, 1f));
-                Place(desc.rectTransform, 0.06f, 0.20f, 0.94f, 0.50f);
+                Text desc = AddText(card.transform, "Desc", "", _font, 12, TextAnchor.UpperLeft, new Color(0.88f, 0.82f, 0.70f, 1f));
+                Place(desc.rectTransform, 0.06f, 0.16f, 0.94f, 0.40f);
                 desc.horizontalOverflow = HorizontalWrapMode.Wrap;
                 desc.verticalOverflow = VerticalWrapMode.Truncate;
                 desc.resizeTextForBestFit = true;
-                desc.resizeTextMinSize = 11;
-                desc.resizeTextMaxSize = 14;
+                desc.resizeTextMinSize = 10;
+                desc.resizeTextMaxSize = 13;
 
-                Text buyLabel = AddText(card.transform, "BuyLabel", "兑换", _font, 16, TextAnchor.MiddleCenter, new Color(1f, 0.97f, 0.92f, 1f));
-                Place(buyLabel.rectTransform, 0.12f, 0.03f, 0.88f, 0.18f);
+                Text buyLabel = AddText(card.transform, "BuyLabel", "兑换", _font, 15, TextAnchor.MiddleCenter, new Color(1f, 0.97f, 0.92f, 1f));
+                Place(buyLabel.rectTransform, 0.12f, 0.02f, 0.88f, 0.15f);
 
                 btn.onClick.AddListener(() => OnBuyVendingSlot(slot));
                 _vendCards.Add(card);
@@ -520,9 +530,9 @@ namespace ForgeTax.UI
             Button close = CreateBtn(_replaceRoot.transform, "CloseBtn", ForgeUiText.Close, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-56f, -28f), new Vector2(88f, 34f), CharcoalPlate);
             close.onClick.AddListener(() => ShowVendingShowcase());
 
-            GameObject gridHost = CreateRect("ReplaceGrid", _replaceRoot.transform, new Vector2(0.5f, 0.48f), new Vector2(0.5f, 0.48f), Vector2.zero, new Vector2(900f, 320f), new Vector2(0.5f, 0.5f));
+            GameObject gridHost = CreateRect("ReplaceGrid", _replaceRoot.transform, new Vector2(0.5f, 0.48f), new Vector2(0.5f, 0.48f), Vector2.zero, new Vector2(900f, 340f), new Vector2(0.5f, 0.5f));
             GridLayoutGroup grid = gridHost.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(210f, 96f);
+            grid.cellSize = new Vector2(210f, 110f);
             grid.spacing = new Vector2(10f, 10f);
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 4;
@@ -531,7 +541,7 @@ namespace ForgeTax.UI
             for (int i = 0; i < MaxEquippedCards; i++)
             {
                 int idx = i;
-                GameObject card = CreateRect("ReplaceCard_" + i, gridHost.transform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(210f, 96f), new Vector2(0.5f, 0.5f));
+                GameObject card = CreateRect("ReplaceCard_" + i, gridHost.transform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(210f, 110f), new Vector2(0.5f, 0.5f));
                 Image cardBg = card.AddComponent<Image>();
                 cardBg.color = CharcoalPlate;
                 Outline cardOutline = card.AddComponent<Outline>();
@@ -540,8 +550,11 @@ namespace ForgeTax.UI
                 Button btn = card.AddComponent<Button>();
                 btn.targetGraphic = cardBg;
                 card.AddComponent<ButtonPressFeedback>().pressedScale = 0.96f;
-                AddText(card.transform, "Name", "", _font, 16, TextAnchor.UpperLeft, Parchment);
-                AddText(card.transform, "Mark", "", _font, 13, TextAnchor.LowerCenter, ShortfallRed);
+                AddPreviewHost(card.transform, "PreviewHost", 0.04f, 0.28f, 0.36f, 0.94f);
+                Text name = AddText(card.transform, "Name", "", _font, 15, TextAnchor.UpperLeft, Parchment);
+                Place(name.rectTransform, 0.38f, 0.28f, 0.96f, 0.94f);
+                Text mark = AddText(card.transform, "Mark", "", _font, 12, TextAnchor.LowerCenter, ShortfallRed);
+                Place(mark.rectTransform, 0.04f, 0.02f, 0.96f, 0.26f);
                 btn.onClick.AddListener(() => OnSelectDiscard(idx));
                 _replaceCards.Add(card);
             }
@@ -582,9 +595,9 @@ namespace ForgeTax.UI
             Button close = CreateBtn(_ghostRoot.transform, "CloseBtn", ForgeUiText.Close, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-56f, -28f), new Vector2(88f, 34f), CharcoalPlate);
             close.onClick.AddListener(Close);
 
-            GameObject gridHost = CreateRect("GhostGrid", _ghostRoot.transform, new Vector2(0.5f, 0.45f), new Vector2(0.5f, 0.45f), Vector2.zero, new Vector2(1000f, 340f), new Vector2(0.5f, 0.5f));
+            GameObject gridHost = CreateRect("GhostGrid", _ghostRoot.transform, new Vector2(0.5f, 0.45f), new Vector2(0.5f, 0.45f), Vector2.zero, new Vector2(1000f, 360f), new Vector2(0.5f, 0.5f));
             GridLayoutGroup grid = gridHost.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(188f, 150f);
+            grid.cellSize = new Vector2(188f, 172f);
             grid.spacing = new Vector2(10f, 10f);
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 5;
@@ -605,21 +618,23 @@ namespace ForgeTax.UI
                 btn.targetGraphic = cardBg;
                 card.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
 
-                Text name = AddText(card.transform, "Name", "", _font, 16, TextAnchor.UpperCenter, Parchment);
-                Place(name.rectTransform, 0.06f, 0.62f, 0.94f, 0.96f);
-                name.resizeTextForBestFit = true;
-                name.resizeTextMinSize = 12;
-                name.resizeTextMaxSize = 17;
+                AddPreviewHost(card.transform, "PreviewHost", 0.18f, 0.56f, 0.82f, 0.96f);
 
-                Text price = AddText(card.transform, "Price", "", _font, 14, TextAnchor.MiddleCenter, GhostCyan);
-                Place(price.rectTransform, 0.06f, 0.34f, 0.94f, 0.64f);
+                Text name = AddText(card.transform, "Name", "", _font, 15, TextAnchor.UpperCenter, Parchment);
+                Place(name.rectTransform, 0.06f, 0.40f, 0.94f, 0.56f);
+                name.resizeTextForBestFit = true;
+                name.resizeTextMinSize = 11;
+                name.resizeTextMaxSize = 15;
+
+                Text price = AddText(card.transform, "Price", "", _font, 13, TextAnchor.MiddleCenter, GhostCyan);
+                Place(price.rectTransform, 0.06f, 0.22f, 0.94f, 0.42f);
                 price.horizontalOverflow = HorizontalWrapMode.Wrap;
                 price.resizeTextForBestFit = true;
-                price.resizeTextMinSize = 11;
-                price.resizeTextMaxSize = 15;
+                price.resizeTextMinSize = 10;
+                price.resizeTextMaxSize = 14;
 
-                Text buy = AddText(card.transform, "Buy", "购买", _font, 15, TextAnchor.MiddleCenter, new Color(1f, 0.97f, 0.92f, 1f));
-                Place(buy.rectTransform, 0.14f, 0.04f, 0.86f, 0.28f);
+                Text buy = AddText(card.transform, "Buy", "购买", _font, 14, TextAnchor.MiddleCenter, new Color(1f, 0.97f, 0.92f, 1f));
+                Place(buy.rectTransform, 0.14f, 0.03f, 0.86f, 0.20f);
 
                 btn.onClick.AddListener(() => OnBuyGhost(offerIndex));
                 _ghostCards.Add(card);
@@ -746,12 +761,12 @@ namespace ForgeTax.UI
                 if (shopCount <= 3)
                 {
                     _vendGrid.constraintCount = Mathf.Max(1, shopCount);
-                    _vendGrid.cellSize = new Vector2(320f, 200f);
+                    _vendGrid.cellSize = new Vector2(340f, 220f);
                 }
                 else
                 {
                     _vendGrid.constraintCount = 4;
-                    _vendGrid.cellSize = new Vector2(260f, 168f);
+                    _vendGrid.cellSize = new Vector2(260f, 188f);
                 }
             }
 
@@ -791,6 +806,7 @@ namespace ForgeTax.UI
                     if (desc != null) desc.text = "";
                     if (buy != null) buy.text = "—";
                     if (btn != null) btn.interactable = false;
+                    ApplyCardPreview(card.transform, null, CardPreviewLayout.Vending);
                     continue;
                 }
 
@@ -833,6 +849,7 @@ namespace ForgeTax.UI
                 if (bg != null) bg.color = bought ? SoldOutDim : CharcoalPlate;
                 if (outline != null) outline.effectColor = bought ? new Color(0.35f, 0.32f, 0.28f, 0.8f) : RarityColor(def.Rarity);
                 if (btn != null) btn.interactable = !bought;
+                ApplyCardPreview(card.transform, def.Id, CardPreviewLayout.Vending);
             }
 
             RefreshVendingFooter(engine, st);
@@ -901,6 +918,7 @@ namespace ForgeTax.UI
                 Image bg = card.GetComponent<Image>();
                 bool selected = id == _pendingDiscardId;
 
+                bool hasPreview = ApplyCardPreview(card.transform, id, CardPreviewLayout.Replace);
                 if (name != null)
                 {
                     name.text = def != null ? $"{def.Name}\n{def.ShortDesc}" : id;
@@ -909,7 +927,10 @@ namespace ForgeTax.UI
                     name.resizeTextForBestFit = true;
                     name.resizeTextMinSize = 11;
                     name.resizeTextMaxSize = 15;
-                    Place(name.rectTransform, 0.05f, 0.22f, 0.95f, 0.95f);
+                    if (hasPreview)
+                        Place(name.rectTransform, 0.38f, 0.28f, 0.96f, 0.94f);
+                    else
+                        Place(name.rectTransform, 0.05f, 0.28f, 0.95f, 0.94f);
                 }
                 if (mark != null)
                     mark.text = selected ? ForgeUiText.WillBeReplaced : "";
@@ -972,6 +993,7 @@ namespace ForgeTax.UI
                     if (price != null) price.text = "";
                     if (buy != null) buy.text = "—";
                     if (btn != null) btn.interactable = false;
+                    ApplyCardPreview(card.transform, null, CardPreviewLayout.Ghost);
                     continue;
                 }
 
@@ -984,6 +1006,7 @@ namespace ForgeTax.UI
                 if (buy != null) buy.text = stock <= 0 ? ForgeUiText.SoldOut : (st.Gold >= payPrice ? "购买" : "金币不足");
                 if (outline != null) outline.effectColor = stock > 0 ? GhostCyan : new Color(0.35f, 0.40f, 0.42f, 0.8f);
                 if (btn != null) btn.interactable = stock > 0 && st.Gold >= payPrice;
+                ApplyCardPreview(card.transform, item.Id, CardPreviewLayout.Ghost);
             }
         }
 
@@ -1123,6 +1146,119 @@ namespace ForgeTax.UI
             return string.IsNullOrEmpty(def.Description) ? def.ShortDesc : def.Description;
         }
 
+        private enum CardPreviewLayout { Vending, Replace, Ghost }
+
+        private static void AddPreviewHost(Transform parent, string name, float xmin, float ymin, float xmax, float ymax)
+        {
+            GameObject host = CreateRect(name, parent, new Vector2(xmin, ymin), new Vector2(xmax, ymax), Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
+            RectTransform hostRt = host.GetComponent<RectTransform>();
+            hostRt.offsetMin = Vector2.zero;
+            hostRt.offsetMax = Vector2.zero;
+            Image frame = host.AddComponent<Image>();
+            frame.color = new Color(0.06f, 0.05f, 0.04f, 0.92f);
+            frame.raycastTarget = false;
+            Outline frameOutline = host.AddComponent<Outline>();
+            frameOutline.effectColor = new Color(0.35f, 0.28f, 0.18f, 0.85f);
+            frameOutline.effectDistance = new Vector2(1f, -1f);
+
+            GameObject rawGo = CreateRect("PreviewRaw", host.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
+            RectTransform rawRt = rawGo.GetComponent<RectTransform>();
+            rawRt.offsetMin = new Vector2(3f, 3f);
+            rawRt.offsetMax = new Vector2(-3f, -3f);
+            RawImage raw = rawGo.AddComponent<RawImage>();
+            raw.color = Color.white;
+            raw.raycastTarget = false;
+            raw.texture = null;
+            host.SetActive(false);
+        }
+
+        /// <summary>
+        /// Binds Track A preview texture when available; otherwise hides the preview host with no empty box.
+        /// Returns true when a texture is shown.
+        /// </summary>
+        private static bool ApplyCardPreview(Transform card, string itemId, CardPreviewLayout layout)
+        {
+            if (card == null) return false;
+            Transform host = card.Find("PreviewHost");
+            if (host == null) return false;
+
+            Texture tex = null;
+            if (!string.IsNullOrEmpty(itemId) && PreviewTextureProvider != null)
+            {
+                try { tex = PreviewTextureProvider(itemId); }
+                catch { tex = null; }
+            }
+
+            bool show = tex != null;
+            if (host.gameObject.activeSelf != show)
+                host.gameObject.SetActive(show);
+
+            RawImage raw = host.Find("PreviewRaw")?.GetComponent<RawImage>();
+            if (raw != null)
+            {
+                raw.texture = show ? tex : null;
+                raw.enabled = show;
+            }
+
+            ApplyPreviewTextLayout(card, show, layout);
+            return show;
+        }
+
+        private static void ApplyPreviewTextLayout(Transform card, bool hasPreview, CardPreviewLayout layout)
+        {
+            Text name = card.Find("Name")?.GetComponent<Text>();
+            Text rarity = card.Find("Rarity")?.GetComponent<Text>();
+            Text cost = card.Find("Cost")?.GetComponent<Text>();
+            Text desc = card.Find("Desc")?.GetComponent<Text>();
+            Text buy = card.Find("BuyLabel")?.GetComponent<Text>() ?? card.Find("Buy")?.GetComponent<Text>();
+            Text price = card.Find("Price")?.GetComponent<Text>();
+            Text mark = card.Find("Mark")?.GetComponent<Text>();
+
+            switch (layout)
+            {
+                case CardPreviewLayout.Vending:
+                    if (hasPreview)
+                    {
+                        if (name != null) Place(name.rectTransform, 0.05f, 0.48f, 0.95f, 0.62f);
+                        if (rarity != null) Place(rarity.rectTransform, 0.05f, 0.40f, 0.48f, 0.52f);
+                        if (cost != null) Place(cost.rectTransform, 0.48f, 0.40f, 0.95f, 0.52f);
+                        if (desc != null) Place(desc.rectTransform, 0.06f, 0.16f, 0.94f, 0.40f);
+                        if (buy != null) Place(buy.rectTransform, 0.12f, 0.02f, 0.88f, 0.15f);
+                    }
+                    else
+                    {
+                        if (name != null) Place(name.rectTransform, 0.05f, 0.72f, 0.95f, 0.96f);
+                        if (rarity != null) Place(rarity.rectTransform, 0.05f, 0.60f, 0.95f, 0.74f);
+                        if (cost != null) Place(cost.rectTransform, 0.05f, 0.48f, 0.95f, 0.62f);
+                        if (desc != null) Place(desc.rectTransform, 0.06f, 0.18f, 0.94f, 0.50f);
+                        if (buy != null) Place(buy.rectTransform, 0.12f, 0.03f, 0.88f, 0.16f);
+                    }
+                    break;
+                case CardPreviewLayout.Replace:
+                    if (name != null)
+                    {
+                        if (hasPreview) Place(name.rectTransform, 0.38f, 0.28f, 0.96f, 0.94f);
+                        else Place(name.rectTransform, 0.05f, 0.28f, 0.95f, 0.94f);
+                    }
+                    if (mark != null) Place(mark.rectTransform, 0.04f, 0.02f, 0.96f, 0.26f);
+                    break;
+                case CardPreviewLayout.Ghost:
+                    if (hasPreview)
+                    {
+                        if (name != null) Place(name.rectTransform, 0.06f, 0.40f, 0.94f, 0.56f);
+                        if (price != null) Place(price.rectTransform, 0.06f, 0.22f, 0.94f, 0.42f);
+                        if (buy != null) Place(buy.rectTransform, 0.14f, 0.03f, 0.86f, 0.20f);
+                    }
+                    else
+                    {
+                        if (name != null) Place(name.rectTransform, 0.06f, 0.62f, 0.94f, 0.96f);
+                        if (price != null) Place(price.rectTransform, 0.06f, 0.34f, 0.94f, 0.64f);
+                        if (buy != null) Place(buy.rectTransform, 0.14f, 0.04f, 0.86f, 0.28f);
+                    }
+                    break;
+            }
+        }
+
         private static Color RarityColor(RelicRarity rarity)
         {
             switch (rarity)
@@ -1202,150 +1338,6 @@ namespace ForgeTax.UI
             t.text = content ?? "";
             t.raycastTarget = false;
             return t;
-        }
-    }
-}
-
-namespace ForgeTax.Workshop
-{
-    /// <summary>
-    /// Soft stubs for v25 §4.2 Track A APIs. When Track A adds matching instance methods,
-    /// those take precedence over these extensions and Track B keeps calling the same names.
-    /// </summary>
-    public static class V25TrackAContractStubs
-    {
-        public static void OnBuyRelicWithReplaceClicked(this ForgeGameController ctrl, int slotIndex, string discardRelicId)
-        {
-            if (ctrl == null || ctrl.Engine == null) return;
-            if (ctrl.IsInputLocked) return;
-            var res = ctrl.Engine.BuyRelic(slotIndex, discardRelicId);
-            if (ctrl.minimalHud != null)
-                ctrl.minimalHud.ShowToast(res.Ok ? res.Message : res.Reason);
-            try
-            {
-                SaveService.SaveJson(ctrl.Engine.SaveToJson());
-            }
-            catch
-            {
-                // Save best-effort before Track A wires SaveAndRefresh.
-            }
-            ctrl.RefreshAll();
-        }
-
-        public static bool TryQuickInsertSpareSword(this ForgeGameController ctrl, bool confirmedHighLevel, out string failReason)
-        {
-            failReason = null;
-            if (ctrl == null || ctrl.Engine == null)
-            {
-                failReason = "工坊未就绪";
-                return false;
-            }
-            if (ctrl.IsInputLocked)
-            {
-                failReason = "请稍候";
-                return false;
-            }
-
-            if (ctrl.SwordLocation == SwordCarryLocation.InPlayerHand && ctrl.Engine.GetSelectedSword() != null)
-            {
-                ctrl.OnInsertSwordToVendingClicked();
-                return true;
-            }
-
-            if (!ctrl.HasSpareSwordForVending(out _, out int lowestLevel, out bool needsConfirm))
-            {
-                failReason = "没有可投入的闲置剑";
-                return false;
-            }
-            if (needsConfirm && !confirmedHighLevel)
-            {
-                failReason = ForgeTax.UI.ForgeUiText.ConfirmHighLevelInsert;
-                return false;
-            }
-
-            Sword pick = null;
-            var swords = ctrl.Engine.State.Swords;
-            for (int i = 0; i < swords.Count; i++)
-            {
-                Sword sw = swords[i];
-                if (sw == null || sw.OnAltar) continue;
-                if (pick == null || sw.Level < pick.Level || (sw.Level == pick.Level && sw.Id < pick.Id))
-                    pick = sw;
-            }
-            if (pick == null)
-            {
-                failReason = "没有可投入的闲置剑";
-                return false;
-            }
-
-            ctrl.Engine.State.SelectedSwordId = pick.Id;
-            var res = ctrl.Engine.InsertSwordToVendingMachine(pick.Id);
-            if (ctrl.minimalHud != null)
-                ctrl.minimalHud.ShowToast(res.Ok ? res.Message : res.Reason);
-            if (res.Ok)
-            {
-                try { SaveService.SaveJson(ctrl.Engine.SaveToJson()); } catch { /* best-effort */ }
-            }
-            ctrl.RefreshAll();
-            if (!res.Ok)
-            {
-                failReason = res.Reason;
-                return false;
-            }
-            return true;
-        }
-
-        public static bool HasSpareSwordForVending(this ForgeGameController ctrl, out int spareCount, out int lowestLevel, out bool needsConfirm)
-        {
-            spareCount = 0;
-            lowestLevel = 0;
-            needsConfirm = false;
-            if (ctrl?.Engine?.State?.Swords == null) return false;
-
-            int minLv = int.MaxValue;
-            var swords = ctrl.Engine.State.Swords;
-            for (int i = 0; i < swords.Count; i++)
-            {
-                Sword sw = swords[i];
-                if (sw == null || sw.OnAltar) continue;
-                spareCount++;
-                if (sw.Level < minLv) minLv = sw.Level;
-            }
-
-            if (ctrl.SwordLocation == SwordCarryLocation.InPlayerHand && ctrl.Engine.GetSelectedSword() != null)
-            {
-                // Held sword is already counted in State.Swords; ensure at least 1.
-                if (spareCount <= 0)
-                {
-                    spareCount = 1;
-                    minLv = ctrl.Engine.GetSelectedSword().Level;
-                }
-            }
-
-            if (spareCount <= 0)
-            {
-                lowestLevel = 0;
-                return false;
-            }
-
-            lowestLevel = minLv == int.MaxValue ? 0 : minLv;
-            needsConfirm = lowestLevel >= 3 && spareCount <= 2;
-            return true;
-        }
-
-        public static bool IsRelicSlotsFull(this ForgeGameController ctrl)
-        {
-            var st = ctrl?.Engine?.State;
-            if (st?.Relics == null) return false;
-            int max = ForgeData.GetMaxRelicSlots(st.ExtraRelicSlots);
-            return st.Relics.Count >= max;
-        }
-
-        public static string GetEquippedRelicIdAtSlot(this ForgeGameController ctrl, int slotIndex)
-        {
-            var st = ctrl?.Engine?.State;
-            if (st?.Relics == null || slotIndex < 0 || slotIndex >= st.Relics.Count) return null;
-            return st.Relics[slotIndex];
         }
     }
 }
