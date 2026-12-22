@@ -1,5 +1,9 @@
 name: Build Android APK
 
+permissions:
+  contents: read
+  actions: write
+
 on:
   workflow_dispatch:
     inputs:
@@ -63,4 +67,54 @@ jobs:
           name: ForgeTax-${{ matrix.profile }}-Android-APK
           path: builds/Android/*.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
+
+      - name: Prune older APK artifacts
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ARTIFACT_NAME: ForgeTax-${{ matrix.profile }}-Android-APK
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          repo = os.environ["REPO"]
+          name = os.environ["ARTIFACT_NAME"]
+          limit_bytes = 350 * 1024 * 1024
+
+          raw = subprocess.check_output(
+              ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/actions/artifacts?per_page=100"],
+              text=True,
+          )
+          pages = json.loads(raw)
+          artifacts = [a for page in pages for a in page.get("artifacts", []) if not a.get("expired")]
+          artifacts.sort(key=lambda a: a.get("created_at", ""), reverse=True)
+
+          def delete(a, reason):
+              print(f"Deleting artifact {a['id']} ({a['name']}, {a['size_in_bytes']} B) - {reason}")
+              subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/artifacts/{a['id']}"], check=False)
+
+          keep_id = None
+          remaining = []
+          for a in artifacts:
+              if a.get("name") == name:
+                  if keep_id is None:
+                      keep_id = a["id"]
+                      remaining.append(a)
+                  else:
+                      delete(a, f"older than newest {name}")
+              else:
+                  remaining.append(a)
+
+          total = sum(a.get("size_in_bytes", 0) for a in remaining)
+          print(f"Remaining total size: {total / (1024 * 1024):.1f} MiB (limit {limit_bytes // (1024 * 1024)} MiB)")
+          if total > limit_bytes:
+              for a in reversed(remaining):
+                  if total <= limit_bytes:
+                      break
+                  if a["id"] == keep_id:
+                      continue
+                  delete(a, "exceeds 350 MiB total cap")
+                  total -= a.get("size_in_bytes", 0)
+          PY
