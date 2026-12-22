@@ -187,6 +187,18 @@ namespace ForgeTax.Workshop
         /// lighter cool steel via MaterialPropertyBlock (shared materials untouched, model files untouched).
         /// </summary>
         private static Material _combIronMat;
+        /// <summary>
+        /// v25 review 70c4646: Unity's OBJ importer mirrors X, so the imported iron_comb shows its broken tooth
+        /// 6th from the left when its local +Z faces the viewer (west shelf). Turn the shelf instance 180° about Y
+        /// so the shelf view matches the icon. The card preview camera also sees the back, so RelicPreviewRig
+        /// calls this too; the vending bays are seen from the front and already show the icon orientation.
+        /// </summary>
+        public static void FaceIronCombToShelfViewer(GameObject inst, string relicId)
+        {
+            if (inst == null || relicId != "iron_comb") return;
+            inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * inst.transform.localRotation;
+        }
+
         public static void ApplyIronCombShelfTint(GameObject inst, string relicId)
         {
             if (inst == null || relicId != "iron_comb") return;
