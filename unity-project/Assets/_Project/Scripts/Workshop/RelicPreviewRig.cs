@@ -314,6 +314,8 @@ namespace ForgeTax.Workshop
 
             // Subtle emissive lift via MPB so dark iron relics pop clearly on dark 2D cards (zero material leaks)
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            // v25 review: ghost goods (gold ticket_great etc.) blew out to near-white; skip the emissive lift for them.
+            if (!isGhost)
             foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;

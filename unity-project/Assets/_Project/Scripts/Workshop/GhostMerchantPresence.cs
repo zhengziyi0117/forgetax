@@ -162,12 +162,87 @@ namespace ForgeTax.Workshop
                 }
             }
 
+            ApplyGhostBodyPolish();
+
             if (_eerieLight != null)
             {
                 _targetLightIntensity = _eerieLight.intensity > 0.05f ? Mathf.Min(_eerieLight.intensity, 2.4f) : 2.0f;
             }
 
             _initialized = _ghostRoot != null || _eerieLightGo != null || _signCanvasGo != null;
+        }
+
+
+        // ---- v25 review fixes: translucent cloak + black face hole only (ref_05_ghost_merchant) ----
+        private static Material _ghostCloakMat;
+        private static Material _ghostFaceMat;
+
+        /// <summary>
+        /// Runtime-only restyle of the ghost merchant body: the OBJ "pack" group (painted dark wood by
+        /// WorkshopArtStylePreset) and the legacy black capsule GhostCorner_Cloak are hidden; the cloak
+        /// gets a shared translucent cyan-white ghost material; the hood face void is pitch black.
+        /// </summary>
+        public void ApplyGhostBodyPolish()
+        {
+            if (_ghostRoot == null) return;
+            foreach (Transform t in _ghostRoot.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null) continue;
+                string n = t.name.ToLowerInvariant();
+                if (t.name == "GhostCorner_Cloak")
+                {
+                    Renderer cr = t.GetComponent<Renderer>();
+                    if (cr != null && cr.enabled) cr.enabled = false;
+                    continue;
+                }
+                Renderer r = t.GetComponent<Renderer>();
+                if (r == null) continue;
+                if (n == "pack")
+                {
+                    if (r.enabled) r.enabled = false;
+                    continue;
+                }
+                if (n.Contains("hoodfacevoid") || n.Contains("hood_void"))
+                {
+                    if (_ghostFaceMat == null)
+                    {
+                        Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+                        if (unlit == null) unlit = Shader.Find("Unlit/Color");
+                        _ghostFaceMat = new Material(unlit) { name = "Mat_GhostFaceVoid_v25" };
+                        if (_ghostFaceMat.HasProperty("_BaseColor")) _ghostFaceMat.SetColor("_BaseColor", Color.black);
+                        if (_ghostFaceMat.HasProperty("_Color")) _ghostFaceMat.SetColor("_Color", Color.black);
+                    }
+                    if (r.sharedMaterial != _ghostFaceMat) r.sharedMaterial = _ghostFaceMat;
+                    r.SetPropertyBlock(null);
+                    SyncFadeEntry(r);
+                    continue;
+                }
+                if (n == "cloak")
+                {
+                    if (_ghostCloakMat == null)
+                    {
+                        Shader gs = Shader.Find("ForgeTax/GhostTranslucent");
+                        if (gs == null) gs = Shader.Find("Universal Render Pipeline/Lit");
+                        _ghostCloakMat = new Material(gs) { name = "Mat_GhostCloak_v25" };
+                        _ghostCloakMat.renderQueue = 3000;
+                        Color cloak = new Color(0.62f, 0.84f, 0.90f, 0.32f);
+                        if (_ghostCloakMat.HasProperty("_BaseColor")) _ghostCloakMat.SetColor("_BaseColor", cloak);
+                        if (_ghostCloakMat.HasProperty("_Color")) _ghostCloakMat.SetColor("_Color", cloak);
+                        if (_ghostCloakMat.HasProperty("_RimColor")) _ghostCloakMat.SetColor("_RimColor", new Color(0.70f, 0.92f, 1.0f, 1f));
+                    }
+                    if (r.sharedMaterial != _ghostCloakMat) r.sharedMaterial = _ghostCloakMat;
+                    SyncFadeEntry(r);
+                }
+            }
+        }
+
+        private void SyncFadeEntry(Renderer r)
+        {
+            int idx = _ghostRenderers.IndexOf(r);
+            if (idx < 0 || r.sharedMaterial == null) return;
+            Material m = r.sharedMaterial;
+            if (m.HasProperty(BaseColorId)) { _rendererColorPropIds[idx] = BaseColorId; _rendererBaseColors[idx] = m.GetColor(BaseColorId); }
+            else if (m.HasProperty(ColorId)) { _rendererColorPropIds[idx] = ColorId; _rendererBaseColors[idx] = m.GetColor(ColorId); }
         }
 
         private static bool IsUnderPlaceholder(Transform tr, Transform root)

@@ -1824,6 +1824,9 @@ namespace ForgeTax.Editor
             void Snap(string fileName)
             {
                 Canvas.ForceUpdateCanvases();
+                // Render twice: in edit-mode batch capture the screen-space UI is drawn from the previous canvas
+                // update, so a single render shows the hover pill one update late.
+                mainCam.Render();
                 mainCam.Render();
                 RenderTexture prev = RenderTexture.active;
                 RenderTexture.active = rt;

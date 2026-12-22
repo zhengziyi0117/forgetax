@@ -49,6 +49,14 @@ namespace ForgeTax.Workshop
         private readonly Coroutine[] _popRoutines = new Coroutine[MaxEquippedDisplaySlots];
         private readonly GameObject[] _persistentTopPads = new GameObject[3];
         private const float ShelfRelicExtent = 0.50f; // larger on-shelf display so claimed relics read clearly
+        // v25 review: iron_comb is wide and low; scale it so its width nearly fills the 0.46 m stone pad and its
+        // teeth read clearly (relative to the pad, like the relics in ref_04_relic).
+        private const float ShelfIronCombExtent = 0.80f;
+
+        private static float ShelfExtentFor(string relicId)
+        {
+            return relicId == "iron_comb" ? ShelfIronCombExtent : ShelfRelicExtent;
+        }
         private GameObject _creditStandExtensionRoot;
         private Light _topShelfLight;
         private Light _botShelfLight;
@@ -73,6 +81,7 @@ namespace ForgeTax.Workshop
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
             CaptureBasePositions();
             EnsureEquippedShelfBuilt();
+            ApplyShelfPolish();
         }
 
 
@@ -168,6 +177,74 @@ namespace ForgeTax.Workshop
             }
             if (anchor != null) anchor.localScale = Vector3.one;
             _popRoutines[slotIndex] = null;
+        }
+
+
+        // ---- v25 review fixes: reddish post top -> shelf wood colour; 抽签表 cells show × / + ----
+        private bool _shelfPolishDone;
+        private static MaterialPropertyBlock _shelfPolishMpb;
+
+        private bool _postRTrimmed;
+        private void ApplyShelfPolish()
+        {
+            if (_shelfPolishDone) return;
+            Transform post = transform.Find("RelicShelf_PostR");
+            Transform plank = transform.Find("RelicShelf_TopPlank");
+            if (post != null && plank != null)
+            {
+                Renderer postR = post.GetComponent<Renderer>();
+                Renderer plankR = plank.GetComponent<Renderer>();
+                if (postR != null && plankR != null && plankR.sharedMaterial != null)
+                {
+                    // share the plank's wood material, and neutralise any warm tint via MPB
+                    postR.sharedMaterial = plankR.sharedMaterial;
+                    if (_shelfPolishMpb == null) _shelfPolishMpb = new MaterialPropertyBlock();
+                    plankR.GetPropertyBlock(_shelfPolishMpb);
+                    postR.SetPropertyBlock(_shelfPolishMpb);
+                }
+                // The post top sticks out above the top plank and its lit top face reads reddish.
+                // Lower it at runtime so it ends flush with the plank top (scene untouched).
+                if (plank != null && !_postRTrimmed)
+                {
+                    _postRTrimmed = true;
+                    float plankTop = plank.localPosition.y + plank.localScale.y * 0.5f;
+                    float postBottom = post.localPosition.y - post.localScale.y * 0.5f;
+                    float postTop = post.localPosition.y + post.localScale.y * 0.5f;
+                    if (postTop > plankTop + 0.001f)
+                    {
+                        float newH = plankTop - postBottom;
+                        Vector3 sc = post.localScale; sc.y = newH; post.localScale = sc;
+                        Vector3 lp = post.localPosition; lp.y = postBottom + newH * 0.5f; post.localPosition = lp;
+                    }
+                }
+            }
+
+            Transform lots = transform.Find("DrawLotsChart_Canvas");
+            if (lots != null)
+            {
+                // Reference ref_04_relic: 破坏 ends with red ×, other rows end with green + marks.
+                string[] marks =
+                {
+                    "□□□□□<color=#B8322A>×</color><color=#B8322A>×</color><color=#B8322A>×</color><color=#B8322A>×</color>",
+                    "□□<color=#2E8B57>＋</color>",
+                    "□□□□□<color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color>",
+                    "□□□□□□□□□□□□<color=#2E8B57>＋</color>",
+                    "□□<color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color>",
+                };
+                for (int r = 0; r < marks.Length; r++)
+                {
+                    Transform row = lots.Find("LotRow_" + r);
+                    UnityEngine.UI.Text t = row != null ? row.GetComponent<UnityEngine.UI.Text>() : null;
+                    if (t == null || string.IsNullOrEmpty(t.text) || t.text.Contains("<color")) continue;
+                    string src = t.text;
+                    int first = src.IndexOf('□');
+                    int last = src.LastIndexOf('□');
+                    if (first < 0) continue;
+                    t.supportRichText = true;
+                    t.text = src.Substring(0, first) + marks[r] + src.Substring(last + 1);
+                }
+            }
+            _shelfPolishDone = post != null || lots != null;
         }
 
         private void EnsureEquippedShelfBuilt()
@@ -307,6 +384,7 @@ namespace ForgeTax.Workshop
             if (engine == null) return;
             CaptureBasePositions();
             EnsureEquippedShelfBuilt();
+            ApplyShelfPolish();
 
             _activeChoice = engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
 
@@ -410,12 +488,13 @@ namespace ForgeTax.Workshop
                 {
                     _equippedRelicIds[i] = relicId;
                     ClearAnchorChildren(_equippedModelAnchors[i]);
-                    GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, _equippedModelAnchors[i], ShelfRelicExtent);
+                    GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, _equippedModelAnchors[i], ShelfExtentFor(relicId));
                     if (inst != null)
                     {
                         float padTopWorldY = GetSlotWorldPosition(i).y;
                         RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
-                        RelicModelLibrary.NormalizeAndSeat(inst, padTopWorldY, ShelfRelicExtent);
+                        RelicModelLibrary.NormalizeAndSeat(inst, padTopWorldY, ShelfExtentFor(relicId));
+                        RelicModelLibrary.ApplyIronCombShelfTint(inst, relicId);
                     }
                 }
 
@@ -467,7 +546,7 @@ namespace ForgeTax.Workshop
             MeshFilter selfMf = anchor.GetComponent<MeshFilter>();
             if (selfMf != null) selfMf.sharedMesh = null;
 
-            GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, anchor, ShelfRelicExtent);
+            GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, anchor, ShelfExtentFor(relicId));
             if (inst == null) return;
 
             Renderer first = inst.GetComponentInChildren<Renderer>(true);
@@ -476,7 +555,8 @@ namespace ForgeTax.Workshop
 
             float padTopY = ResolveStarterPadTopY(slot, anchor);
             RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
-            RelicModelLibrary.NormalizeAndSeat(inst, padTopY, ShelfRelicExtent);
+            RelicModelLibrary.NormalizeAndSeat(inst, padTopY, ShelfExtentFor(relicId));
+            RelicModelLibrary.ApplyIronCombShelfTint(inst, relicId);
         }
 
         private float ResolveStarterPadTopY(int slot, Transform anchor)
