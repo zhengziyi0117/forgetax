@@ -46,6 +46,8 @@ namespace ForgeTax.Editor
         [MenuItem("ForgeTax/Run Track 1 Physical Loop & Anti-Stuck Probe (v20)")]
         public static void RunProbe()
         {
+            PlayerPrefs.DeleteKey("ForgeTax_OnboardingDone_v26");
+            PlayerPrefs.Save();
             _pass = _fail = 0;
             Log.Length = 0;
             ForgeGameController.TestSimulateHardwarePress = false;
@@ -122,8 +124,9 @@ namespace ForgeTax.Editor
             hud.relicInspectTakeButton.onClick.Invoke();
             Check(engine.State.Relics.Count == 1 && !ctrl.NeedsStarterRelicChoice(),
                 $"Starter relic picked (relics={engine.State.Relics.Count})");
-            Check(hud.starterHintBannerText != null && hud.starterHintBannerText.text.Contains("剑架"),
-                $"Top guidance points to Sword Rack (text='{hud.starterHintBannerText?.text}')");
+            // v26: persistent top banner removed; step + approach hint replace it.
+            Check(hud.GetDay1OnboardingStep(engine) == 2,
+                $"Top guidance step points to Sword Rack (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(2)}')");
 
             // ---------------- 4. Walk to Sword Rack -> 拿起铁剑 ----------------
             var rackWi = GameObject.Find("Station_SwordRack")?.GetComponent<WorkshopInteractable>();
@@ -136,8 +139,8 @@ namespace ForgeTax.Editor
                 $"After SwordRack pickup: SwordLocation == InPlayerHand (actual={ctrl.SwordLocation})");
             Check(ctrl.HeldSwordVisual != null && ctrl.HeldSwordVisual.IsVisible,
                 "FirstPersonHeldSword is VISIBLE in player's right hand");
-            Check(hud.starterHintBannerText != null && hud.starterHintBannerText.text.Contains("铁砧"),
-                $"Top guidance points to Anvil (text='{hud.starterHintBannerText?.text}')");
+            Check(hud.GetDay1OnboardingStep(engine) == 3 || hud.GetDay1OnboardingStep(engine) == 4,
+                $"Top guidance step points to Anvil (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(hud.GetDay1OnboardingStep(engine))}')");
 
             // ---------------- 8. Walk to Furnace -> 熔炉加热 ----------------
             var furnaceWi = GameObject.Find("Furnace_InteractHit")?.GetComponent<WorkshopInteractable>();
@@ -339,39 +342,49 @@ namespace ForgeTax.Editor
             Check(hud.toastText != null && hud.toastText.gameObject.activeSelf && hud.toastText.text.Contains("已重新开始第 1 天"),
                 $"Restart shows visual Toast confirmation (actual='{hud.toastText?.text}')");
 
-            // ---------------- 13. v21 Day 1 5-Step Onboarding Progression (Steps 1 -> 2 -> 3 -> 4 -> 5 -> Done) ----------------
-            Check(hud.GetDay1OnboardingStep(engine) == 1 && hud.starterHintBannerText.text.StartsWith("[1/5]"),
-                $"Onboarding Step 1 active after restart (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+            // ---------------- 13. v26 Day 1 immersive onboarding Progression (Steps 1 -> 2 -> 3 -> 4 -> 5 -> Done) ----------------
+            // Prior probe steps already rang the Day-1 bell (onboarding_done). Clear the flag to exercise the first-time path.
+            PlayerPrefs.DeleteKey("ForgeTax_OnboardingDone_v26");
+            PlayerPrefs.Save();
+            ctrl.UpdateOnboardingGuidanceVisuals();
+            Check(hud.GetDay1OnboardingStep(engine) == 1,
+                $"Onboarding Step 1 active after restart (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(1)}')");
             Check(hoverCtrl.IsBeaconVisible, "Warm-gold pulsing diamond beacon visible on Day 1 Step 1");
 
             // Step 1 -> 2: pick starter relic
             ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
-            Check(hud.GetDay1OnboardingStep(engine) == 2 && hud.starterHintBannerText.text.StartsWith("[2/5]"),
-                $"Onboarding Step 2 active after starter relic (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+            ctrl.UpdateOnboardingGuidanceVisuals();
+            Check(hud.GetDay1OnboardingStep(engine) == 2,
+                $"Onboarding Step 2 active after starter relic (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(2)}')");
 
             // Step 2 -> 3: pick up sword from rack
             ctrl.SetContextualTargetsForTest(rackWi, rackWi);
             hud.primaryActionButton.onClick.Invoke();
-            Check(hud.GetDay1OnboardingStep(engine) == 3 && hud.starterHintBannerText.text.StartsWith("[3/5]"),
-                $"Onboarding Step 3 active after picking up sword (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+            ctrl.UpdateOnboardingGuidanceVisuals();
+            Check(hud.GetDay1OnboardingStep(engine) == 3,
+                $"Onboarding Step 3 active after picking up sword (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(3)}')");
 
             // Step 3 -> 4: place sword on anvil
             ctrl.SetContextualTargetsForTest(anvilWi, anvilWi);
             hud.primaryActionButton.onClick.Invoke();
-            Check(hud.GetDay1OnboardingStep(engine) == 4 && hud.starterHintBannerText.text.StartsWith("[4/5]"),
-                $"Onboarding Step 4 active after placing sword on anvil (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+            ctrl.UpdateOnboardingGuidanceVisuals();
+            Check(hud.GetDay1OnboardingStep(engine) == 4,
+                $"Onboarding Step 4 active after placing sword on anvil (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(4)}')");
 
             // Forge 1 strike & pick up sword -> Step 5
             ctrl.ExecuteSingleForgeStrike();
             ctrl.OnPickUpSwordFromAnvil();
-            Check(hud.GetDay1OnboardingStep(engine) == 5 && hud.starterHintBannerText.text.StartsWith("[5/5]"),
-                $"Onboarding Step 5 active after forging & picking up sword (step={hud.GetDay1OnboardingStep(engine)}, text='{hud.starterHintBannerText.text}')");
+            ctrl.UpdateOnboardingGuidanceVisuals();
+            Check(hud.GetDay1OnboardingStep(engine) == 5,
+                $"Onboarding Step 5 active after forging & picking up sword (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(5)}')");
 
             // Place on Dragon Altar & ring bell -> Day 2, onboarding complete (Step 0) & beacon hidden
             ctrl.OnPlaceSwordOnAltar();
             ctrl.OnRingBellClicked();
+            ctrl.UpdateOnboardingGuidanceVisuals();
             Check(engine.State.Day == 2 && hud.GetDay1OnboardingStep(engine) == 0 && !hoverCtrl.IsBeaconVisible,
                 $"Day 1 tribute completes onboarding and hides beacon (day={engine.State.Day}, step={hud.GetDay1OnboardingStep(engine)}, beacon={hoverCtrl.IsBeaconVisible})");
+            Check(MinimalHudController.IsOnboardingDone(), "v26 onboarding_done flag persisted after Day 1 tribute");
 
             // ---------------- 14. v21 EndRunModal (Game Over) Restart with Time.timeScale == 0 ----------------
             engine.State.GameOver = true;
@@ -547,6 +560,7 @@ namespace ForgeTax.Editor
             RunV24TrackAChecks(ctrl, engine, camRig, anvilVis);
             RunV24UnifiedContractChecks(ctrl, engine, camRig, hud, anvilVis);
             RunV25RelicChecks(ctrl, engine, camRig, hud);
+            RunV26UiChecks(ctrl, engine, hud);
             RunV25kCombViewChecks(ctrl, camRig);
             RunV25lCombMaterialChecks(ctrl, camRig);
 
@@ -2356,6 +2370,355 @@ namespace ForgeTax.Editor
             hudCanvas.worldCamera = origCam;
             hudCanvas.planeDistance = origPlane;
             UnityEngine.Object.DestroyImmediate(rt);
+        }
+
+        #endregion
+
+
+        #region v26 UI Interaction (right-thumb column + immersive onboarding)
+
+        private static void RunV26UiChecks(ForgeGameController ctrl, ForgeEngine engine, MinimalHudController hud)
+        {
+            try
+            {
+                string projRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                var psi = new System.Diagnostics.ProcessStartInfo("git", "rev-parse --short HEAD")
+                {
+                    WorkingDirectory = projRoot,
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false
+                };
+                using (var p = System.Diagnostics.Process.Start(psi))
+                {
+                    string rev = p.StandardOutput.ReadToEnd().Trim();
+                    p.WaitForExit();
+                    Info($"v26 git HEAD={rev}");
+                }
+            }
+            catch (System.Exception ex) { Info("v26 git rev failed: " + ex.Message); }
+
+            PlayerPrefs.DeleteKey("ForgeTax_OnboardingDone_v26");
+            PlayerPrefs.Save();
+
+            hud.Bind(ctrl);
+            hud.ApplySafeArea();
+            LayoutRightThumbAsserts(hud);
+
+            MinimalHudController.MarkOnboardingDone();
+            Check(string.IsNullOrEmpty(InvokeGuidance(hud, engine)), "v26 GetObjectiveGuidanceText empty when onboarding done");
+            PlayerPrefs.DeleteKey("ForgeTax_OnboardingDone_v26");
+            PlayerPrefs.Save();
+
+            ctrl.OnRestartRunClicked();
+            engine = ctrl.Engine;
+            string g = InvokeGuidance(hud, engine);
+            Check(!string.IsNullOrEmpty(g), $"v26 Day1 guidance non-empty (got '{g}')");
+            Check(!g.Contains("[") && !g.Contains("/5") && !g.Contains("西墙") && !g.Contains("南墙"),
+                $"v26 Day1 guidance has no counter/direction words (got '{g}')");
+
+            if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
+                ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            ctrl.OnPickUpSwordFromRack();
+            WorkshopInteractable altar = null;
+            foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                if (wi.kind == InteractableKind.DragonAltar) { altar = wi; break; }
+            if (altar != null)
+            {
+                ctrl.SetContextualTargetsForTest(altar, altar);
+                hud.SetContextualTarget(altar, altar, engine);
+                hud.Refresh(engine, default);
+                bool primaryPlace = hud.primaryActionButton != null && hud.primaryActionButton.gameObject.activeSelf
+                    && hud.primaryActionLabel != null && hud.primaryActionLabel.text.Contains("放上贡台");
+                bool secondaryIsBell = hud.secondaryActionButton != null && hud.secondaryActionButton.gameObject.activeSelf
+                    && hud.secondaryActionLabel != null && hud.secondaryActionLabel.text.Contains("敲钟");
+                Check(primaryPlace && !secondaryIsBell,
+                    $"v26 altar holding sword: A=放上贡台 and B is not 敲钟 (A='{hud.primaryActionLabel?.text}', B active={hud.secondaryActionButton?.gameObject.activeSelf}, B='{hud.secondaryActionLabel?.text}')");
+            }
+            else
+            {
+                Check(false, "v26 altar interactable missing");
+            }
+
+            hud.UpdateEdgeDirectionArrows(true, -80f);
+            Check(hud.leftTurnArrow == null || !hud.leftTurnArrow.activeSelf, "v26 LeftTurnArrow stays hidden");
+            Check(hud.rightTurnArrow == null || !hud.rightTurnArrow.activeSelf, "v26 RightTurnArrow stays hidden");
+        }
+
+        private static string InvokeGuidance(MinimalHudController hud, ForgeEngine engine)
+        {
+            var mi = typeof(MinimalHudController).GetMethod("GetObjectiveGuidanceText",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (mi == null) return "<missing>";
+            bool needStarter = engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
+            return mi.Invoke(hud, new object[] { engine, needStarter }) as string ?? string.Empty;
+        }
+
+        private static void LayoutRightThumbAsserts(MinimalHudController hud)
+        {
+            hud.ApplySafeArea();
+            RectTransform bar = hud.bottomActionBarRect;
+            Check(bar != null, "v26 bottomActionBarRect present");
+            if (bar == null) return;
+            Check(bar.anchoredPosition.y >= 179f,
+                $"v26 action column y ~= 180+bottomInset (y={bar.anchoredPosition.y})");
+            Check(bar.sizeDelta.x <= 220f, $"v26 action column width is thumb-sized not 650-row (w={bar.sizeDelta.x})");
+
+            void CheckBtn(UnityEngine.UI.Button btn, string name, float expectH, float expectBottomY)
+            {
+                if (btn == null) { Check(false, $"v26 {name} missing"); return; }
+                RectTransform rt = btn.GetComponent<RectTransform>();
+                Check(rt != null && Mathf.Abs(rt.sizeDelta.y - expectH) < 1f,
+                    $"v26 {name} height {expectH} (got {rt?.sizeDelta.y})");
+                Check(rt != null && Mathf.Abs(rt.anchoredPosition.y - expectBottomY) < 1f,
+                    $"v26 {name} bottomY {expectBottomY} (got {rt?.anchoredPosition.y})");
+                Check(rt != null && Mathf.Abs(rt.sizeDelta.x - 208f) < 1f,
+                    $"v26 {name} width 208 (got {rt?.sizeDelta.x})");
+            }
+            CheckBtn(hud.primaryActionButton, "A primary", 92f, 0f);
+            CheckBtn(hud.secondaryActionButton, "B secondary", 88f, 108f);
+            CheckBtn(hud.tertiaryActionButton, "C tertiary", 88f, 212f);
+
+            var dropField = typeof(MinimalHudController).GetField("_dropButtonRect",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            hud.SetDropButtonVisible(true);
+            RectTransform dropRt = dropField != null ? dropField.GetValue(hud) as RectTransform : null;
+            Check(dropRt != null, "v26 drop button rect created");
+            if (dropRt != null)
+            {
+                Check(Mathf.Abs(dropRt.sizeDelta.x - 160f) < 1f && Mathf.Abs(dropRt.sizeDelta.y - 88f) < 1f,
+                    $"v26 D drop size 160x88 (got {dropRt.sizeDelta})");
+                Check(dropRt.anchoredPosition.y >= 179f,
+                    $"v26 D drop y ~= 180 (got {dropRt.anchoredPosition.y})");
+                Check(dropRt.anchoredPosition.x < -200f,
+                    $"v26 D drop sits left of A (x={dropRt.anchoredPosition.x})");
+            }
+            hud.SetDropButtonVisible(false);
+        }
+
+        [MenuItem("ForgeTax/Verify/Capture v26 UI Shots")]
+        public static void CaptureV26UiShots()
+        {
+            const string shotDir = "/workspace/forge-fix-round/v26_ui_shots";
+            Directory.CreateDirectory(shotDir);
+
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
+            var ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>();
+            var hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>();
+            var camRig = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>();
+            var mainCam = camRig.GetComponentInChildren<Camera>(true);
+            var hudCanvas = hud.GetComponent<Canvas>();
+
+            PlayerPrefs.DeleteKey("ForgeTax_OnboardingDone_v26");
+            PlayerPrefs.Save();
+
+            void CaptureAt(int W, int H, string prefix)
+            {
+                RenderTexture rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32);
+                rt.Create();
+                RenderMode origMode = hudCanvas.renderMode;
+                Camera origCam = hudCanvas.worldCamera;
+                float origPlane = hudCanvas.planeDistance;
+                hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+                hudCanvas.worldCamera = mainCam;
+                hudCanvas.planeDistance = 0.35f;
+                mainCam.targetTexture = rt;
+                mainCam.aspect = (float)W / H;
+
+                void Snap(string fileName)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    mainCam.Render();
+                    mainCam.Render();
+                    RenderTexture prev = RenderTexture.active;
+                    RenderTexture.active = rt;
+                    Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                    tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                    tex.Apply();
+                    RenderTexture.active = prev;
+                    byte[] jpg = tex.EncodeToJPG(85);
+                    UnityEngine.Object.DestroyImmediate(tex);
+                    string outPath = Path.Combine(shotDir, fileName);
+                    File.WriteAllBytes(outPath, jpg);
+                    Debug.Log($"[V26Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
+                }
+
+                var engine = new ForgeEngine(new SystemRng(42));
+                hud.Bind(ctrl);
+                hud.ApplySafeArea();
+                ctrl.InitializeForProbe(engine);
+                RelicPreviewRig.BindPreviewProvider();
+                hud.HideMainMenu();
+                if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                if (hud.leftTurnArrow != null) hud.leftTurnArrow.SetActive(false);
+                if (hud.rightTurnArrow != null) hud.rightTurnArrow.SetActive(false);
+
+                ctrl.OnRestartRunClicked();
+                engine = ctrl.Engine;
+                camRig.transform.position = new Vector3(0.1f, 1.55f, 0.2f);
+                camRig.LookAtWorldPointImmediate(new Vector3(0.1f, 1.55f, 2.5f));
+                ctrl.SetContextualTargetsForTest(null, null);
+                hud.SetContextualTarget(null, null, engine);
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.starterHintBanner != null) hud.starterHintBanner.SetActive(false);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "01_roam_no_buttons_no_banner.jpg");
+
+                WorkshopInteractable starter = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.StarterRelic) { starter = wi; break; }
+                camRig.transform.position = new Vector3(-1.6f, 1.55f, 1.2f);
+                camRig.LookAtWorldPointImmediate(new Vector3(-3.4f, 1.6f, 1.35f));
+                ctrl.UpdateOnboardingGuidanceVisuals();
+                if (starter != null)
+                {
+                    ctrl.SetContextualTargetsForTest(starter, starter);
+                    hud.SetContextualTarget(starter, starter, engine);
+                }
+                hud.ShowApproachHint(1, new Vector2(80f, 40f));
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "02_day1_starter_beacon_hint.jpg");
+
+                if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
+                    ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+
+                WorkshopInteractable rack = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.SwordRack) { rack = wi; break; }
+                camRig.transform.position = new Vector3(-1.5f, 1.55f, -1.2f);
+                camRig.LookAtWorldPointImmediate(new Vector3(-3.5f, 1.55f, -1.45f));
+                ctrl.SetContextualTargetsForTest(rack, rack);
+                hud.SetContextualTarget(rack, rack, engine);
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "03_sword_rack_pickup.jpg");
+
+                ctrl.OnPickUpSwordFromRack();
+                ctrl.OnDropSwordToFloorClicked();
+                WorkshopInteractable floor = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.FloorSword) { floor = wi; break; }
+                if (floor != null)
+                {
+                    camRig.transform.position = new Vector3(floor.transform.position.x + 1.2f, 1.45f, floor.transform.position.z + 1.2f);
+                    camRig.LookAtWorldPointImmediate(floor.transform.position + Vector3.up * 0.4f);
+                    ctrl.SetContextualTargetsForTest(floor, floor);
+                    hud.SetContextualTarget(floor, floor, engine);
+                    hud.Refresh(engine, camRig.CurrentStation);
+                }
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "04_floor_pickup.jpg");
+
+                if (floor != null) ctrl.OnPickUpFloorSword(floor.swordId);
+                else ctrl.OnPickUpSwordFromRack();
+
+                WorkshopInteractable anvil = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.Anvil) { anvil = wi; break; }
+                ctrl.OnPlaceSwordOnAnvil();
+                camRig.transform.position = new Vector3(-0.2f, 1.55f, 0.6f);
+                camRig.LookAtWorldPointImmediate(new Vector3(-0.74f, 1.35f, 2.48f));
+                ctrl.SetContextualTargetsForTest(anvil, anvil);
+                hud.SetContextualTarget(anvil, anvil, engine);
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "05_anvil_forge_buttons.jpg");
+
+                ctrl.OnPickUpSwordFromAnvil();
+                WorkshopInteractable vend = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.VendingSlot || wi.kind == InteractableKind.VendingInsert)
+                    { vend = wi; break; }
+                camRig.transform.position = new Vector3(0.6f, 1.55f, -0.4f);
+                camRig.LookAtWorldPointImmediate(new Vector3(2.6f, 1.45f, -2.8f));
+                if (vend != null)
+                {
+                    ctrl.SetContextualTargetsForTest(vend, vend);
+                    hud.SetContextualTarget(vend, vend, engine);
+                }
+                hud.SetDropButtonVisible(true);
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "06_vending_thumb_column.jpg");
+                hud.SetDropButtonVisible(false);
+
+                WorkshopInteractable relicSlot = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.EquippedRelicSlot) { relicSlot = wi; break; }
+                camRig.transform.position = new Vector3(-1.2f, 1.55f, 0.8f);
+                camRig.LookAtWorldPointImmediate(new Vector3(-3.4f, 1.7f, 1.2f));
+                if (relicSlot != null)
+                {
+                    ctrl.SetContextualTargetsForTest(relicSlot, relicSlot);
+                    hud.SetContextualTarget(relicSlot, relicSlot, engine);
+                }
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "07_relic_shelf_buttons.jpg");
+
+                WorkshopInteractable altar = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.DragonAltar) { altar = wi; break; }
+                camRig.transform.position = new Vector3(0.5f, 1.55f, -1.2f);
+                camRig.LookAtWorldPointImmediate(new Vector3(1.5f, 1.5f, -3.1f));
+                if (altar != null)
+                {
+                    ctrl.SetContextualTargetsForTest(altar, altar);
+                    hud.SetContextualTarget(altar, altar, engine);
+                }
+                hud.SetDropButtonVisible(true);
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "08a_altar_holding_sword.jpg");
+
+                ctrl.OnPlaceSwordOnAltar();
+                if (altar != null)
+                {
+                    ctrl.SetContextualTargetsForTest(altar, altar);
+                    hud.SetContextualTarget(altar, altar, engine);
+                }
+                hud.SetDropButtonVisible(false);
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "08b_altar_sword_placed.jpg");
+
+                WorkshopInteractable furnace = null;
+                foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>())
+                    if (wi.kind == InteractableKind.Furnace) { furnace = wi; break; }
+                camRig.transform.position = new Vector3(-1.0f, 1.55f, 1.0f);
+                camRig.LookAtWorldPointImmediate(new Vector3(-2.8f, 1.4f, 2.6f));
+                if (furnace != null)
+                {
+                    ctrl.SetContextualTargetsForTest(furnace, furnace);
+                    hud.SetContextualTarget(furnace, furnace, engine);
+                }
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                Snap(prefix + "09_disabled_furnace_button.jpg");
+
+                MinimalHudController.MarkOnboardingDone();
+                engine.State.Day = 2;
+                ctrl.SetContextualTargetsForTest(null, null);
+                hud.SetContextualTarget(null, null, engine);
+                ctrl.UpdateOnboardingGuidanceVisuals();
+                hud.Refresh(engine, camRig.CurrentStation);
+                if (hud.starterHintBanner != null) hud.starterHintBanner.SetActive(false);
+                if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+                camRig.transform.position = new Vector3(0.1f, 1.55f, 0.2f);
+                camRig.LookAtWorldPointImmediate(new Vector3(0.1f, 1.55f, 2.5f));
+                Snap(prefix + "11_day2_no_guidance.jpg");
+
+                mainCam.targetTexture = null;
+                hudCanvas.renderMode = origMode;
+                hudCanvas.worldCamera = origCam;
+                hudCanvas.planeDistance = origPlane;
+                UnityEngine.Object.DestroyImmediate(rt);
+            }
+
+            CaptureAt(1600, 720, "v26_20x9_");
+            CaptureAt(1560, 720, "v26_19p5x9_");
+            Debug.Log("[V26Shots] All captures complete in " + shotDir);
         }
 
         #endregion

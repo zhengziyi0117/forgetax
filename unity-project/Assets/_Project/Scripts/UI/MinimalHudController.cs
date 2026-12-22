@@ -283,6 +283,7 @@ namespace ForgeTax.UI
         public Button endRunRestartButton;
 
         private const string AudioMutedPrefsKey = "ForgeTax_AudioMuted";
+        private const string OnboardingDonePrefsKey = "ForgeTax_OnboardingDone_v26";
         public static MinimalHudController Instance { get; private set; }
         public static bool AudioMuted { get; private set; }
         public static event Action<bool> OnAudioMutedChanged;
@@ -351,6 +352,18 @@ namespace ForgeTax.UI
         private Text _dropButtonLabel;
         private RectTransform _dropButtonRect;
         private bool _dropButtonVisible;
+        private bool _rightThumbLayoutApplied;
+        private float _idleSeconds;
+        private float _fallbackBannerUntil;
+        private int _lastApproachHintStep = -1;
+        private float _approachHintUntil;
+        private GameObject _approachHintRoot;
+        private Text _approachHintText;
+        private GameObject _edgeDiamondRoot;
+        private RectTransform _edgeDiamondRect;
+        private Text _edgeDiamondLabel;
+        private float _offscreenSeconds;
+        private Image _cornerStripBg;
         private Button _returnToMenuButton;
         private Button _relicStripButton;
         private bool _runtimeUiReady;
@@ -438,6 +451,7 @@ namespace ForgeTax.UI
             Add(menuButton); Add(menuButtonRect); Add(topCornerStripRect); Add(stationLabelRect); AddGo(starterHintBanner);
             Add(topBannerRect); if (topBannerRect != null && topBannerRect.parent != null && topBannerRect.parent != transform) AddGo(topBannerRect.parent.gameObject); Add(virtualJoystickRect); Add(floatingJoystickZone); Add(crosshairImage); Add(crosshairRect);
             Add(bottomActionBarRect); Add(relicActionBarRect); AddGo(aimPromptRoot); AddGo(leftTurnArrow); AddGo(rightTurnArrow);
+            AddGo(_edgeDiamondRoot); AddGo(_approachHintRoot);
             AddGo(_dropButton != null ? _dropButton.gameObject : null);
             AddGo(relicInspectCard); // NOTE: SwordInfoOverlay lives on the HUD canvas object itself — never deactivate it (that hides the whole canvas).
             if (toastText != null) AddGo(toastText.gameObject);
@@ -532,18 +546,22 @@ namespace ForgeTax.UI
         {
             if (_dropButton != null)
             {
-                StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 48f);
+                StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 88f);
+                // Low-sat dark red outline to reduce mis-taps (design §2.7 / §2.8).
+                Outline dropOutline = _dropButton.GetComponent<Outline>();
+                if (dropOutline != null) dropOutline.effectColor = new Color(0.55f, 0.18f, 0.16f, 0.9f);
                 return;
             }
 
             GameObject go = new GameObject("DropToFloorBtn", typeof(RectTransform));
             go.transform.SetParent(transform, false);
             _dropButtonRect = go.GetComponent<RectTransform>();
-            _dropButtonRect.anchorMin = new Vector2(0f, 0f);
-            _dropButtonRect.anchorMax = new Vector2(0f, 0f);
-            _dropButtonRect.pivot = new Vector2(0f, 0f);
-            _dropButtonRect.anchoredPosition = new Vector2(24f, 220f);
-            _dropButtonRect.sizeDelta = new Vector2(168f, 52f);
+            // v26 D slot: left of A, right-thumb column (anchor/pivot bottom-right).
+            _dropButtonRect.anchorMin = new Vector2(1f, 0f);
+            _dropButtonRect.anchorMax = new Vector2(1f, 0f);
+            _dropButtonRect.pivot = new Vector2(1f, 0f);
+            _dropButtonRect.anchoredPosition = new Vector2(-288f, 180f);
+            _dropButtonRect.sizeDelta = new Vector2(160f, 88f);
 
             Image bg = go.AddComponent<Image>();
             bg.color = SecondaryForgeFill;
@@ -567,7 +585,9 @@ namespace ForgeTax.UI
             _dropButtonLabel.raycastTarget = false;
             _dropButtonLabel.text = ForgeUiText.DropToFloor;
 
-            StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 48f);
+            StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 88f);
+            Outline outline = _dropButton.GetComponent<Outline>();
+            if (outline != null) outline.effectColor = new Color(0.55f, 0.18f, 0.16f, 0.9f);
             go.SetActive(_dropButtonVisible);
         }
 
@@ -799,13 +819,69 @@ namespace ForgeTax.UI
 
         private void StyleWorkshopActionButtons()
         {
-            StylePrimaryForgeButton(primaryActionButton, primaryActionLabel, minHeight: 56f);
-            StyleSecondaryForgeButton(secondaryActionButton, secondaryActionLabel, minHeight: 48f);
-            StyleSecondaryForgeButton(tertiaryActionButton, tertiaryActionLabel, minHeight: 48f);
-            StyleSecondaryForgeButton(cycleSwordButton, cycleSwordLabel, minHeight: 48f);
-            StyleSecondaryForgeButton(crystalBallActionButton, crystalBallActionLabel, minHeight: 48f);
-            StyleSecondaryForgeButton(discardAltarActionButton, discardAltarActionLabel, minHeight: 48f);
-            StylePrimaryForgeButton(relicInspectTakeButton, relicInspectTakeLabel, minHeight: 56f);
+            StylePrimaryForgeButton(primaryActionButton, primaryActionLabel, minHeight: 92f);
+            StyleSecondaryForgeButton(secondaryActionButton, secondaryActionLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(tertiaryActionButton, tertiaryActionLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(cycleSwordButton, cycleSwordLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(crystalBallActionButton, crystalBallActionLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(discardAltarActionButton, discardAltarActionLabel, minHeight: 88f);
+            StylePrimaryForgeButton(relicInspectTakeButton, relicInspectTakeLabel, minHeight: 92f);
+            if (primaryActionLabel != null) primaryActionLabel.fontSize = Mathf.Max(primaryActionLabel.fontSize, 26);
+            if (secondaryActionLabel != null) secondaryActionLabel.fontSize = Mathf.Max(secondaryActionLabel.fontSize, 22);
+            if (tertiaryActionLabel != null) tertiaryActionLabel.fontSize = Mathf.Max(tertiaryActionLabel.fontSize, 22);
+            LayoutRightThumbActionColumn();
+        }
+
+        /// <summary>
+        /// v26: restyle BottomActionBar as a right-thumb vertical column (A/B/C) instead of a flush bottom row.
+        /// </summary>
+        private void LayoutRightThumbActionColumn()
+        {
+            if (bottomActionBarRect != null)
+            {
+                bottomActionBarRect.anchorMin = new Vector2(1f, 0f);
+                bottomActionBarRect.anchorMax = new Vector2(1f, 0f);
+                bottomActionBarRect.pivot = new Vector2(1f, 0f);
+                // Tall enough for A+B+C (92+16+88+16+88 = 300) plus padding.
+                bottomActionBarRect.sizeDelta = new Vector2(208f, 320f);
+                // Clear any leftover Image that would paint a wide bar behind the column.
+                Image barBg = bottomActionBarRect.GetComponent<Image>();
+                if (barBg != null) barBg.color = new Color(0f, 0f, 0f, 0f);
+            }
+
+            // A bottom 0 (208x92), B bottom 108 (208x88), C bottom 212 (208x88) — relative to container.
+            LayoutThumbSlot(primaryActionButton, 0f, 208f, 92f);
+            LayoutThumbSlot(secondaryActionButton, 108f, 208f, 88f);
+            LayoutThumbSlot(tertiaryActionButton, 212f, 208f, 88f);
+            // cycleSword rarely used; park it on B slot geometry so it never sits in the old left row.
+            LayoutThumbSlot(cycleSwordButton, 108f, 208f, 88f);
+
+            if (relicActionBarRect != null)
+            {
+                relicActionBarRect.anchorMin = new Vector2(1f, 0f);
+                relicActionBarRect.anchorMax = new Vector2(1f, 0f);
+                relicActionBarRect.pivot = new Vector2(1f, 0f);
+                relicActionBarRect.sizeDelta = new Vector2(208f, 192f);
+                Image relicBg = relicActionBarRect.GetComponent<Image>();
+                if (relicBg != null) relicBg.color = new Color(0f, 0f, 0f, 0f);
+            }
+            // Crystal / discard stack into C and above-C within the relic column.
+            LayoutThumbSlot(crystalBallActionButton, 0f, 208f, 88f);
+            LayoutThumbSlot(discardAltarActionButton, 104f, 208f, 88f);
+
+            _rightThumbLayoutApplied = true;
+        }
+
+        private static void LayoutThumbSlot(Button btn, float bottomY, float width, float height)
+        {
+            if (btn == null) return;
+            RectTransform rt = btn.GetComponent<RectTransform>();
+            if (rt == null) return;
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = new Vector2(0f, bottomY);
+            rt.sizeDelta = new Vector2(width, height);
         }
 
         private static void StylePrimaryForgeButton(Button btn, Text label, float minHeight)
@@ -1183,16 +1259,43 @@ namespace ForgeTax.UI
             if (virtualJoystickRect != null)
                 if (virtualJoystick == null || !virtualJoystick.IsFloating)
                     virtualJoystickRect.anchoredPosition = new Vector2(210f + leftInset, 175f + bottomInset);
+            if (!_rightThumbLayoutApplied)
+                LayoutRightThumbActionColumn();
+
+            // v26 right-thumb column: container at (-(48+rightInset), 180+bottomInset).
             if (bottomActionBarRect != null)
-                bottomActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 22f + bottomInset);
+                bottomActionBarRect.anchoredPosition = new Vector2(-(48f + rightInset), 180f + bottomInset);
+            // Relic actions sit at C-slot height (bottomInset + 392).
             if (relicActionBarRect != null)
-                relicActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 104f + bottomInset);
+                relicActionBarRect.anchoredPosition = new Vector2(-(48f + rightInset), 392f + bottomInset);
             if (_dropButtonRect != null)
             {
-                // Sit above the floating joystick (left), clear of bottom-right action pills / thumb zone.
-                float joyClearance = (virtualJoystickRect != null) ? 210f : 175f;
-                _dropButtonRect.anchoredPosition = new Vector2(24f + leftInset, joyClearance + bottomInset);
+                // D slot: left of A by 32px (208 + 32 = 240), same baseline as A.
+                _dropButtonRect.anchoredPosition = new Vector2(-(48f + 240f + rightInset), 180f + bottomInset);
+                _dropButtonRect.sizeDelta = new Vector2(160f, 88f);
             }
+
+            // Toast sits above the thumb column / gesture bar.
+            if (toastText != null)
+            {
+                RectTransform toastRt = toastText.GetComponent<RectTransform>();
+                if (toastRt != null)
+                {
+                    toastRt.anchorMin = new Vector2(0.5f, 0f);
+                    toastRt.anchorMax = new Vector2(0.5f, 0f);
+                    toastRt.pivot = new Vector2(0.5f, 0f);
+                    toastRt.anchoredPosition = new Vector2(0f, 150f + bottomInset);
+                }
+            }
+
+            // Expand menu hit area without enlarging the visual glyph.
+            if (menuButtonRect != null)
+            {
+                menuButtonRect.sizeDelta = new Vector2(Mathf.Max(menuButtonRect.sizeDelta.x, 88f), Mathf.Max(menuButtonRect.sizeDelta.y, 88f));
+            }
+
+            // Soften the persistent top status strip (~30% more transparent).
+            WeakenCornerStrip();
 
             // Keep interactive HUD out of WeChat capsule zone (x >= canvasW - capsuleClear - 16, y <= 88).
             float capsuleClearRight = topRightOffset;
@@ -1460,13 +1563,13 @@ namespace ForgeTax.UI
                 case InteractableKind.StarterRelic:
                     return needStarter ? "初始遗物 · 点击查看" : string.Empty;
                 case InteractableKind.SwordRack:
-                    if (needStarter) return "西墙剑架 · 先挑初始遗物";
-                    return loc == SwordCarryLocation.InPlayerHand ? "西墙剑架 · 放回剑" : "西墙剑架 · 拿起剑";
+                    if (needStarter) return "剑架 · 先挑初始遗物";
+                    return loc == SwordCarryLocation.InPlayerHand ? "剑架 · 放回剑" : "剑架 · 拿起剑";
                 case InteractableKind.Anvil:
                     if (needStarter) return "铁砧 · 先挑初始遗物";
                     if (loc == SwordCarryLocation.InPlayerHand) return "铁砧 · 放上剑";
                     if (loc == SwordCarryLocation.OnAnvil) return "铁砧 · 挥锤锻造";
-                    return "铁砧 · 先去西墙剑架拿剑";
+                    return "铁砧 · 先拿起剑";
                 case InteractableKind.Furnace:
                     if (sw != null && sw.Preheated) return "熔炉 · 已完成预热";
                     return "熔炉 · 熔炉加热";
@@ -1557,6 +1660,16 @@ namespace ForgeTax.UI
                 }
             }
 
+            // v26: idle fallback banner + approach-hint lifetime.
+            TickOnboardingIdle(udt);
+            TickApproachHint();
+
+            // Detect activity so the 30s idle banner resets.
+            if (Input.anyKey || Input.touchCount > 0 || Input.GetMouseButton(0) || Input.GetAxisRaw("Horizontal") != 0f || Input.GetAxisRaw("Vertical") != 0f)
+            {
+                NotifyPlayerActivity();
+            }
+
             if (_fadeTimer > 0f && fadeOverlayImage != null)
             {
                 _fadeTimer -= udt;
@@ -1607,14 +1720,23 @@ namespace ForgeTax.UI
                 bool inspectOpen = relicInspectCard != null && relicInspectCard.activeSelf;
                 bool relicPanelOpen = _relicPanelOverlay != null && _relicPanelOverlay.IsOpen;
                 bool blockingModal = _controller != null && _controller.HasBlockingModalOpen();
-                bool showBanner = !inspectOpen && !relicPanelOpen && !blockingModal && !IsMainMenuOrCodexOpen;
-                if (showBanner && starterHintBannerText != null)
+                // v26 immersive guidance: hide the persistent top-left banner by default.
+                // Only as a 30s-idle fallback on Day 1 (never after onboarding is done / Day 2+).
+                bool day1Guidance = GetDay1OnboardingStep(engine) > 0;
+                bool showBanner = false;
+                if (day1Guidance && !inspectOpen && !relicPanelOpen && !blockingModal && !IsMainMenuOrCodexOpen)
                 {
-                    starterHintBannerText.text = GetObjectiveGuidanceText(engine, needStarter);
-                    // v24 polish: never show an empty guide bar (dark box with only the orange accent).
-                    if (string.IsNullOrWhiteSpace(starterHintBannerText.text)) showBanner = false;
+                    if (Time.unscaledTime < _fallbackBannerUntil)
+                    {
+                        showBanner = true;
+                        if (starterHintBannerText != null)
+                            starterHintBannerText.text = GetObjectiveGuidanceText(engine, needStarter);
+                        if (starterHintBannerText != null && string.IsNullOrWhiteSpace(starterHintBannerText.text))
+                            showBanner = false;
+                    }
                 }
-                starterHintBanner.SetActive(showBanner);
+                if (starterHintBanner != null)
+                    starterHintBanner.SetActive(showBanner);
             }
 
             // v24 polish: enforce title/codex HUD hiding after all per-frame banner/bar visibility decisions.
@@ -1627,6 +1749,7 @@ namespace ForgeTax.UI
         public int GetDay1OnboardingStep(ForgeEngine engine)
         {
             if (engine == null || engine.State == null) return 0;
+            if (IsOnboardingDone()) return 0;
             var st = engine.State;
             if (st.Day > 1 || st.GameOver || st.Phase != GamePhase.Workshop) return 0;
 
@@ -1641,46 +1764,233 @@ namespace ForgeTax.UI
             return 5;
         }
 
+        public static bool IsOnboardingDone()
+        {
+            return PlayerPrefs.GetInt(OnboardingDonePrefsKey, 0) == 1;
+        }
+
+        public static void MarkOnboardingDone()
+        {
+            PlayerPrefs.SetInt(OnboardingDonePrefsKey, 1);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>v26: short toast when a greyed-out contextual button is tapped (touch already swallowed).</summary>
+        public void NotifyDisabledButtonTapped(Button btn)
+        {
+            if (btn == null) return;
+            string reason = null;
+            Text label = btn.GetComponentInChildren<Text>();
+            if (label != null && !string.IsNullOrEmpty(label.text))
+            {
+                reason = label.text.Length <= 12 ? label.text : label.text.Substring(0, 12);
+            }
+            if (string.IsNullOrEmpty(reason)) reason = "现在还不能用";
+            ShowToast(reason);
+        }
+
+        private void WeakenCornerStrip()
+        {
+            if (topCornerStripRect == null) return;
+            if (_cornerStripBg == null)
+                _cornerStripBg = topCornerStripRect.GetComponent<Image>();
+            if (_cornerStripBg != null)
+            {
+                Color c = _cornerStripBg.color;
+                c.a = Mathf.Min(c.a, 0.50f);
+                _cornerStripBg.color = c;
+            }
+        }
+
         private string GetObjectiveGuidanceText(ForgeEngine engine, bool needStarter)
         {
+            // v26: step 0 (or onboarding done) must return empty — no leftover Day-2+ banner text.
             int step = GetDay1OnboardingStep(engine);
+            if (step <= 0) return string.Empty;
+
             switch (step)
             {
-                case 1: return "[1/5] 选 1 件免费初始遗物";
-                case 2: return "[2/5] 去西墙剑架拿起第一把剑";
-                case 3: return "[3/5] 把剑放到铁砧上";
-                case 4: return "[4/5] 点按挥锤锻造，完成后拿起剑";
-                case 5: return "[5/5] 放上南墙贡台并敲钟（可先去熔炉预热）";
+                case 1: return "选一件遗物";
+                case 2: return "拿起剑";
+                case 3: return "放到铁砧上";
+                case 4: return "点按挥锤 · 长按连打";
+                case 5: return "放上贡台";
+                default: return string.Empty;
             }
+        }
 
-            if (needStarter) return "挑选 1 件免费初始遗物";
-            SwordCarryLocation loc = _controller != null ? _controller.SwordLocation : SwordCarryLocation.OnSwordRack;
-            var sw = engine.GetSelectedSword();
-            switch (loc)
+        /// <summary>Short diegetic approach hint shown beside the objective (once per step).</summary>
+        public string GetApproachHintText(int step)
+        {
+            switch (step)
             {
-                case SwordCarryLocation.OnSwordRack:
-                    return "去西墙剑架拿起剑";
-                case SwordCarryLocation.InPlayerHand:
-                    return (sw == null || sw.Strikes == 0)
-                        ? "把剑放到铁砧上"
-                        : "去熔炉 / 遗物售卖机 / 南墙贡台";
-                case SwordCarryLocation.OnAnvil:
-                    return "点按挥锤锻造 · 完成后拿起剑";
-                case SwordCarryLocation.OnDragonAltar:
-                    return "敲钟 · 完成纳贡";
-                default:
-                    return "去西墙剑架拿起剑";
+                case 1: return "选一件遗物";
+                case 2: return "拿起剑";
+                case 3: return "放到铁砧上";
+                case 4: return "点按挥锤 · 长按连打";
+                case 5: return "放上贡台";
+                default: return string.Empty;
             }
         }
 
         public void UpdateEdgeDirectionArrows(bool onboardingActive, float signedHorizontalAngleDeg)
         {
+            // v26: permanently hide the fixed LeftTurnArrow / RightTurnArrow.
+            if (leftTurnArrow != null && leftTurnArrow.activeSelf) leftTurnArrow.SetActive(false);
+            if (rightTurnArrow != null && rightTurnArrow.activeSelf) rightTurnArrow.SetActive(false);
+
             bool blocking = _controller != null && _controller.HasBlockingModalOpen();
             bool inspectOpen = relicInspectCard != null && relicInspectCard.activeSelf;
-            bool showLeft = onboardingActive && !blocking && !inspectOpen && signedHorizontalAngleDeg < -36f;
-            bool showRight = onboardingActive && !blocking && !inspectOpen && signedHorizontalAngleDeg > 36f;
-            if (leftTurnArrow != null && leftTurnArrow.activeSelf != showLeft) leftTurnArrow.SetActive(showLeft);
-            if (rightTurnArrow != null && rightTurnArrow.activeSelf != showRight) rightTurnArrow.SetActive(showRight);
+            bool offscreen = onboardingActive && !blocking && !inspectOpen && Mathf.Abs(signedHorizontalAngleDeg) > 36f;
+            if (offscreen) _offscreenSeconds += Time.unscaledDeltaTime;
+            else _offscreenSeconds = 0f;
+
+            bool showEdge = offscreen && _offscreenSeconds >= 1.0f;
+            EnsureEdgeDiamond();
+            if (_edgeDiamondRoot != null)
+            {
+                _edgeDiamondRoot.SetActive(showEdge);
+                if (showEdge && _edgeDiamondRect != null)
+                {
+                    // Place on the side the target is on; avoid the right thumb column band (y 160–500).
+                    float side = signedHorizontalAngleDeg < 0f ? -1f : 1f;
+                    float x = side < 0f ? 48f : -48f;
+                    float y = 120f; // above thumb column / below capsule
+                    _edgeDiamondRect.anchorMin = side < 0f ? new Vector2(0f, 0.5f) : new Vector2(1f, 0.5f);
+                    _edgeDiamondRect.anchorMax = _edgeDiamondRect.anchorMin;
+                    _edgeDiamondRect.pivot = new Vector2(side < 0f ? 0f : 1f, 0.5f);
+                    _edgeDiamondRect.anchoredPosition = new Vector2(x, y);
+                    if (_edgeDiamondLabel != null)
+                        _edgeDiamondLabel.text = side < 0f ? "◆ ◀" : "▶ ◆";
+                }
+            }
+        }
+
+        private void EnsureEdgeDiamond()
+        {
+            if (_edgeDiamondRoot != null) return;
+            _edgeDiamondRoot = new GameObject("OnboardingEdgeDiamond", typeof(RectTransform));
+            _edgeDiamondRoot.transform.SetParent(transform, false);
+            _edgeDiamondRect = _edgeDiamondRoot.GetComponent<RectTransform>();
+            _edgeDiamondRect.sizeDelta = new Vector2(72f, 48f);
+            Image bg = _edgeDiamondRoot.AddComponent<Image>();
+            bg.color = new Color(0.12f, 0.09f, 0.05f, 0.55f);
+            bg.raycastTarget = false;
+            GameObject labelGo = new GameObject("Label", typeof(RectTransform));
+            labelGo.transform.SetParent(_edgeDiamondRoot.transform, false);
+            RectTransform lrt = labelGo.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+            _edgeDiamondLabel = labelGo.AddComponent<Text>();
+            _edgeDiamondLabel.font = ForgeFontProvider.GetFont();
+            _edgeDiamondLabel.fontSize = 22;
+            _edgeDiamondLabel.alignment = TextAnchor.MiddleCenter;
+            _edgeDiamondLabel.color = new Color(1f, 0.82f, 0.40f, 0.85f);
+            _edgeDiamondLabel.raycastTarget = false;
+            _edgeDiamondRoot.SetActive(false);
+        }
+
+        /// <summary>Track player activity so the 30s idle fallback banner can appear.</summary>
+        public void NotifyPlayerActivity()
+        {
+            _idleSeconds = 0f;
+            _fallbackBannerUntil = 0f;
+        }
+
+        public void TickOnboardingIdle(float dt)
+        {
+            if (GetDay1OnboardingStep(_controller != null ? _controller.Engine : null) <= 0)
+            {
+                _idleSeconds = 0f;
+                return;
+            }
+            _idleSeconds += dt;
+            if (_idleSeconds >= 30f && Time.unscaledTime >= _fallbackBannerUntil)
+            {
+                _fallbackBannerUntil = Time.unscaledTime + 3f;
+                _idleSeconds = 0f;
+            }
+        }
+
+        /// <summary>Show a one-shot approach hint for the current onboarding step (world-projected by controller).</summary>
+        public void ShowApproachHint(int step, Vector2 canvasPos)
+        {
+            if (step <= 0 || step == _lastApproachHintStep) return;
+            if (Time.unscaledTime < _approachHintUntil && _lastApproachHintStep == step) return;
+            string textHint = GetApproachHintText(step);
+            if (string.IsNullOrEmpty(textHint)) return;
+            _lastApproachHintStep = step;
+            _approachHintUntil = Time.unscaledTime + 2.5f;
+            EnsureApproachHint();
+            if (_approachHintRoot == null) return;
+            _approachHintRoot.SetActive(true);
+            if (_approachHintText != null) _approachHintText.text = textHint;
+            RectTransform rt = _approachHintRoot.GetComponent<RectTransform>();
+            if (rt != null)
+            {
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0f);
+                rt.anchoredPosition = canvasPos;
+            }
+        }
+
+        public void TickApproachHint()
+        {
+            if (_approachHintRoot != null && _approachHintRoot.activeSelf && Time.unscaledTime >= _approachHintUntil)
+                _approachHintRoot.SetActive(false);
+        }
+
+        private void EnsureApproachHint()
+        {
+            if (_approachHintRoot != null) return;
+            _approachHintRoot = new GameObject("OnboardingApproachHint", typeof(RectTransform));
+            _approachHintRoot.transform.SetParent(transform, false);
+            RectTransform rt = _approachHintRoot.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(280f, 40f);
+            Image bg = _approachHintRoot.AddComponent<Image>();
+            bg.color = new Color(0.08f, 0.06f, 0.04f, 0.72f);
+            bg.raycastTarget = false;
+            GameObject labelGo = new GameObject("Label", typeof(RectTransform));
+            labelGo.transform.SetParent(_approachHintRoot.transform, false);
+            RectTransform lrt = labelGo.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = new Vector2(8f, 4f);
+            lrt.offsetMax = new Vector2(-8f, -4f);
+            _approachHintText = labelGo.AddComponent<Text>();
+            _approachHintText.font = ForgeFontProvider.GetFont();
+            _approachHintText.fontSize = 24;
+            _approachHintText.alignment = TextAnchor.MiddleCenter;
+            _approachHintText.color = new Color(1f, 0.90f, 0.70f, 0.95f);
+            _approachHintText.raycastTarget = false;
+            _approachHintRoot.SetActive(false);
+        }
+
+        /// <summary>Move aim prompt above the right thumb column when contextual buttons are visible.</summary>
+        public void RepositionAimPromptForThumbColumn(bool buttonsVisible)
+        {
+            if (aimPromptRoot == null) return;
+            RectTransform rt = aimPromptRoot.GetComponent<RectTransform>();
+            if (rt == null) return;
+            if (buttonsVisible)
+            {
+                // Sit above the column (C top ~480 from bottom => center-ish right).
+                rt.anchorMin = new Vector2(1f, 0f);
+                rt.anchorMax = new Vector2(1f, 0f);
+                rt.pivot = new Vector2(1f, 0f);
+                rt.anchoredPosition = new Vector2(-48f, 500f);
+            }
+            else
+            {
+                // Default under reticle (scene builder used center).
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 1f);
+                rt.anchoredPosition = new Vector2(0f, -40f);
+            }
         }
 
         private void RefreshContextualButtons(ForgeEngine engine)
@@ -1741,7 +2051,7 @@ namespace ForgeTax.UI
                         }
                         else
                         {
-                            SetActionBtn(primaryActionButton, primaryActionLabel, "前往西墙剑架拿取剑", false);
+                            SetActionBtn(primaryActionButton, primaryActionLabel, "先拿起剑", false);
                         }
                         break;
 
@@ -1797,8 +2107,8 @@ namespace ForgeTax.UI
                     {
                         if (loc == SwordCarryLocation.InPlayerHand)
                         {
+                            // v26: while holding a sword, only show 放上贡台 — 敲钟 appears after the sword is placed.
                             SetActionBtn(primaryActionButton, primaryActionLabel, "放上贡台", sw != null);
-                            SetActionBtn(secondaryActionButton, secondaryActionLabel, "敲钟", !needStarter);
                         }
                         else if (loc == SwordCarryLocation.OnDragonAltar)
                         {
@@ -1863,6 +2173,13 @@ namespace ForgeTax.UI
                     SetActionBtn(discardAltarActionButton, discardAltarActionLabel, $"丢弃双面祭坛→强制{face}", true);
                 }
             }
+
+            bool anyThumbBtn = hasTarget && (
+                (primaryActionButton != null && primaryActionButton.gameObject.activeSelf) ||
+                (secondaryActionButton != null && secondaryActionButton.gameObject.activeSelf) ||
+                (tertiaryActionButton != null && tertiaryActionButton.gameObject.activeSelf) ||
+                (_dropButton != null && _dropButton.gameObject.activeSelf));
+            RepositionAimPromptForThumbColumn(anyThumbBtn);
         }
 
         private static void SetBtnVisible(Button btn, bool visible)
