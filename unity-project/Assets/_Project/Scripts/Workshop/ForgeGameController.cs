@@ -1,3 +1,5 @@
+using System;
+using System.Reflection;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -57,6 +59,9 @@ namespace ForgeTax.Workshop
         public FloorSwordManager FloorSwords { get; private set; }
         public VendingInsertSequence VendingSequence { get; private set; }
         public GhostMerchantPresence GhostPresence { get; private set; }
+        public FirstPersonHammerRig FirstPersonHammer { get; private set; }
+        public SwordCodexStore CodexStore { get; private set; }
+        public SwordCodexPreviewRig CodexPreview { get; private set; }
 
         public bool IsHammerHeld => _hammerHeld || _holdFromUiButton || _holdFromSpace;
         public bool IsTributeCutscenePlaying => _isTributeCutscenePlaying;
@@ -149,8 +154,15 @@ namespace ForgeTax.Workshop
             {
                 GhostPresence.ApplyImmediate(Engine.State.GhostMerchant.Active);
             }
+            if (CodexStore != null) CodexStore.SyncInventory(Engine);
             RefreshAll();
-            if (Application.isPlaying && swordRackStation != null && Engine != null && Engine.State != null && Engine.State.Day == 1)
+
+            bool showTitleMenu = Application.isPlaying && TryOpenMainMenuOnStartup();
+            if (showTitleMenu)
+            {
+                _pendingDay1MorningDelivery = swordRackStation != null && Engine != null && Engine.State != null && Engine.State.Day == 1;
+            }
+            else if (Application.isPlaying && swordRackStation != null && Engine != null && Engine.State != null && Engine.State.Day == 1)
             {
                 if (MorningDeliveryDirector != null)
                     MorningDeliveryDirector.PlayDayStartDelivery(cameraRig, swordRackStation);
@@ -160,6 +172,22 @@ namespace ForgeTax.Workshop
         }
 
         private MinimalHudController _dropSubscribedHud;
+        private bool _pendingDay1MorningDelivery;
+        private bool _titleMenuActiveInternal;
+
+        // Cached Track B v24 MinimalHudController bridge (auto-binds once Track B merges; zero compile dependency on 4c20bd5)
+        private MinimalHudController _v24MenuWiredHud;
+        private PropertyInfo _hudIsMenuOrCodexProp;
+        private MethodInfo _hudShowMainMenuMethod;
+        private MethodInfo _hudHideMainMenuMethod;
+        private MethodInfo _hudBindCodexMethod;
+        private MethodInfo _hudRefreshCodexMethod;
+        private EventInfo _hudContinueEvt;
+        private EventInfo _hudNewGameEvt;
+        private EventInfo _hudReturnMenuEvt;
+        private Action _onHudContinueAction;
+        private Action _onHudNewGameAction;
+        private Action _onHudReturnMenuAction;
 
         /// <summary>
         /// Track B integration: route SwordInfoOverlay aiming through SwordInspectResolver (rack / anvil /
@@ -175,6 +203,32 @@ namespace ForgeTax.Workshop
                 minimalHud.DropRequested += OnDropButtonRequested;
                 _dropSubscribedHud = minimalHud;
             }
+
+            if (minimalHud != null && _v24MenuWiredHud != minimalHud)
+            {
+                UnwireV24HudContracts();
+                _v24MenuWiredHud = minimalHud;
+                Type hudType = minimalHud.GetType();
+                _hudIsMenuOrCodexProp = hudType.GetProperty("IsMainMenuOrCodexOpen", BindingFlags.Public | BindingFlags.Instance);
+                _hudShowMainMenuMethod = hudType.GetMethod("ShowMainMenu", BindingFlags.Public | BindingFlags.Instance);
+                _hudHideMainMenuMethod = hudType.GetMethod("HideMainMenu", BindingFlags.Public | BindingFlags.Instance);
+                _hudBindCodexMethod = hudType.GetMethod("BindCodexCallbacks", BindingFlags.Public | BindingFlags.Instance);
+                _hudRefreshCodexMethod = hudType.GetMethod("RefreshCodexProgress", BindingFlags.Public | BindingFlags.Instance);
+
+                _hudContinueEvt = hudType.GetEvent("ContinueGameRequested", BindingFlags.Public | BindingFlags.Instance);
+                _hudNewGameEvt = hudType.GetEvent("NewGameRequested", BindingFlags.Public | BindingFlags.Instance);
+                _hudReturnMenuEvt = hudType.GetEvent("ReturnToMainMenuRequested", BindingFlags.Public | BindingFlags.Instance);
+
+                _onHudContinueAction = ContinueGameFromMainMenu;
+                _onHudNewGameAction = StartNewGameFromMainMenu;
+                _onHudReturnMenuAction = ReturnToMainMenu;
+
+                if (_hudContinueEvt != null) _hudContinueEvt.AddEventHandler(minimalHud, _onHudContinueAction);
+                if (_hudNewGameEvt != null) _hudNewGameEvt.AddEventHandler(minimalHud, _onHudNewGameAction);
+                if (_hudReturnMenuEvt != null) _hudReturnMenuEvt.AddEventHandler(minimalHud, _onHudReturnMenuAction);
+
+                BindCodexCallbacksToHud();
+            }
         }
 
         private void UnwireTrackBContracts()
@@ -184,6 +238,153 @@ namespace ForgeTax.Workshop
                 _dropSubscribedHud.DropRequested -= OnDropButtonRequested;
                 _dropSubscribedHud = null;
             }
+            UnwireV24HudContracts();
+        }
+
+        private void UnwireV24HudContracts()
+        {
+            if (_v24MenuWiredHud != null)
+            {
+                if (_hudContinueEvt != null && _onHudContinueAction != null)
+                    _hudContinueEvt.RemoveEventHandler(_v24MenuWiredHud, _onHudContinueAction);
+                if (_hudNewGameEvt != null && _onHudNewGameAction != null)
+                    _hudNewGameEvt.RemoveEventHandler(_v24MenuWiredHud, _onHudNewGameAction);
+                if (_hudReturnMenuEvt != null && _onHudReturnMenuAction != null)
+                    _hudReturnMenuEvt.RemoveEventHandler(_v24MenuWiredHud, _onHudReturnMenuAction);
+                _v24MenuWiredHud = null;
+            }
+            _hudIsMenuOrCodexProp = null;
+            _hudShowMainMenuMethod = null;
+            _hudHideMainMenuMethod = null;
+            _hudBindCodexMethod = null;
+            _hudRefreshCodexMethod = null;
+            _hudContinueEvt = null;
+            _hudNewGameEvt = null;
+            _hudReturnMenuEvt = null;
+        }
+
+        private void BindCodexCallbacksToHud()
+        {
+            if (_v24MenuWiredHud == null || _hudBindCodexMethod == null || CodexStore == null || CodexPreview == null) return;
+            try
+            {
+                Func<SwordFormDef[]> getAllForms = () => CodexStore.GetAllForms();
+                Func<string, (bool unlocked, int bestLv, long bestVal, int count)> getRecord = formId =>
+                {
+                    SwordCodexRecord r = CodexStore.GetRecord(formId);
+                    return (r.Unlocked, r.BestLevel, r.BestValue, r.TimesSeen);
+                };
+                Action<string, bool> showPreviewForm = (formId, unlocked) => CodexPreview.ShowForm(formId, unlocked);
+                Action<Vector2> dragPreview = delta => CodexPreview.RotateByDrag(delta);
+                Action hidePreview = () => CodexPreview.Hide();
+                Func<Texture> getPreviewTexture = () => CodexPreview.PreviewTexture;
+
+                _hudBindCodexMethod.Invoke(_v24MenuWiredHud, new object[]
+                {
+                    getAllForms, getRecord, showPreviewForm, dragPreview, hidePreview, getPreviewTexture
+                });
+                NotifyHudCodexProgress();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[ForgeGameController] BindCodexCallbacks failed: " + ex.Message);
+            }
+        }
+
+        private void NotifyHudCodexProgress()
+        {
+            if (_v24MenuWiredHud == null || _hudRefreshCodexMethod == null || CodexStore == null) return;
+            try
+            {
+                _hudRefreshCodexMethod.Invoke(_v24MenuWiredHud, new object[] { CodexStore.UnlockedCount, CodexStore.TotalCount });
+            }
+            catch { /* non-fatal */ }
+        }
+
+        private bool TryOpenMainMenuOnStartup()
+        {
+            if (_v24MenuWiredHud == null || _hudShowMainMenuMethod == null) return false;
+            return OpenMainMenuOverlay();
+        }
+
+        private bool OpenMainMenuOverlay()
+        {
+            if (_v24MenuWiredHud == null || _hudShowMainMenuMethod == null) return false;
+            EnsureTrackAComponents();
+            bool hasSave = TryGetSavedRunSummary(out int day, out long gold, out int relics);
+            int unlocked = CodexStore != null ? CodexStore.UnlockedCount : 0;
+            int total = CodexStore != null ? CodexStore.TotalCount : SwordForms.All.Length;
+
+            _titleMenuActiveInternal = true;
+            if (cameraRig != null) cameraRig.SetTitleOrbitMode(true);
+            UpdateFirstPersonHammerEquipState(immediate: true);
+
+            try
+            {
+                _hudShowMainMenuMethod.Invoke(_v24MenuWiredHud, new object[] { hasSave, day, gold, relics, unlocked, total });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[ForgeGameController] ShowMainMenu failed: " + ex.Message);
+                _titleMenuActiveInternal = false;
+                if (cameraRig != null) cameraRig.SetTitleOrbitMode(false);
+                return false;
+            }
+        }
+
+        public bool TryGetSavedRunSummary(out int day, out long gold, out int relicCount)
+        {
+            EnsureTrackAComponents();
+            if (CodexStore != null)
+            {
+                return CodexStore.TryGetSavedRunSummary(out day, out gold, out relicCount);
+            }
+            day = 1;
+            gold = 0;
+            relicCount = 0;
+            return false;
+        }
+
+        public void ContinueGameFromMainMenu()
+        {
+            _titleMenuActiveInternal = false;
+            if (CodexPreview != null) CodexPreview.Hide();
+            if (cameraRig != null) cameraRig.SetTitleOrbitMode(false);
+            if (_v24MenuWiredHud != null && _hudHideMainMenuMethod != null)
+            {
+                try { _hudHideMainMenuMethod.Invoke(_v24MenuWiredHud, null); } catch { }
+            }
+            RefreshAll();
+            if (_pendingDay1MorningDelivery && Application.isPlaying && swordRackStation != null)
+            {
+                _pendingDay1MorningDelivery = false;
+                if (MorningDeliveryDirector != null)
+                    MorningDeliveryDirector.PlayDayStartDelivery(cameraRig, swordRackStation);
+                else
+                    swordRackStation.PlayMorningDelivery(false, cameraRig);
+            }
+        }
+
+        public void StartNewGameFromMainMenu()
+        {
+            _titleMenuActiveInternal = false;
+            _pendingDay1MorningDelivery = false;
+            if (CodexPreview != null) CodexPreview.Hide();
+            if (cameraRig != null) cameraRig.SetTitleOrbitMode(false);
+            if (_v24MenuWiredHud != null && _hudHideMainMenuMethod != null)
+            {
+                try { _hudHideMainMenuMethod.Invoke(_v24MenuWiredHud, null); } catch { }
+            }
+            OnRestartRunClicked();
+        }
+
+        public void ReturnToMainMenu()
+        {
+            StopHammering();
+            FlushPendingSave();
+            if (CodexStore != null) CodexStore.FlushSave();
+            OpenMainMenuOverlay();
         }
 
         private void OnDropButtonRequested()
@@ -203,6 +404,68 @@ namespace ForgeTax.Workshop
                 VendingSequence = GetComponent<VendingInsertSequence>() ?? gameObject.AddComponent<VendingInsertSequence>();
             if (GhostPresence == null)
                 GhostPresence = GetComponent<GhostMerchantPresence>() ?? gameObject.AddComponent<GhostMerchantPresence>();
+            if (CodexStore == null)
+                CodexStore = GetComponent<SwordCodexStore>() ?? gameObject.AddComponent<SwordCodexStore>();
+            if (CodexPreview == null)
+                CodexPreview = GetComponent<SwordCodexPreviewRig>() ?? gameObject.AddComponent<SwordCodexPreviewRig>();
+            EnsureFirstPersonHammerRig();
+        }
+
+        public FirstPersonHammerRig EnsureFirstPersonHammerRig()
+        {
+            if (FirstPersonHammer != null) return FirstPersonHammer;
+            Camera cam = cameraRig != null ? cameraRig.GetComponentInChildren<Camera>(true) : null;
+            if (cam == null) cam = Camera.main ?? FindObjectOfType<Camera>();
+            if (cam == null) return null;
+
+            FirstPersonHammer = cam.GetComponent<FirstPersonHammerRig>();
+            if (FirstPersonHammer == null)
+            {
+                FirstPersonHammer = cam.gameObject.AddComponent<FirstPersonHammerRig>();
+            }
+            FirstPersonHammer.Initialize(cameraRig);
+            return FirstPersonHammer;
+        }
+
+        /// <summary>
+        /// v24 #3: Enforces strict single-hammer exclusivity between FirstPersonHammerRig and the static hammer beside the anvil.
+        /// </summary>
+        public void UpdateFirstPersonHammerEquipState(bool immediate = false)
+        {
+            FirstPersonHammerRig fpHammer = EnsureFirstPersonHammerRig();
+            bool shouldEquip = false;
+
+            if (SwordLocation == SwordCarryLocation.OnAnvil
+                && Engine != null && Engine.GetSelectedSword() != null
+                && !IsInputLocked && !HasBlockingModalOpen())
+            {
+                bool aimingAnvil = CurrentAimedInteractable != null && CurrentAimedInteractable.kind == InteractableKind.Anvil;
+                bool nearAnvil = false;
+                if (cameraRig != null)
+                {
+                    Vector3 anvilPos = _anvilHitTransform != null ? _anvilHitTransform.position : new Vector3(-0.74f, 1.0f, 2.48f);
+                    Vector2 camXZ = new Vector2(cameraRig.transform.position.x, cameraRig.transform.position.z);
+                    Vector2 anvilXZ = new Vector2(anvilPos.x, anvilPos.z);
+                    float dist = Vector2.Distance(camXZ, anvilXZ);
+                    float threshold = (fpHammer != null && fpHammer.IsEquipped) ? 3.2f : 3.0f;
+                    nearAnvil = dist <= threshold;
+                }
+                else
+                {
+                    nearAnvil = true;
+                }
+
+                shouldEquip = nearAnvil || aimingAnvil;
+            }
+
+            if (fpHammer != null)
+            {
+                fpHammer.SetEquipped(shouldEquip, immediate);
+            }
+            if (anvilSwordVisual != null)
+            {
+                anvilSwordVisual.SetStaticHammerVisible(!shouldEquip);
+            }
         }
 
         public void InitializeForProbe(ForgeEngine engine)
@@ -417,8 +680,23 @@ namespace ForgeTax.Workshop
                 && Engine.State.StarterRelicChoices.Count > 0;
         }
 
+        public bool IsMainMenuOrCodexOpen
+        {
+            get
+            {
+                if (_titleMenuActiveInternal) return true;
+                if (_v24MenuWiredHud != null && _hudIsMenuOrCodexProp != null)
+                {
+                    try { return (bool)_hudIsMenuOrCodexProp.GetValue(_v24MenuWiredHud); }
+                    catch { return false; }
+                }
+                return false;
+            }
+        }
+
         public bool HasBlockingModalOpen()
         {
+            if (IsMainMenuOrCodexOpen) return true;
             if (Engine == null || Engine.State == null) return false;
             var st = Engine.State;
             return st.PendingShatter != null
@@ -495,6 +773,7 @@ namespace ForgeTax.Workshop
                 if (_hammerHeld) StopHammering();
                 if (cameraRig != null) cameraRig.SetMoveInput(Vector2.zero);
                 UpdateContextualTargets(null, null);
+                UpdateFirstPersonHammerEquipState();
                 return;
             }
 
@@ -531,6 +810,7 @@ namespace ForgeTax.Workshop
             WorkshopInteractable aimed = RaycastCenterAim();
             WorkshopInteractable nearby = FindNearestInteractableInRange();
             UpdateContextualTargets(aimed, nearby);
+            UpdateFirstPersonHammerEquipState();
             UpdateOnboardingGuidanceVisuals();
 
             if (_hammerHeld || _holdFromUiButton || _holdFromSpace)
@@ -547,7 +827,24 @@ namespace ForgeTax.Workshop
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
             if (Physics.Raycast(ray, out RaycastHit hit, 5.5f))
             {
-                return hit.collider.GetComponentInParent<WorkshopInteractable>();
+                WorkshopInteractable direct = hit.collider.GetComponentInParent<WorkshopInteractable>();
+                if (direct != null) return direct;
+            }
+
+            // v24 #1: Generous SphereCast + FloorSword ray snap so floor swords are effortlessly aimable
+            if (Physics.SphereCast(ray, 0.16f, out RaycastHit sphereHit, 4.8f))
+            {
+                WorkshopInteractable snapped = sphereHit.collider.GetComponentInParent<WorkshopInteractable>();
+                if (snapped != null && snapped.kind == InteractableKind.FloorSword)
+                {
+                    return snapped;
+                }
+            }
+
+            if (FloorSwords != null && FloorSwords.Count > 0)
+            {
+                WorkshopInteractable floorSnap = FloorSwords.FindClosestToRay(ray, maxRayDist: 0.28f, maxRange: 4.8f);
+                if (floorSnap != null) return floorSnap;
             }
             return null;
         }
@@ -556,8 +853,7 @@ namespace ForgeTax.Workshop
         {
             if (cameraRig == null) return null;
             Vector3 playerPos = cameraRig.transform.position;
-            float maxDistSq = proximityInteractRadius * proximityInteractRadius;
-            float bestDistSq = maxDistSq;
+            float bestEffectiveDist = proximityInteractRadius;
             WorkshopInteractable best = null;
 
             for (int i = 0; i < _allInteractables.Count; i++)
@@ -569,10 +865,16 @@ namespace ForgeTax.Workshop
                 Vector3 p = wi.transform.position;
                 float dx = p.x - playerPos.x;
                 float dz = p.z - playerPos.z;
-                float distSq = dx * dx + dz * dz;
-                if (distSq < bestDistSq)
+                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                if (dist > proximityInteractRadius) continue;
+
+                // v24 #1: Give nearby floor swords (<= 1.85m) a 0.35m proximity priority advantage
+                float effectiveDist = (wi.kind == InteractableKind.FloorSword && dist <= 1.85f)
+                    ? Mathf.Max(0f, dist - 0.35f)
+                    : dist;
+                if (effectiveDist < bestEffectiveDist)
                 {
-                    bestDistSq = distSq;
+                    bestEffectiveDist = effectiveDist;
                     best = wi;
                 }
             }
@@ -592,7 +894,10 @@ namespace ForgeTax.Workshop
         {
             CurrentAimedInteractable = aimed;
             CurrentProximityInteractable = nearby;
-            EnsureHoverAndBeacon().SetHoveredInteractable(HasBlockingModalOpen() ? null : aimed);
+            WorkshopInteractable hoverTarget = HasBlockingModalOpen() ? null : aimed;
+            EnsureHoverAndBeacon().SetHoveredInteractable(hoverTarget);
+            if (FloorSwords != null)
+                FloorSwords.SetHoveredSwordId(hoverTarget != null && hoverTarget.kind == InteractableKind.FloorSword ? hoverTarget.swordId : -1);
             if (minimalHud != null)
             {
                 minimalHud.SetContextualTarget(aimed, nearby, Engine);
@@ -606,7 +911,10 @@ namespace ForgeTax.Workshop
             if (CurrentAimedInteractable == aimed && CurrentProximityInteractable == nearby) return;
             CurrentAimedInteractable = aimed;
             CurrentProximityInteractable = nearby;
-            EnsureHoverAndBeacon().SetHoveredInteractable(HasBlockingModalOpen() ? null : aimed);
+            WorkshopInteractable hoverTarget = HasBlockingModalOpen() ? null : aimed;
+            EnsureHoverAndBeacon().SetHoveredInteractable(hoverTarget);
+            if (FloorSwords != null)
+                FloorSwords.SetHoveredSwordId(hoverTarget != null && hoverTarget.kind == InteractableKind.FloorSword ? hoverTarget.swordId : -1);
             if (minimalHud != null)
             {
                 minimalHud.SetContextualTarget(aimed, nearby, Engine);
@@ -686,7 +994,8 @@ namespace ForgeTax.Workshop
             if (HasBlockingModalOpen() || Camera.main == null) return;
 
             Ray ray = Camera.main.ScreenPointToRay(screenPos);
-            if (Physics.Raycast(ray, out RaycastHit hit, 12f))
+            bool hasDirectHit = Physics.Raycast(ray, out RaycastHit hit, 12f);
+            if (hasDirectHit)
             {
                 WorkshopInteractable wi = hit.collider.GetComponentInParent<WorkshopInteractable>();
                 if (wi != null)
@@ -694,7 +1003,36 @@ namespace ForgeTax.Workshop
                     InteractWith(wi);
                     return;
                 }
+            }
 
+            // v24 #1 Path B: Prioritize picking up any floor sword within 0.60m of tap point or 0.24m SphereCast
+            // (NEVER mis-triggers drop-sword when tapping near a floor sword!)
+            if (FloorSwords != null && FloorSwords.Count > 0)
+            {
+                if (hasDirectHit && FloorSwords.TryFindNearestSword(hit.point, 0.60f, out WorkshopInteractable nearFloor))
+                {
+                    OnPickUpFloorSword(nearFloor.swordId);
+                    return;
+                }
+                if (Physics.SphereCast(ray, 0.24f, out RaycastHit sphereHit, 10f))
+                {
+                    WorkshopInteractable sphereWi = sphereHit.collider.GetComponentInParent<WorkshopInteractable>();
+                    if (sphereWi != null && sphereWi.kind == InteractableKind.FloorSword)
+                    {
+                        OnPickUpFloorSword(sphereWi.swordId);
+                        return;
+                    }
+                }
+                WorkshopInteractable rayFloor = FloorSwords.FindClosestToRay(ray, maxRayDist: 0.30f, maxRange: 10f);
+                if (rayFloor != null)
+                {
+                    OnPickUpFloorSword(rayFloor.swordId);
+                    return;
+                }
+            }
+
+            if (hasDirectHit)
+            {
                 string hitName = hit.collider.gameObject.name;
                 if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade"))
                 {
@@ -1200,16 +1538,18 @@ namespace ForgeTax.Workshop
             }
 
             EnsureTrackAComponents();
+            UpdateFirstPersonHammerEquipState(immediate: true);
             if (StrikeChoreographer != null)
             {
-                StrikeChoreographer.TriggerStrike(anvilSwordVisual, isHoldRepeat, ExecuteForgeStrikeAtImpact);
+                StrikeChoreographer.TriggerStrike(anvilSwordVisual, FirstPersonHammer, cameraRig, isHoldRepeat, ExecuteForgeStrikeAtImpact);
             }
             else
             {
                 StrikeOutcome? outcome = ExecuteForgeStrikeAtImpact();
-                if (outcome.HasValue && anvilSwordVisual != null)
+                if (outcome.HasValue)
                 {
-                    anvilSwordVisual.PlayHammerStrike(outcome.Value);
+                    if (anvilSwordVisual != null) anvilSwordVisual.PlayHammerStrike(outcome.Value);
+                    if (cameraRig != null) cameraRig.TriggerForgeImpactKick(outcome.Value);
                 }
             }
         }
@@ -1232,6 +1572,14 @@ namespace ForgeTax.Workshop
             }
 
             TotalStrikesExecuted++;
+            if (CodexStore != null && Engine != null && Engine.State != null)
+            {
+                Sword forged = Engine.GetSelectedSword();
+                if (forged != null && CodexStore.RecordForgeResult(forged, Engine.State.Day, Engine))
+                {
+                    NotifyHudCodexProgress();
+                }
+            }
 
             if (WorkshopAudioManager.Instance != null)
             {
@@ -1834,6 +2182,14 @@ namespace ForgeTax.Workshop
             {
                 minimalHud.SetDropButtonVisible(CanDropHeldSword);
             }
+            if (CodexStore != null && Engine != null)
+            {
+                if (CodexStore.SyncInventory(Engine))
+                {
+                    NotifyHudCodexProgress();
+                }
+            }
+            UpdateFirstPersonHammerEquipState();
             UpdateOnboardingGuidanceVisuals();
             SwordInspectResolver.NotifyChanged();
         }

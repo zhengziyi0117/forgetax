@@ -544,6 +544,7 @@ namespace ForgeTax.Editor
                 $"v22 Matte cast iron & balanced brass tuned (anvilSmooth={matAnvil?.GetFloat("_Smoothness"):0.00}, brassGain={matBrass?.GetFloat("_AlbedoGain"):0.0})");
 
             RunV23TrackAChecks(ctrl, engine, camRig, anvilVis, rackSt);
+            RunV24TrackAChecks(ctrl, engine, camRig, anvilVis);
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
@@ -1066,6 +1067,298 @@ namespace ForgeTax.Editor
             ctrl.SetContextualTargetsForTest(null, null);
             if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
             Snap("06_day3_ghost_arrival.jpg");
+
+            mainCam.targetTexture = null;
+            hudCanvas.renderMode = origMode;
+            hudCanvas.worldCamera = origCam;
+            hudCanvas.planeDistance = origPlane;
+            UnityEngine.Object.DestroyImmediate(rt);
+        }
+
+        #endregion
+
+
+        #region v24 Track A Checks & Screenshot Capture
+
+        private static void RunV24TrackAChecks(
+            ForgeGameController ctrl,
+            ForgeEngine engine,
+            WorkshopCameraRig camRig,
+            AnvilSwordVisual anvilVis)
+        {
+            Log.AppendLine("\n--- v24 Track A Checks ---");
+            ctrl.EnsureTrackAComponents();
+
+            // 1. Camera rig: max pitch >= 68 deg, title orbit mode, 5-tier impact kick
+            Check(camRig.MaxPitch >= 68f, $"v24 Camera MaxPitch >= 68 deg (actual={camRig.MaxPitch})");
+            camRig.ResetToSpawn(180f, 62f);
+            Check(camRig.Pitch >= 60f, $"v24 Camera supports steep downward pitch 62 deg (actual={camRig.Pitch:F1})");
+
+            Vector3 preOrbitPos = camRig.transform.position;
+            float preOrbitYaw = camRig.Yaw;
+            camRig.SetTitleOrbitMode(true);
+            Check(camRig.IsTitleOrbitMode, "v24 Camera enters SetTitleOrbitMode(true)");
+            camRig.SetTitleOrbitMode(false);
+            Check(!camRig.IsTitleOrbitMode && Vector3.Distance(camRig.transform.position, preOrbitPos) < 0.01f && Mathf.Abs(Mathf.DeltaAngle(camRig.Yaw, preOrbitYaw)) < 0.5f,
+                "v24 Camera exits SetTitleOrbitMode(false) and restores player pose cleanly");
+
+            camRig.TriggerWindupLift();
+            camRig.TriggerForgeImpactKick(StrikeOutcome.GreatSuccess);
+            camRig.TriggerForgeImpactKick(StrikeOutcome.Destroy);
+            Check(true, "v24 Camera TriggerWindupLift & TriggerForgeImpactKick executed cleanly");
+
+            // 2. Floor sword enlarged collider, visibility base ring, focus light, zero material leaks, & 3-path pickup
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
+
+            ctrl.OnPickUpSwordFromRack(0);
+            Sword droppedSw = engine.GetSelectedSword();
+            int droppedId = droppedSw != null ? droppedSw.Id : -1;
+            Vector3 dropSpot = new Vector3(-0.85f, 0f, -0.55f);
+            ctrl.OnDropSwordToFloorClicked(dropSpot);
+            Check(ctrl.FloorSwords.Count == 1 && ctrl.FloorSwords.IsSwordOnFloor(droppedId), "v24 Floor sword dropped successfully");
+
+            WorkshopInteractable floorWi = ctrl.FloorSwords.GetInteractable(droppedId);
+            Check(floorWi != null, "v24 Floor sword has WorkshopInteractable");
+            BoxCollider floorCol = floorWi != null ? floorWi.GetComponent<BoxCollider>() : null;
+            Check(floorCol != null && floorCol.size.x >= 0.57f && floorCol.size.y >= 1.27f && floorCol.size.z >= 0.57f,
+                $"v24 Floor sword collider >= 0.58x1.28x0.58m (actual={floorCol?.size})");
+
+            Transform ringTf = floorWi != null ? floorWi.transform.Find("FloorSword_AnchorRing") : null;
+            Renderer ringR = ringTf != null ? ringTf.GetComponent<Renderer>() : null;
+            Check(ringR != null && ringR.sharedMaterial == FloorSwordManager.SharedRingMaterial && FloorSwordManager.SharedRingMaterial != null,
+                "v24 Floor sword has warm amber AnchorRing using single static SharedRingMaterial");
+            Check(ctrl.FloorSwords.FocusLight != null && ctrl.FloorSwords.FocusLight.enabled,
+                "v24 FloorSwordManager pooled FocusLight enabled when floor sword present");
+
+            // Hover highlight & magnetic ray/radius lookup
+            ctrl.SetContextualTargetsForTest(floorWi, floorWi);
+            Check(ctrl.EnsureHoverAndBeacon().IsHighlightActive && ctrl.EnsureHoverAndBeacon().HighlightedTarget == floorWi,
+                "v24 WorkshopHoverAndBeacon highlights hovered FloorSword");
+
+            ctrl.FloorSwords.TryGetFloorPosition(droppedId, out Vector3 actualFloorPos);
+            bool foundNear = ctrl.FloorSwords.TryFindNearestSword(actualFloorPos + new Vector3(0.45f, 0f, 0f), 0.60f, out WorkshopInteractable nearWi);
+            Check(foundNear && nearWi == floorWi, "v24 TryFindNearestSword finds floor sword within 0.60m (prevents mis-drop)");
+
+            Ray aimRay = new Ray(actualFloorPos + new Vector3(0f, 1.66f, 0.9f), (actualFloorPos + new Vector3(0.12f, 0.55f, 0f) - (actualFloorPos + new Vector3(0f, 1.66f, 0.9f))).normalized);
+            WorkshopInteractable raySnap = ctrl.FloorSwords.FindClosestToRay(aimRay, 0.28f, 4.8f);
+            Check(raySnap == floorWi, "v24 FindClosestToRay snaps to floor sword reliably");
+
+            ctrl.InteractWith(floorWi);
+            Check(ctrl.SwordLocation == SwordCarryLocation.InPlayerHand && ctrl.FloorSwords.Count == 0,
+                "v24 InteractWith(FloorSword) picks up floor sword into player hand");
+            Check(ctrl.FloorSwords.FocusLight != null && !ctrl.FloorSwords.FocusLight.enabled,
+                "v24 FocusLight disables cleanly when 0 floor swords remain");
+
+            // Zero material leak check across 10 drop/pickup cycles
+            int matsBefore = Resources.FindObjectsOfTypeAll<Material>().Length;
+            for (int cycle = 0; cycle < 10; cycle++)
+            {
+                ctrl.OnDropSwordToFloorClicked(new Vector3(-0.9f, 0f, -0.4f));
+                WorkshopInteractable wiCycle = ctrl.FloorSwords.GetInteractable(droppedId);
+                if (wiCycle != null) ctrl.InteractWith(wiCycle);
+            }
+            int matsAfter = Resources.FindObjectsOfTypeAll<Material>().Length;
+            Check(matsAfter <= matsBefore, $"v24 Floor sword 10x drop/pickup has ZERO material leaks (before={matsBefore}, after={matsAfter})");
+
+            // 3. FirstPersonHammerRig & strict single-hammer mutual exclusion
+            ctrl.OnPlaceSwordOnAnvil();
+            camRig.transform.position = new Vector3(-0.74f, 1.66f, 1.10f);
+            ctrl.UpdateFirstPersonHammerEquipState(immediate: true);
+            Check(ctrl.FirstPersonHammer != null && ctrl.FirstPersonHammer.IsEquipped,
+                "v24 FirstPersonHammerRig equips when near anvil with sword on anvil");
+            Check(!anvilVis.IsStaticHammerVisible,
+                "v24 Single-hammer mutual exclusion: static anvil hammer hidden while FirstPersonHammerRig is equipped");
+
+            int strikesBefore = ctrl.TotalStrikesExecuted;
+            ctrl.ExecuteSingleForgeStrike();
+            Check(ctrl.TotalStrikesExecuted == strikesBefore + 1,
+                "v24 Forge strike executes cleanly via choreographer with FirstPersonHammerRig");
+
+            // Walk away from anvil -> first-person hammer lowers and static hammer returns
+            camRig.transform.position = new Vector3(2.10f, 1.66f, -1.55f);
+            ctrl.SetContextualTargetsForTest(null, null);
+            ctrl.UpdateFirstPersonHammerEquipState(immediate: true);
+            Check(!ctrl.FirstPersonHammer.IsEquipped && anvilVis.IsStaticHammerVisible,
+                "v24 Walking away from anvil lowers FirstPersonHammerRig and restores static anvil hammer");
+
+            // 4. SwordCodexStore persistence across Restart (independent of single-run save)
+            Check(ctrl.CodexStore != null && ctrl.CodexStore.TotalCount == 78 && ctrl.CodexStore.GetAllForms().Length == 78,
+                "v24 SwordCodexStore covers all 78 SwordForms");
+            ctrl.CodexStore.RecordFormDirect("key_to_the_underworld", 28, 75000, 7, saveImmediately: true);
+            ctrl.OnRestartRunClicked();
+            ctrl.CodexStore.ReloadFromStorage();
+            SwordCodexRecord persistedRec = ctrl.CodexStore.GetRecord("key_to_the_underworld");
+            Check(persistedRec != null && persistedRec.Unlocked && persistedRec.BestLevel >= 28 && persistedRec.BestValue >= 75000,
+                $"v24 SwordCodexStore persists across OnRestartRunClicked (unlocked={persistedRec?.Unlocked}, lv={persistedRec?.BestLevel}, val={persistedRec?.BestValue})");
+
+            // 5. SwordCodexPreviewRig 512x512 RenderTexture, form switching, drag rotate & clean release
+            Check(ctrl.CodexPreview != null, "v24 SwordCodexPreviewRig component exists");
+            ctrl.CodexPreview.ShowForm("worn_sword", true);
+            Texture rtTex = ctrl.CodexPreview.PreviewTexture;
+            Check(rtTex != null && rtTex.width == 512 && rtTex.height == 512 && ctrl.CodexPreview.IsActive,
+                $"v24 SwordCodexPreviewRig creates active 512x512 RenderTexture (w={rtTex?.width}, h={rtTex?.height})");
+            ctrl.CodexPreview.ShowForm("key_to_the_underworld", true);
+            ctrl.CodexPreview.RotateByDrag(new Vector2(36f, 8f));
+            Check(ctrl.CodexPreview.CurrentFormId == "key_to_the_underworld", "v24 SwordCodexPreviewRig switches forms cleanly");
+            ctrl.CodexPreview.ShowForm("leviathans_fang", false);
+            Check(ctrl.CodexPreview.CurrentFormId == "leviathans_fang", "v24 SwordCodexPreviewRig supports locked silhouette mode");
+            ctrl.CodexPreview.Hide();
+            Check(!ctrl.CodexPreview.IsActive, "v24 SwordCodexPreviewRig disables preview camera on Hide()");
+            ctrl.CodexPreview.ReleaseResources();
+            Check(true, "v24 SwordCodexPreviewRig ReleaseResources completed cleanly");
+        }
+
+        [MenuItem("ForgeTax/Verify/Capture v24 Track A Shots")]
+        public static void CaptureV24TrackAShots()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            const int W = 1600;
+            const int H = 720;
+            const string shotDir = "/workspace/forge-fix-round/v24_shots";
+            Directory.CreateDirectory(shotDir);
+
+            Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
+            ForgeGameController ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>(true);
+            MinimalHudController hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>(true);
+            WorkshopCameraRig camRig = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true);
+            AnvilSwordVisual anvilVis = UnityEngine.Object.FindObjectOfType<AnvilSwordVisual>(true);
+            Camera mainCam = Camera.main ?? UnityEngine.Object.FindObjectOfType<Camera>();
+            if (hudCanvas == null || ctrl == null || hud == null || camRig == null || anvilVis == null || mainCam == null)
+                throw new Exception("[V24Shots] Missing core scene components");
+
+            var origMode = hudCanvas.renderMode;
+            var origCam = hudCanvas.worldCamera;
+            var origPlane = hudCanvas.planeDistance;
+
+            RenderTexture rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.antiAliasing = 4;
+            mainCam.targetTexture = rt;
+            mainCam.aspect = (float)W / H;
+
+            hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+            hudCanvas.worldCamera = mainCam;
+            hudCanvas.planeDistance = 0.45f;
+
+            void SnapMain(string fileName)
+            {
+                Canvas.ForceUpdateCanvases();
+                mainCam.Render();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+                byte[] jpg = tex.EncodeToJPG(82);
+                UnityEngine.Object.DestroyImmediate(tex);
+                string outPath = Path.Combine(shotDir, fileName);
+                File.WriteAllBytes(outPath, jpg);
+                Debug.Log($"[V24Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
+            }
+
+            var engine = new ForgeEngine(new SystemRng(42));
+            hud.Bind(ctrl);
+            hud.ApplySafeArea();
+            ctrl.InitializeForProbe(engine);
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+
+            // Shot 1: First-person blacksmith hammer held in lower-right foreground at the anvil (static anvil hammer hidden!)
+            ctrl.OnPickUpSwordFromRack(0);
+            Sword anvilSw = engine.GetSelectedSword();
+            if (anvilSw != null) { anvilSw.Level = 10; anvilSw.PeakLevel = 10; }
+            ctrl.OnPlaceSwordOnAnvil();
+            camRig.transform.position = new Vector3(-0.74f, 1.56f, 1.15f);
+            camRig.SetYawPitchImmediate(0f, 22f);
+            ctrl.UpdateFirstPersonHammerEquipState(immediate: true);
+            ctrl.FirstPersonHammer.SetPoseForScreenshot(true, 0f);
+            anvilVis.SetStaticHammerVisible(false);
+            ctrl.SetContextualTargetsForTest(null, null);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            SnapMain("01_fp_hammer_idle_anvil.jpg");
+
+            // Shot 2: Mid-swing impact frame (hammerhead pressing center of glowing blade + impact sparks!)
+            GameObject tempVfxGo = null;
+            if (ForgeVfxManager.Instance == null)
+            {
+                tempVfxGo = new GameObject("TempForgeVfxForV24Shot");
+                tempVfxGo.AddComponent<ForgeVfxManager>();
+            }
+            if (ForgeVfxManager.Instance != null)
+            {
+                ForgeVfxManager.Instance.PlayHammerStrike(ForgeVfxManager.Instance.DefaultHitPosition, StrikeOutcome.GreatSuccess, 12);
+                foreach (var ps in ForgeVfxManager.Instance.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    ps.Simulate(0.065f, true, true);
+                }
+            }
+            ctrl.FirstPersonHammer.SetPoseForScreenshot(true, 1f);
+            anvilVis.SetStaticHammerVisible(false);
+            camRig.transform.position = new Vector3(-0.74f, 1.56f, 1.15f);
+            camRig.SetYawPitchImmediate(0f, 24.5f);
+            SnapMain("02_fp_hammer_hit_frame.jpg");
+            if (tempVfxGo != null) UnityEngine.Object.DestroyImmediate(tempVfxGo);
+            ctrl.FirstPersonHammer.SetPoseForScreenshot(false, 0f);
+            anvilVis.SetStaticHammerVisible(true);
+
+            // Shot 3: Floor swords (including +0 worn sword) with warm amber anchor ring, 15-22 deg tilt,
+            // warm iron emissive floor & focus light, aimed at from steep >45 deg pitch + hover highlight!
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
+
+            Vector3[] spots =
+            {
+                new Vector3(-0.80f, 0f, -0.55f),
+                new Vector3(-0.22f, 0f, -0.78f),
+                new Vector3(-1.35f, 0f, -0.88f)
+            };
+            int[] lvs = { 0, 6, 15 };
+            int firstFloorId = -1;
+            for (int i = 0; i < spots.Length; i++)
+            {
+                ctrl.OnPickUpSwordFromRack(0);
+                Sword s = engine.GetSelectedSword();
+                if (s != null)
+                {
+                    s.Level = lvs[i];
+                    s.PeakLevel = lvs[i];
+                    if (firstFloorId < 0) firstFloorId = s.Id;
+                }
+                ctrl.OnDropSwordToFloorClicked(spots[i]);
+            }
+
+            // Stand close (~0.95m) and look down at steep pitch (~52 deg > 45 deg old cap!) directly at the +0 floor sword
+            camRig.transform.position = new Vector3(-0.72f, 1.66f, 0.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-0.80f, 0.42f, -0.55f));
+            WorkshopInteractable aimedFloor = ctrl.FloorSwords.GetInteractable(firstFloorId);
+            ctrl.SetContextualTargetsForTest(aimedFloor, aimedFloor);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            SnapMain("03_floor_sword_visible_aim.jpg");
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
+
+            // Shot 4: SwordCodexPreviewRig 512x512 RenderTexture direct capture (ornate 3D sword cleanly lit & framed)
+            ctrl.CodexPreview.ShowForm("key_to_the_underworld", true);
+            RenderTexture previewRt = ctrl.CodexPreview.PreviewRenderTexture;
+            if (previewRt != null)
+            {
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = previewRt;
+                Texture2D tex = new Texture2D(previewRt.width, previewRt.height, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, previewRt.width, previewRt.height), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+                byte[] jpg = tex.EncodeToJPG(88);
+                UnityEngine.Object.DestroyImmediate(tex);
+                string outPath = Path.Combine(shotDir, "04_codex_3d_preview_rt.jpg");
+                File.WriteAllBytes(outPath, jpg);
+                Debug.Log($"[V24Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
+            }
+            ctrl.CodexPreview.ReleaseResources();
 
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;
