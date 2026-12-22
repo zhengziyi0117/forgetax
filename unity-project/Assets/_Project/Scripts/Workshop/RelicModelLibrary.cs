@@ -842,6 +842,14 @@ namespace ForgeTax.Workshop
                 // not enough room below the shelf: park on the empty wall to the right of the shelf
                 float x = maxX + 18f + halfW;
                 float right = pw * 0.5f - 8f;
+                // v26: when the right-thumb action column is up, keep the pill left of slot D
+                // (20:9 design: right edge <= 1088 => ~ halfW - 272 from center origin).
+                var hud = ForgeTax.UI.MinimalHudController.Instance;
+                if (hud != null && hud.bottomActionBarRect != null && hud.bottomActionBarRect.gameObject.activeSelf)
+                {
+                    float thumbClear = 48f + 240f + 24f; // rightInset baseline + D width offset + gap
+                    right = Mathf.Min(right, pw * 0.5f - thumbClear);
+                }
                 if (x + halfW > right) x = right - halfW;
                 pos = new Vector2(x, 0f);
             }

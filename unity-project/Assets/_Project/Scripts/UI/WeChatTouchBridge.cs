@@ -238,7 +238,16 @@ namespace ForgeTax.UI
                         ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerUpHandler);
                         if (!canceled && RaycastButtonAt(pos) == active.ButtonObj)
                         {
-                            ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerClickHandler);
+                            Button clicked = active.ButtonObj.GetComponent<Button>();
+                            if (clicked != null && clicked.interactable)
+                            {
+                                ExecuteEvents.Execute(active.ButtonObj, ped, ExecuteEvents.pointerClickHandler);
+                            }
+                            else if (clicked != null && MinimalHudController.Instance != null)
+                            {
+                                // Light hint only; touch already swallowed (no look / no 3D click).
+                                MinimalHudController.Instance.NotifyDisabledButtonTapped(clicked);
+                            }
                         }
                     }
                 }
@@ -263,7 +272,9 @@ namespace ForgeTax.UI
                 if (go == null) continue;
                 if (touchLookPad != null && go == touchLookPad.gameObject) continue;
                 Button btn = go.GetComponentInParent<Button>();
-                if (btn != null && btn.interactable && btn.gameObject.activeInHierarchy)
+                // v26: swallow touches on visible buttons even when disabled, so tapping a
+                // greyed-out action does not rotate the camera or trigger a 3D world click.
+                if (btn != null && btn.gameObject.activeInHierarchy)
                 {
                     return btn.gameObject;
                 }

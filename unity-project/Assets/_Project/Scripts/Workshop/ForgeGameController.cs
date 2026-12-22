@@ -893,12 +893,61 @@ namespace ForgeTax.Workshop
             int step = minimalHud != null ? minimalHud.GetDay1OnboardingStep(Engine) : 0;
             bool active = step > 0 && !HasBlockingModalOpen();
             Vector3 targetPos = ResolveOnboardingTargetWorldPos(step);
-            EnsureHoverAndBeacon().UpdateOnboardingBeacon(targetPos, active);
+            WorkshopInteractable glowTarget = active ? ResolveOnboardingTargetInteractable(step) : null;
+            EnsureHoverAndBeacon().UpdateOnboardingBeacon(targetPos, active, glowTarget);
             if (minimalHud != null && cameraRig != null)
             {
                 float angle = active ? cameraRig.ComputeHorizontalAngleTo(targetPos) : 0f;
                 minimalHud.UpdateEdgeDirectionArrows(active, angle);
+
+                // Approach hint: once per step when player is within ~2.5m or aiming the target.
+                if (active && glowTarget != null && Camera.main != null)
+                {
+                    Vector3 camPos = Camera.main.transform.position;
+                    float dist = Vector3.Distance(camPos, targetPos);
+                    bool aimed = CurrentAimedInteractable != null && CurrentAimedInteractable == glowTarget;
+                    if (dist <= 2.5f || aimed)
+                    {
+                        Vector3 sp = Camera.main.WorldToScreenPoint(targetPos + Vector3.up * 0.35f);
+                        if (sp.z > 0f)
+                        {
+                            RectTransform canvasRt = minimalHud.transform as RectTransform;
+                            Vector2 canvasPos = Vector2.zero;
+                            if (canvasRt != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                                    canvasRt, new Vector2(sp.x, sp.y), null, out canvasPos))
+                            {
+                                // Nudge above the projected point so text doesn't cover the object.
+                                canvasPos.y += 36f;
+                                minimalHud.ShowApproachHint(step, canvasPos);
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        private WorkshopInteractable ResolveOnboardingTargetInteractable(int step)
+        {
+            InteractableKind want;
+            switch (step)
+            {
+                case 1: want = InteractableKind.StarterRelic; break;
+                case 2: want = InteractableKind.SwordRack; break;
+                case 3:
+                case 4: want = InteractableKind.Anvil; break;
+                case 5:
+                    want = SwordLocation == SwordCarryLocation.OnDragonAltar
+                        ? InteractableKind.TributeBell
+                        : InteractableKind.DragonAltar;
+                    break;
+                default: return null;
+            }
+            WorkshopInteractable[] all = FindObjectsOfType<WorkshopInteractable>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].kind == want) return all[i];
+            }
+            return null;
         }
 
         private Vector3 ResolveOnboardingTargetWorldPos(int step)
@@ -1818,6 +1867,17 @@ namespace ForgeTax.Workshop
 
         private void CompleteTributeSettlement(BellSettlementResult res, bool triggerMorningDelivery)
         {
+            // v26: first Day-1 tribute permanently ends immersive onboarding (even on later restarts).
+            if (Engine != null && Engine.State != null && Engine.State.Day <= 1)
+            {
+                ForgeTax.UI.MinimalHudController.MarkOnboardingDone();
+            }
+            // Also mark when advancing into Day 2+ (res.NextDay), in case Day was already incremented.
+            if (res != null && res.NextDay >= 2)
+            {
+                ForgeTax.UI.MinimalHudController.MarkOnboardingDone();
+            }
+
             EnsureFreshSwordAvailable();
             SwordLocation = SwordCarryLocation.OnSwordRack;
 
