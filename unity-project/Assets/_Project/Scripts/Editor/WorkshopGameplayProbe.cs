@@ -1825,17 +1825,62 @@ namespace ForgeTax.Editor
                 }
                 float maxY = float.MinValue;
                 foreach (var v in verts) maxY = Mathf.Max(maxY, v.y);
-                // teeth start just under the spine: slice at the y where teeth roots sit (spine bottom ~0.15)
+                // v25 review c297f2a: the icon has 8 teeth and only the 3rd from the left is broken.
+                // Teeth are the vertex clusters (by x) below the spine; rods only have rings at root and tip,
+                // so cluster over every vertex below y=0.125 instead of a thin slice.
                 var xs = new List<float>();
-                foreach (var v in verts) if (v.y > 0.15f + 0.002f && v.y < 0.15f + 0.01f) xs.Add(v.x);
+                foreach (var v in verts) if (v.y < 0.125f) xs.Add(v.x);
                 xs.Sort();
-                int teeth = xs.Count > 0 ? 1 : 0;
-                for (int i = 1; i < xs.Count; i++) if (xs[i] - xs[i - 1] > 0.012f) teeth++;
-                var bottoms = new HashSet<int>();
-                foreach (var v in verts) if (v.y < 0.05f) bottoms.Add(Mathf.RoundToInt(v.x * 1000f) / 20);
+                var toothCx = new List<float>();
+                float gStart = 0f, gPrev = 0f;
+                for (int i = 0; i < xs.Count; i++)
+                {
+                    if (i == 0) { gStart = xs[i]; }
+                    else if (xs[i] - gPrev > 0.012f) { toothCx.Add((gStart + gPrev) * 0.5f); gStart = xs[i]; }
+                    gPrev = xs[i];
+                }
+                if (xs.Count > 0) toothCx.Add((gStart + gPrev) * 0.5f);
+                int teeth = toothCx.Count;
+                var tipY = new List<float>();
+                var rootY = new List<float>();
+                foreach (float cx in toothCx)
+                {
+                    float lo = float.MaxValue, hi = float.MinValue;
+                    foreach (var v in verts) if (Mathf.Abs(v.x - cx) < 0.012f && v.y < 0.18f) { lo = Mathf.Min(lo, v.y); hi = Mathf.Max(hi, v.y); } // root is inside the spine
+                    tipY.Add(lo); rootY.Add(hi);
+                }
+                var brokenIdx = new List<int>();
+                var lenDesc = "";
+                for (int i = 0; i < teeth; i++)
+                {
+                    float len = rootY[i] - tipY[i];
+                    lenDesc += len.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " ";
+                }
+                // a broken tooth is clearly shorter than the median tooth
+                var lens = new List<float>();
+                for (int i = 0; i < teeth; i++) lens.Add(rootY[i] - tipY[i]);
+                var sortedLens = new List<float>(lens); sortedLens.Sort();
+                float medLen = sortedLens.Count > 0 ? sortedLens[sortedLens.Count / 2] : 0f;
+                for (int i = 0; i < teeth; i++) if (lens[i] < medLen * 0.75f) brokenIdx.Add(i + 1);
+                bool onlyThirdBroken = brokenIdx.Count == 1 && brokenIdx[0] == 3;
+                // the other 7 are close in length
+                float minFull = float.MaxValue, maxFull = 0f;
+                for (int i = 0; i < teeth; i++) if (i != 2) { minFull = Mathf.Min(minFull, lens[i]); maxFull = Mathf.Max(maxFull, lens[i]); }
+                bool othersClose = teeth > 1 && maxFull - minFull < medLen * 0.12f;
+                // spine slopes down toward the right: top of spine at left vs right
+                float topL = float.MinValue, topR = float.MinValue, minX = float.MaxValue, maxXv = float.MinValue;
+                foreach (var v in verts) { minX = Mathf.Min(minX, v.x); maxXv = Mathf.Max(maxXv, v.x); }
+                foreach (var v in verts) { if (v.x < minX + 0.002f) topL = Mathf.Max(topL, v.y); if (v.x > maxXv - 0.002f) topR = Mathf.Max(topR, v.y); }
+                bool slopesRight = topL - topR > 0.01f;
+                // round rods: a tooth cross-section has many distinct outline points (>= 12 vertices per ring)
+                int ringVerts = 0;
+                if (teeth > 0) foreach (var v in verts) if (Mathf.Abs(v.x - toothCx[0]) < 0.012f && v.y < 0.18f && Mathf.Abs(v.y - rootY[0]) < 0.0005f) ringVerts++;
+                bool roundRods = ringVerts >= 12;
                 string objTxt = File.ReadAllText(combObj) + File.ReadAllText(combMtl);
                 bool noBrass = objTxt.IndexOf("brass", StringComparison.OrdinalIgnoreCase) < 0;
-                Check(teeth == 9 && noBrass, $"v25i iron_comb has 9 teeth and no brass strip/material (teeth={teeth}, noBrass={noBrass})");
+                Check(teeth == 8 && noBrass, $"v25j iron_comb has 8 teeth and no brass strip/material (teeth={teeth}, noBrass={noBrass})");
+                Check(onlyThirdBroken && othersClose, $"v25j iron_comb: only the 3rd tooth is broken and the other 7 are close in length (broken={string.Join(",", brokenIdx)}, lengths={lenDesc.Trim()}, othersClose={othersClose})");
+                Check(slopesRight && roundRods, $"v25j iron_comb: spine slopes down to the right and teeth are round rods (topL={topL:0.000}, topR={topR:0.000}, ringVerts={ringVerts})");
                 GameObject combHost = new GameObject("V25iCombHost");
                 GameObject comb = RelicModelLibrary.InstantiateRelic("iron_comb", combHost.transform, 0.8f);
                 RelicModelLibrary.ApplyIronCombShelfTint(comb, "iron_comb");
@@ -1894,6 +1939,128 @@ namespace ForgeTax.Editor
                     lotDesc += $"r{r}:sym={sym},num={printed},live={live[r]},x={removedShown},vis={vis},overlap={overlap}; ";
                 }
                 Check(lotOk, "v25i lottery rows: symbol count == printed number == live ticket count, number visible, no overlap (" + lotDesc + ")");
+
+                // ---- v25 review c297f2a: long lottery rows (over 17 and over 34 symbols) ----
+                {
+                    var lt = ctrl.starterRelicTable;
+                    Transform lc = lt != null ? lt.transform.Find("DrawLotsChart_Canvas") : null;
+                    var stL = ctrl.Engine.State;
+                    int saveDmg = stL.OssuaryTicketDamage, saveSuc = stL.OssuaryTicketSuccess, saveGreat = stL.OssuaryTicketGreat;
+                    var dia = GameObject.Find("BeaconDiamond");
+                    Renderer diaR = dia != null ? dia.GetComponent<Renderer>() : null;
+
+                    // visible extent of a symbol in chart-canvas local units
+                    Func<RectTransform, Rect> symRect = (rt) =>
+                    {
+                        Vector3 c = lc.InverseTransformPoint(rt.TransformPoint(rt.rect.center));
+                        Vector3 ex = lc.InverseTransformVector(rt.TransformVector(new Vector3(1f, 0f, 0f)));
+                        Vector3 ey = lc.InverseTransformVector(rt.TransformVector(new Vector3(0f, 1f, 0f)));
+                        float sx = new Vector2(ex.x, ex.y).magnitude, sy = new Vector2(ey.x, ey.y).magnitude;
+                        float hw, hh;
+                        var img = rt.GetComponent<UnityEngine.UI.Image>();
+                        if (img != null) { hw = rt.rect.width * 0.5f * sx; hh = rt.rect.height * 0.5f * sy; }
+                        else
+                        {
+                            var tx = rt.GetComponent<UnityEngine.UI.Text>();
+                            float fs = tx != null ? tx.fontSize : rt.rect.height;
+                            hw = fs * 0.5f * sx; hh = fs * 0.5f * sy; // glyph rect is fontSize+6; the drawn □/× is about fontSize
+                        }
+                        return new Rect(c.x - hw, c.y - hh, hw * 2f, hh * 2f);
+                    };
+                    Func<RectTransform, Rect> fullRect = (rt) =>
+                    {
+                        Vector3[] wc = new Vector3[4]; rt.GetWorldCorners(wc);
+                        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                        foreach (var w in wc) { Vector3 p = lc.InverseTransformPoint(w); x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y); }
+                        return new Rect(x0, y0, x1 - x0, y1 - y0);
+                    };
+                    Func<Rect, Rect, bool> hits = (a, b) => a.xMin < b.xMax - 0.01f && b.xMin < a.xMax - 0.01f && a.yMin < b.yMax - 0.01f && b.yMin < a.yMax - 0.01f;
+
+                    int[][] cases = { new[] { 21, 0, 0 }, new[] { 42, 0, 0 }, new[] { 42, 10, 19 } }; // 损伤 24 / 45; last: 成功 21, 大成功 21 too
+                    foreach (int[] cs in cases)
+                    {
+                        stL.OssuaryTicketDamage = cs[0]; stL.OssuaryTicketSuccess = cs[1]; stL.OssuaryTicketGreat = cs[2];
+                        lt.Refresh(ctrl.Engine);
+                        Canvas.ForceUpdateCanvases();
+                        int[] liveL = StarterRelicTableStation.ComputeLotCounts(ctrl.Engine);
+                        Rect? diaRect = null;
+                        if (diaR != null && dia.activeInHierarchy)
+                        {
+                            Bounds b = diaR.bounds; float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                            for (int k = 0; k < 8; k++)
+                            {
+                                Vector3 corner = b.center + Vector3.Scale(b.extents, new Vector3((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1));
+                                Vector3 p = lc.InverseTransformPoint(corner);
+                                x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y);
+                            }
+                            diaRect = new Rect(x0, y0, x1 - x0, y1 - y0);
+                        }
+                        var rowRects = new List<Rect>[5];
+                        var rowNums = new Rect[5];
+                        var rowSyms = new int[5];
+                        var rowPrinted = new int[5];
+                        var rowLines = new int[5];
+                        var rowBounds = new Rect[5];
+                        for (int r = 0; r < 5; r++)
+                        {
+                            Transform row = lc != null ? lc.Find("LotRow_" + r) : null;
+                            Transform cells = row != null ? row.Find("LotCells_v25") : null;
+                            Transform num = row != null ? row.Find("LotNum_v25") : null;
+                            rowBounds[r] = row != null ? fullRect((RectTransform)row) : new Rect();
+                            rowRects[r] = new List<Rect>();
+                            if (cells != null) foreach (RectTransform ch in cells) rowRects[r].Add(symRect(ch));
+                            rowNums[r] = num != null ? fullRect((RectTransform)num) : new Rect();
+                            if (num != null) { var nt = num.GetComponent<UnityEngine.UI.Text>(); rowNums[r] = fullRect(nt.rectTransform); int pv; int.TryParse(nt.text.Trim(), out pv); rowPrinted[r] = pv; }
+                            rowSyms[r] = rowRects[r].Count;
+                            var lineYs = new List<float>();
+                            foreach (Rect q in rowRects[r]) { float cy = q.center.y; if (!lineYs.Exists(v => Mathf.Abs(v - cy) < 1.5f)) lineYs.Add(cy); }
+                            rowLines[r] = lineYs.Count;
+                        }
+                        bool allOk = lc != null; string desc = "";
+                        for (int r = 0; r < 5; r++)
+                        {
+                            int self = 0, numHit = 0, diaHit = 0, neigh = 0, outRow = 0;
+                            for (int i = 0; i < rowRects[r].Count; i++)
+                            {
+                                Rect a = rowRects[r][i];
+                                for (int j = i + 1; j < rowRects[r].Count; j++) if (hits(a, rowRects[r][j])) self++;
+                                if (hits(a, rowNums[r])) numHit++;
+                                if (diaRect.HasValue && hits(a, diaRect.Value)) diaHit++;
+                                if (a.yMin < rowBounds[r].yMin - 0.5f || a.yMax > rowBounds[r].yMax + 0.5f) outRow++;
+                                for (int o = 0; o < 5; o++) if (o != r) foreach (Rect bq in rowRects[o]) if (hits(a, bq)) neigh++;
+                            }
+                            // vertical gaps: between wrapped lines of this row, and to the neighbouring rows' symbols
+                            var lineC = new List<float>();
+                            foreach (Rect q in rowRects[r]) { float cy = q.center.y; if (!lineC.Exists(v => Mathf.Abs(v - cy) < 1.5f)) lineC.Add(cy); }
+                            lineC.Sort();
+                            float lineGap = float.PositiveInfinity; bool linesVOverlap = false;
+                            for (int li = 0; li + 1 < lineC.Count; li++)
+                            {
+                                float upBot = float.MaxValue, loTop = float.MinValue;
+                                foreach (Rect q in rowRects[r]) { if (Mathf.Abs(q.center.y - lineC[li + 1]) < 1.5f) upBot = Mathf.Min(upBot, q.yMin); if (Mathf.Abs(q.center.y - lineC[li]) < 1.5f) loTop = Mathf.Max(loTop, q.yMax); }
+                                float g = upBot - loTop; lineGap = Mathf.Min(lineGap, g); if (g < 0.5f) linesVOverlap = true;
+                            }
+                            float rowTop = float.MinValue, rowBot = float.MaxValue;
+                            foreach (Rect q in rowRects[r]) { rowTop = Mathf.Max(rowTop, q.yMax); rowBot = Mathf.Min(rowBot, q.yMin); }
+                            float aboveGap = float.PositiveInfinity, belowGap = float.PositiveInfinity;
+                            if (r > 0) foreach (Rect q in rowRects[r - 1]) aboveGap = Mathf.Min(aboveGap, q.yMin - rowTop);
+                            if (r + 1 < 5) foreach (Rect q in rowRects[r + 1]) belowGap = Mathf.Min(belowGap, rowBot - q.yMax);
+                            bool vOk = !linesVOverlap && aboveGap >= 0.5f && belowGap >= 0.5f;
+                            string gapDesc = $"lineVGap={(float.IsInfinity(lineGap) ? "n/a" : lineGap.ToString("0.0"))},gapAbove={(float.IsInfinity(aboveGap) ? "n/a" : aboveGap.ToString("0.0"))},gapBelow={(float.IsInfinity(belowGap) ? "n/a" : belowGap.ToString("0.0"))}";
+                            int removedShown = 0;
+                            Transform rr = lc != null ? lc.Find("LotRow_" + r + "/LotCells_v25") : null;
+                            if (rr != null) foreach (Transform ch in rr) { var gt = ch.GetComponent<UnityEngine.UI.Text>(); if (gt != null && gt.text == "×") removedShown++; }
+                            int expect = r == 0 ? liveL[r] + removedShown : liveL[r];
+                            bool linesOk = rowSyms[r] <= 17 ? rowLines[r] == 1 : rowLines[r] == 2;
+                            bool ok = rowSyms[r] == rowPrinted[r] && rowPrinted[r] == expect && self == 0 && numHit == 0 && diaHit == 0 && neigh == 0 && outRow == 0 && linesOk && vOk;
+                            allOk &= ok;
+                            desc += $"r{r}:sym={rowSyms[r]},num={rowPrinted[r]},live={liveL[r]},lines={rowLines[r]},selfOverlap={self},numOverlap={numHit},diamondOverlap={diaHit},neighbourOverlap={neigh},outsideRow={outRow},{gapDesc},vGapOk={vOk}; ";
+                        }
+                        Check(allOk, $"v25j lottery long rows (OssuaryTicketDamage={cs[0]}): 损伤={liveL[1]} symbols, no symbol/symbol, symbol/number, symbol/diamond or neighbouring-row overlap, wrapped lines vertically separated, vertical gap to neighbouring rows, <=2 lines ({(diaRect.HasValue ? "diamond rect " + diaRect.Value : "no diamond")}) " + desc);
+                    }
+                    stL.OssuaryTicketDamage = saveDmg; stL.OssuaryTicketSuccess = saveSuc; stL.OssuaryTicketGreat = saveGreat;
+                    lt.Refresh(ctrl.Engine);
+                }
             }
         }
 
@@ -2073,6 +2240,25 @@ namespace ForgeTax.Editor
             engine.State.GhostMerchant.Stock = new Dictionary<string, int> { ["cool_stardust"] = 2, ["ticket_success"] = 1, ["merchant_sword"] = 2 };
             ctrl.RefreshAll();
             Snap("v25_10_ghost_merchant_world_3_goods.jpg");
+
+
+            // Shot 11: v25_11_lottery_long_row_45.jpg — 损伤 row driven to 45 symbols (two wrapped lines, like ref_04)
+            ctrl.OnRestartRunClicked();
+            engine = ctrl.Engine;
+            if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
+                ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices.Contains("iron_comb") ? "iron_comb" : engine.State.StarterRelicChoices[0]);
+            engine.State.Relics.Clear();
+            engine.State.Relics.Add("iron_comb");
+            engine.State.OssuaryTicketDamage = 42;
+            ctrl.SetContextualTargetsForTest(null, null);
+            hud.SetContextualTarget(null, null, engine);
+            ctrl.RefreshAll();
+            if (ctrl.starterRelicTable != null) ctrl.starterRelicTable.Refresh(engine);
+            camRig.transform.position = new Vector3(-1.45f, 1.72f, 1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.66f, 1.35f));
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_11_lottery_long_row_45.jpg");
 
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;

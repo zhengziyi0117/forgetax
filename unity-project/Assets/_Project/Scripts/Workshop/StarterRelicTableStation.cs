@@ -318,10 +318,30 @@ namespace ForgeTax.Workshop
                 string label = LotLabels[r];
                 // layout in canvas units: label column 0..118, symbols start at 124, number right-aligned near 600
                 const float symStart = 124f;
-                const float cell = 25f;
                 const float numLeft = 575f;
-                int perLine = Mathf.Max(1, Mathf.FloorToInt((numLeft - 8f - symStart) / cell));
-                bool twoLines = symbols > perLine;
+                // v25 review c297f2a: lay out like ref_04. Up to 17 symbols stay on one line at the full size;
+                // longer rows use two lines and shrink the cell so the line holds ceil(symbols/2) (45 -> 23 + 22).
+                // Only if two lines would need unreadably small symbols do we fall back to 3+ lines, each placed
+                // on its own y (previously line 3+ was drawn on top of line 2).
+                const float avail = numLeft - 8f - symStart;
+                const float cellFull = 25f;
+                int fitFull = Mathf.Max(1, Mathf.FloorToInt(avail / cellFull));
+                int lines, perLine;
+                float cell;
+                if (symbols <= fitFull) { lines = 1; perLine = fitFull; cell = cellFull; }
+                else
+                {
+                    lines = 2;
+                    perLine = Mathf.Max(fitFull, Mathf.CeilToInt(symbols / 2f));
+                    cell = Mathf.Min(cellFull, avail / perLine);
+                    while (cell < 9f && lines < 4)
+                    {
+                        lines++;
+                        perLine = Mathf.CeilToInt(symbols / (float)lines);
+                        cell = Mathf.Min(cellFull, avail / perLine);
+                    }
+                }
+                bool twoLines = lines > 1;
                 var sb = new System.Text.StringBuilder();
                 sb.Append(label);
                 // symbols themselves are drawn as children; reserve nothing in text
@@ -344,14 +364,16 @@ namespace ForgeTax.Workshop
                 crt.sizeDelta = row.GetComponent<RectTransform>().sizeDelta;
                 _lotMarks[r].Add(cells);
 
-                float lineDy = twoLines ? 11f : 0f;
-                float symSize = twoLines ? 19f : 23f;
+                float rowH = row.GetComponent<RectTransform>().rect.height;
+                if (rowH <= 1f) rowH = 44f;
+                float lineGap = lines > 1 ? Mathf.Min(22f, (rowH - 2f) / lines) : 0f;
+                float symSize = lines == 1 ? 23f : Mathf.Min(19f, Mathf.Min(cell * 0.80f, lineGap - 1.5f));
                 for (int i = 0; i < symbols; i++)
                 {
                     int line = i / perLine;
                     int col = i % perLine;
                     float x = symStart + col * cell + cell * 0.5f;
-                    float y = twoLines ? (line == 0 ? lineDy : -lineDy) : 0f;
+                    float y = lines > 1 ? ((lines - 1) * 0.5f - line) * lineGap : 0f;
                     if (i < baseShown) MakeLotGlyph(cells.transform, t, "□", new Color(0.20f, 0.18f, 0.16f), x, y, symSize);
                     else if (i < baseShown + removed) MakeLotGlyph(cells.transform, t, "×", new Color(0.72f, 0.20f, 0.16f), x, y, symSize);
                     else MakeLotPlusSquare(cells.transform, t, x, y, symSize * 0.86f);
