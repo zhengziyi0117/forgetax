@@ -338,6 +338,11 @@ namespace ForgeTax.Workshop
                 r.SetPropertyBlock(_mpb);
             }
 
+            // v25 review 29923c6: the shared iron material's patterned albedo reads as black/white speckle on the
+            // comb teeth. Apply the same plain dark-iron tint as the shelf, after the emissive lift so the
+            // preview matches the shelf colour. No-op for every other relic.
+            if (!isGhost) RelicModelLibrary.ApplyIronCombShelfTint(inst, id);
+
             return inst;
         }
 

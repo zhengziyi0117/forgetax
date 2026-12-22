@@ -587,6 +587,9 @@ namespace ForgeTax.Workshop
                         ? _vendingMachineRoot.TransformPoint(BayLocalFloorCenters[bayIndex]).y
                         : anchor.position.y;
                     RelicModelLibrary.NormalizeAndSeat(inst, bayFloorY, 0.36f);
+                    // v25 review 29923c6: vending bays showed the iron_comb with the patterned shared iron
+                    // albedo (speckle). Use the same plain dark-iron tint as the shelf; no-op for other relics.
+                    RelicModelLibrary.ApplyIronCombShelfTint(inst, slot.RelicId);
                 }
             }
         }

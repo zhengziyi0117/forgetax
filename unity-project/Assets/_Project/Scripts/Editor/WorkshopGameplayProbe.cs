@@ -548,6 +548,7 @@ namespace ForgeTax.Editor
             RunV24UnifiedContractChecks(ctrl, engine, camRig, hud, anvilVis);
             RunV25RelicChecks(ctrl, engine, camRig, hud);
             RunV25kCombViewChecks(ctrl, camRig);
+            RunV25lCombMaterialChecks(ctrl, camRig);
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
@@ -2285,6 +2286,71 @@ namespace ForgeTax.Editor
             if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
             Snap("v25_11_lottery_long_row_45.jpg");
 
+            // v25 review 29923c6: zoom crops of the iron_comb in the card preview and in a vending 3D bay
+            try
+            {
+                const string cropDir = "/workspace/forge-fix-round/v25_track_a_shots";
+                RelicPreviewRig.BindPreviewProvider();
+                var rp = RelicPreviewRig.Instance;
+                if (rp != null)
+                {
+                    Texture th = rp.GetRelicPreview("iron_comb");
+                    if (th != null)
+                    {
+                        var prt = RenderTexture.GetTemporary(th.width, th.height, 0);
+                        Graphics.Blit(th, prt);
+                        var pa = RenderTexture.active; RenderTexture.active = prt;
+                        var pt = new Texture2D(th.width, th.height, TextureFormat.RGB24, false);
+                        pt.ReadPixels(new Rect(0, 0, th.width, th.height), 0, 0); pt.Apply();
+                        RenderTexture.active = pa; RenderTexture.ReleaseTemporary(prt);
+                        // crop around the comb and enlarge 4x
+                        int cx0 = th.width / 4, cy0 = th.height / 6, cw = th.width / 2, ch = th.height * 2 / 3, sc = 4;
+                        Color[] src = pt.GetPixels(cx0, cy0, cw, ch);
+                        var big = new Texture2D(cw * sc, ch * sc, TextureFormat.RGB24, false);
+                        var op = new Color[cw * sc * ch * sc];
+                        for (int y = 0; y < ch * sc; y++) for (int x = 0; x < cw * sc; x++) op[y * cw * sc + x] = src[(y / sc) * cw + (x / sc)];
+                        big.SetPixels(op); big.Apply();
+                        File.WriteAllBytes(Path.Combine(cropDir, "v25_preview_comb_zoom.png"), big.EncodeToPNG());
+                        Debug.Log($"[V25Shots] Saved preview comb zoom {cw}x{ch} -> {cw * sc}x{ch * sc}");
+                        UnityEngine.Object.DestroyImmediate(pt); UnityEngine.Object.DestroyImmediate(big);
+                    }
+                }
+                // vending bay with iron_comb
+                engine.State.ShopRelics.Clear();
+                for (int k = 0; k < 3; k++) engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "iron_comb", Bought = false });
+                ctrl.RefreshAll();
+                camRig.transform.position = new Vector3(-1.68f, 1.42f, -1.15f);
+                camRig.LookAtWorldPointImmediate(new Vector3(-1.68f, 1.24f, -3.55f));
+                Transform bay = null;
+                foreach (Transform t in UnityEngine.Object.FindObjectsOfType<Transform>(true))
+                    if (t.name == "RelicObj_iron_comb" && t.gameObject.activeInHierarchy && t.parent != null && t.parent.name == "BayRelicAnchor_1") bay = t;
+                mainCam.Render(); mainCam.Render();
+                var prevA = RenderTexture.active; RenderTexture.active = rt;
+                var full = new Texture2D(W, H, TextureFormat.RGB24, false);
+                full.ReadPixels(new Rect(0, 0, W, H), 0, 0); full.Apply();
+                RenderTexture.active = prevA;
+                File.WriteAllBytes(Path.Combine(cropDir, "v25_12_vending_bays_iron_comb.jpg"), full.EncodeToJPG(88));
+                if (bay != null)
+                {
+                    V25kView bv = V25kScreenOrientation(bay, mainCam);
+                    int px0 = Mathf.Clamp(Mathf.FloorToInt(bv.screenRect.xMin * W) - 40, 0, W - 1);
+                    int px1 = Mathf.Clamp(Mathf.CeilToInt(bv.screenRect.xMax * W) + 40, 0, W);
+                    int py0 = Mathf.Clamp(Mathf.FloorToInt(bv.screenRect.yMin * H) - 40, 0, H - 1);
+                    int py1 = Mathf.Clamp(Mathf.CeilToInt(bv.screenRect.yMax * H) + 40, 0, H);
+                    int bw = px1 - px0, bh = py1 - py0, bs = 4;
+                    Color[] bp = full.GetPixels(px0, py0, bw, bh);
+                    var bc = new Texture2D(bw * bs, bh * bs, TextureFormat.RGB24, false);
+                    var bo = new Color[bw * bs * bh * bs];
+                    for (int y = 0; y < bh * bs; y++) for (int x = 0; x < bw * bs; x++) bo[y * bw * bs + x] = bp[(y / bs) * bw + (x / bs)];
+                    bc.SetPixels(bo); bc.Apply();
+                    File.WriteAllBytes(Path.Combine(cropDir, "v25_vending_comb_zoom.jpg"), bc.EncodeToJPG(92));
+                    Debug.Log($"[V25Shots] Saved vending comb zoom {bw}x{bh} -> {bw * bs}x{bh * bs}; rendered view: {bv.desc}");
+                    UnityEngine.Object.DestroyImmediate(bc);
+                }
+                UnityEngine.Object.DestroyImmediate(full);
+            }
+            catch (Exception e) { Debug.LogWarning("[V25Shots] comb crops failed: " + e); }
+
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;
             hudCanvas.worldCamera = origCam;
@@ -2421,6 +2487,103 @@ namespace ForgeTax.Editor
                 }
             }
             catch (Exception e) { Info("v25k preview thumbnail failed: " + e.Message); }
+        }
+
+
+        // ---- v25 review 29923c6: card-preview and vending-bay iron_comb must use the shelf's plain dark iron ----
+        private static string V25lMatDesc(Transform root, out bool plain, out Color col, out bool hasCol)
+        {
+            plain = root != null; hasCol = false; col = Color.clear; string d = "";
+            if (root == null) return "missing";
+            var mpb = new MaterialPropertyBlock();
+            foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                Material m = r.sharedMaterial;
+                bool tex = m == null;
+                if (m != null) foreach (string pn in new[] { "_BaseMap", "_MainTex", "_BumpMap" }) if (m.HasProperty(pn) && m.GetTexture(pn) != null) tex = true;
+                r.GetPropertyBlock(mpb);
+                Color c = mpb.HasProperty("_BaseColor") ? mpb.GetColor("_BaseColor") : (m != null && m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : Color.clear);
+                if (!hasCol) { col = c; hasCol = true; }
+                bool same = Mathf.Abs(c.r - col.r) < 0.002f && Mathf.Abs(c.g - col.g) < 0.002f && Mathf.Abs(c.b - col.b) < 0.002f;
+                if (tex || !same) plain = false;
+                d += $"{r.gameObject.name}:mat={(m != null ? m.name : "null")},patternTex={tex},baseColor=({c.r:0.000},{c.g:0.000},{c.b:0.000}); ";
+            }
+            return d;
+        }
+
+        private static bool V25lSameColor(Color a, Color b) => Mathf.Abs(a.r - b.r) < 0.002f && Mathf.Abs(a.g - b.g) < 0.002f && Mathf.Abs(a.b - b.b) < 0.002f;
+
+        private static void SaveV25lThumb(Texture src, string path)
+        {
+            if (src == null) return;
+            var prt = RenderTexture.GetTemporary(src.width, src.height, 0);
+            Graphics.Blit(src, prt);
+            var pa = RenderTexture.active; RenderTexture.active = prt;
+            var pt = new Texture2D(src.width, src.height, TextureFormat.RGB24, false);
+            pt.ReadPixels(new Rect(0, 0, src.width, src.height), 0, 0); pt.Apply();
+            RenderTexture.active = pa; RenderTexture.ReleaseTemporary(prt);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllBytes(path, pt.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(pt);
+        }
+
+        private static void RunV25lCombMaterialChecks(ForgeGameController ctrl, WorkshopCameraRig rig)
+        {
+            const string outDir = "/workspace/forge-fix-round/v25l";
+            Directory.CreateDirectory(outDir);
+            int matsBefore = Resources.FindObjectsOfTypeAll<Material>().Length;
+
+            // shelf reference
+            Transform shelf = V25kFindComb("StarterRelicTable", true);
+            bool sp, sh; Color sc;
+            string sd = V25lMatDesc(shelf, out sp, out sc, out sh);
+
+            // card preview: live preview model (same SpawnFramedModel as the thumbnail)
+            RelicPreviewRig.BindPreviewProvider();
+            var rigp = RelicPreviewRig.Instance;
+            Transform prev = null;
+            if (rigp != null)
+            {
+                rigp.ShowRelicLive("iron_comb");
+                foreach (Transform t in rigp.GetComponentsInChildren<Transform>(true)) if (t.name == "RelicObj_iron_comb") prev = t;
+                SaveV25lThumb(rigp.GetRelicPreview("iron_comb"), Path.Combine(outDir, "preview_thumb.png"));
+                SaveV25lThumb(rigp.GetLivePreviewTexture(), Path.Combine(outDir, "preview_live.png"));
+            }
+            bool pp, ph; Color pc;
+            string pd = V25lMatDesc(prev, out pp, out pc, out ph);
+            Check(shelf != null && prev != null && sp && pp && sh && ph && V25lSameColor(sc, pc),
+                $"v25l card-preview iron_comb uses plain iron (no _BaseMap/_MainTex/_BumpMap) with shelf colour (shelf plain={sp} [{sd}] preview plain={pp} [{pd}])");
+
+            // a non-comb relic preview must not get the comb material
+            Transform other = null;
+            if (rigp != null)
+            {
+                rigp.ShowRelicLive("dragon_heart");
+                foreach (Transform t in rigp.GetComponentsInChildren<Transform>(true)) if (t.name.StartsWith("RelicObj_") && t.gameObject.activeInHierarchy) other = t;
+            }
+            bool otherClean = other != null;
+            string od = other != null ? other.name : "missing";
+            if (other != null) foreach (Renderer r in other.GetComponentsInChildren<Renderer>(true)) if (r != null && r.sharedMaterial != null && r.sharedMaterial.name.Contains("IronComb_PlainIron")) otherClean = false;
+            Check(otherClean, $"v25l plain iron_comb material does not leak onto other preview relics ({od})");
+
+            // vending bays (set up with iron_comb by RunV25kCombViewChecks)
+            int vend = 0, vendOk = 0; string vd = "";
+            foreach (Transform t in UnityEngine.Object.FindObjectsOfType<Transform>(true))
+            {
+                if (t.name != "RelicObj_iron_comb" || !t.gameObject.activeInHierarchy) continue;
+                string path = t.name; Transform p = t.parent; while (p != null) { path = p.name + "/" + path; p = p.parent; }
+                if (!path.Contains("VendingShowcase")) continue;
+                bool vp, vh; Color vc;
+                string s1 = V25lMatDesc(t, out vp, out vc, out vh);
+                vend++;
+                if (vp && vh && sh && V25lSameColor(vc, sc)) vendOk++;
+                vd += $"[{t.parent.name}: plain={vp} {s1}] ";
+            }
+            Check(vend >= 1 && vendOk == vend, $"v25l vending-bay iron_comb uses plain iron (no _BaseMap/_MainTex/_BumpMap) with shelf colour (bays={vend}, ok={vendOk}) {vd}");
+
+            int matsAfter = Resources.FindObjectsOfTypeAll<Material>().Length;
+            Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
         }
 
         private static void Finish()
