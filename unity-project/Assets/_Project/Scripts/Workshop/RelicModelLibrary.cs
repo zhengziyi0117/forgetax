@@ -126,7 +126,7 @@ namespace ForgeTax.Workshop
                 case "regret_clock": return "Ghost/ghost_regret_clock";
                 case "cool_stardust": return "Ghost/ghost_stardust";
                 case "basic_iron_sword": return "SWORD:worn_sword";
-                case "merchant_sword": return "SWORD:world_tree_sword";
+                case "merchant_sword": return "Ghost/ghost_merchant_dagger"; // v25 review: ref_05 upper-right wide-bladed short dagger, not a longsword
                 case "ticket_damage":
                 case "ticket_hold":
                 case "ticket_success":
@@ -186,20 +186,31 @@ namespace ForgeTax.Workshop
         /// v25 review: the shelf 铁梳 (iron_comb.mtl iron Kd 0.30) reads as dull grey. Lift the iron parts to a
         /// lighter cool steel via MaterialPropertyBlock (shared materials untouched, model files untouched).
         /// </summary>
+        private static Material _combIronMat;
         public static void ApplyIronCombShelfTint(GameObject inst, string relicId)
         {
             if (inst == null || relicId != "iron_comb") return;
+            if (_combIronMat == null)
+            {
+                Material src = GetSharedPartMaterial("iron");
+                _combIronMat = new Material(src) { name = "Mat_IronComb_PlainIron_v25" };
+                // the shared iron material carries a patterned metal albedo that reads as noise on the thin teeth
+                if (_combIronMat.HasProperty("_BaseMap")) _combIronMat.SetTexture("_BaseMap", null);
+                if (_combIronMat.HasProperty("_MainTex")) _combIronMat.SetTexture("_MainTex", null);
+                if (_combIronMat.HasProperty("_BumpMap")) _combIronMat.SetTexture("_BumpMap", null);
+            }
+            foreach (Renderer rr in inst.GetComponentsInChildren<Renderer>(true)) if (rr != null) rr.sharedMaterial = _combIronMat;
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
             foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
                 string n = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
-                if (n.Contains("brass")) continue;
-                Color steel = new Color(0.84f, 0.87f, 0.92f, 1f);
+                
+                Color steel = new Color(0.24f, 0.25f, 0.27f, 1f); // dark iron grey, matching breakcomb.webp
                 r.GetPropertyBlock(_mpb);
                 _mpb.SetColor(BaseColorId, steel);
                 _mpb.SetColor(ColorId, steel);
-                _mpb.SetColor(EmissionColorId, new Color(0.34f, 0.36f, 0.40f, 1f));
+                _mpb.SetColor(EmissionColorId, new Color(0.045f, 0.048f, 0.052f, 1f));
                 r.SetPropertyBlock(_mpb);
             }
         }
@@ -288,7 +299,8 @@ namespace ForgeTax.Workshop
             inst = Object.Instantiate(prefab, parent, false);
             inst.name = "GhostObj_" + ghostItemId;
             inst.transform.localPosition = Vector3.zero;
-            inst.transform.localRotation = Quaternion.identity;
+            // dagger floats diagonally like ref_05 (tip up-left)
+            inst.transform.localRotation = ghostItemId == "merchant_sword" ? Quaternion.Euler(0f, 0f, 38f) : Quaternion.identity;
             inst.transform.localScale = Vector3.one;
 
             ApplySharedRelicMaterials(inst);
@@ -759,7 +771,6 @@ namespace ForgeTax.Workshop
                 GameObject pill = GameObject.Find("AimPromptPill");
                 if (pill == null) return;
                 _pillRect = pill.GetComponent<RectTransform>();
-                if (_pillRect != null) EnsureStrip(_pillRect);
                 if (_pillRect == null) return;
                 _pillBasePos = _pillRect.anchoredPosition;
                 _pillBaseSize = _pillRect.sizeDelta;
@@ -767,7 +778,7 @@ namespace ForgeTax.Workshop
             }
             ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
             WorkshopInteractable aimed = ctrl != null ? ctrl.CurrentAimedInteractable : null;
-            bool relicHover = (_pillRect.gameObject.activeInHierarchy || _pillHiddenByUs) && aimed != null && aimed.kind == InteractableKind.EquippedRelicSlot;
+            bool relicHover = _pillRect.gameObject.activeInHierarchy && aimed != null && aimed.kind == InteractableKind.EquippedRelicSlot;
             if (!relicHover)
             {
                 if (_pillMoved)
@@ -775,13 +786,6 @@ namespace ForgeTax.Workshop
                     _pillRect.anchoredPosition = _pillBasePos;
                     _pillRect.sizeDelta = _pillBaseSize;
                     _pillMoved = false;
-                }
-                HideStrip();
-                HideTextMeshLabel();
-                if (_pillHiddenByUs && _pillRect != null)
-                {
-                    _pillHiddenByUs = false;
-                    if (!_pillRect.gameObject.activeSelf) _pillRect.gameObject.SetActive(true);
                 }
                 return;
             }
@@ -843,183 +847,8 @@ namespace ForgeTax.Workshop
             }
             _pillMoved = true;
             _pillRect.anchoredPosition = pos;
-            HideStrip();
-            if (_stripRect != null && _stripRect.gameObject.activeSelf) _stripRect.gameObject.SetActive(false);
-            HideTextMeshLabel();
         }
 
-
-        private RectTransform _stripRect;
-        private UnityEngine.UI.Text _stripText;
-        private UnityEngine.UI.Image _stripBg;
-        private CanvasGroup _pillGroup;
-        private CanvasGroup _stripGroup;
-        private bool _pillHiddenByUs;
-
-        private void EnsureStrip(RectTransform pill)
-        {
-            if (_stripRect != null || pill == null || pill.parent == null) return;
-            Transform existing = pill.parent.Find("EquippedRelicInspectStrip_v25");
-            GameObject go;
-            if (existing != null) go = existing.gameObject;
-            else
-            {
-                go = UnityEngine.Object.Instantiate(pill.gameObject, pill.parent, false);
-                go.name = "EquippedRelicInspectStrip_v25";
-            }
-            _stripRect = go.GetComponent<RectTransform>();
-            _stripRect.anchorMin = new Vector2(0.5f, 0.5f);
-            _stripRect.anchorMax = new Vector2(0.5f, 0.5f);
-            _stripRect.pivot = new Vector2(0.5f, 0.5f);
-            _stripBg = go.GetComponent<UnityEngine.UI.Image>();
-            if (_stripBg != null) _stripBg.raycastTarget = false;
-            _stripText = go.GetComponentInChildren<UnityEngine.UI.Text>(true);
-            if (_stripText != null) _stripText.raycastTarget = false;
-            _stripGroup = go.GetComponent<CanvasGroup>();
-            if (_stripGroup == null) _stripGroup = go.AddComponent<CanvasGroup>();
-            _stripGroup.alpha = 0f;
-            _stripGroup.blocksRaycasts = false;
-            if (!go.activeSelf) go.SetActive(true);
-        }
-
-        private void ShowStrip(RectTransform pill, Vector2 pos, Vector2 size, string text)
-        {
-            EnsureStrip(pill);
-            if (_stripRect == null) return;
-            _stripRect.anchoredPosition = pos;
-            _stripRect.sizeDelta = size;
-            if (_stripText != null && _stripText.text != text) _stripText.text = text;
-            if (_stripGroup != null) _stripGroup.alpha = 1f;
-            _stripRect.SetAsLastSibling();
-            if (_pillGroup == null)
-            {
-                _pillGroup = pill.GetComponent<CanvasGroup>();
-                if (_pillGroup == null) _pillGroup = pill.gameObject.AddComponent<CanvasGroup>();
-            }
-            _pillGroup.alpha = 0f;
-            _pillHiddenByUs = true;
-            if (pill.gameObject.activeSelf) pill.gameObject.SetActive(false);
-        }
-
-        private void HideStrip()
-        {
-            if (_stripGroup != null) _stripGroup.alpha = 0f;
-            if (_pillGroup != null && _pillGroup.alpha != 1f) _pillGroup.alpha = 1f;
-            if (_pillRect != null) foreach (CanvasRenderer cr in _pillRect.GetComponentsInChildren<CanvasRenderer>(true)) cr.cull = false;
-        }
-
-
-        // World-space inspect label (runtime-created TextMesh) used for the equipped-relic hover, because
-        // runtime changes to the screen-space pill's position are not reflected in edit-mode captures.
-        private TextMesh _tmText;
-        private TextMesh _tmShadow;
-        private Transform _tmRoot;
-        private MeshRenderer _tmBg;
-        private static Material _tmBgMat;
-
-        private void EnsureTextMeshLabel()
-        {
-            if (_tmRoot != null) return;
-            GameObject root = new GameObject("EquippedRelicInspectLabel_v25");
-            _tmRoot = root.transform;
-            Font font = ForgeTax.UI.ForgeFontProvider.GetFont();
-            _tmText = MakeTm("Label", root.transform, font, new Color(1f, 0.86f, 0.44f, 1f), 0f);
-            if (font != null && font.material != null) _tmText.GetComponent<MeshRenderer>().sharedMaterial = font.material;
-
-            GameObject bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            bg.name = "Bg";
-            Collider bc = bg.GetComponent<Collider>();
-            if (bc != null) { if (Application.isPlaying) Destroy(bc); else DestroyImmediate(bc); }
-            bg.transform.SetParent(root.transform, false);
-            bg.transform.localPosition = new Vector3(0f, 0f, 0.004f);
-            if (_tmBgMat == null)
-            {
-                Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
-                _tmBgMat = new Material(sh) { name = "Mat_RelicInspectLabelBg_v25" };
-                Color bgc = new Color(0.06f, 0.06f, 0.07f, 0.86f);
-                if (_tmBgMat.HasProperty("_BaseColor")) _tmBgMat.SetColor("_BaseColor", bgc);
-                if (_tmBgMat.HasProperty("_Color")) _tmBgMat.SetColor("_Color", bgc);
-                _tmBgMat.SetFloat("_Surface", 1f);
-                _tmBgMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                _tmBgMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                _tmBgMat.SetInt("_ZWrite", 0);
-                _tmBgMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                _tmBgMat.renderQueue = 3000;
-            }
-            _tmBg = bg.GetComponent<MeshRenderer>();
-            _tmBg.sharedMaterial = _tmBgMat;
-            root.SetActive(false);
-        }
-
-        private static TextMesh MakeTm(string name, Transform parent, Font font, Color col, float z)
-        {
-            GameObject go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = new Vector3(0f, 0f, z);
-            TextMesh tm = go.AddComponent<TextMesh>();
-            if (font != null) tm.font = font;
-            tm.fontSize = 48;
-            tm.characterSize = 0.02f;
-            tm.anchor = TextAnchor.MiddleCenter;
-            tm.alignment = TextAlignment.Center;
-            tm.color = col;
-            return tm;
-        }
-
-        private void ShowTextMeshLabel(Camera cam, string text, Vector2 canvasPos, RectTransform canvasRect)
-        {
-            EnsureTextMeshLabel();
-            if (_tmRoot == null || cam == null) return;
-            _tmRoot.localScale = Vector3.one;
-            _tmText.text = text;
-            Font.textureRebuilt += OnFontRebuilt;
-            float dist = 0.6f;
-            float halfH = dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            float halfW = halfH * cam.aspect;
-            float cw = canvasRect != null ? canvasRect.rect.width : 1600f;
-            float ch = canvasRect != null ? canvasRect.rect.height : 720f;
-            float vx = canvasPos.x / cw;  // -0.5..0.5
-            float vy = canvasPos.y / ch;
-            _tmRoot.SetParent(cam.transform, false);
-            _tmRoot.localRotation = Quaternion.identity;
-            _tmRoot.localPosition = new Vector3(vx * 2f * halfW, vy * 2f * halfH, dist);
-            // size: label height ~ 34 canvas px
-            float worldPerCanvasPx = (2f * halfH) / ch;
-            float targetH = 20f * worldPerCanvasPx;
-            _labelTargetH = targetH;
-            FitLabel();
-            if (!_tmRoot.gameObject.activeSelf) _tmRoot.gameObject.SetActive(true);
-            MeshFilter dm = _tmText.GetComponent<MeshFilter>();
-        }
-
-        private bool _labelFitPending;
-        private void OnFontRebuilt(Font f)
-        {
-            Font.textureRebuilt -= OnFontRebuilt;
-            if (_tmRoot != null) FitLabel();
-        }
-        private void FitLabel()
-        {
-            if (_tmRoot == null || _tmText == null) return;
-            _tmRoot.localScale = Vector3.one;
-            MeshFilter mf = _tmText.GetComponent<MeshFilter>();
-            float localH = mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds.size.y : 0f;
-            float curH = localH * _tmText.transform.lossyScale.y;
-            if (curH <= 1e-5f) _tmRoot.localScale = Vector3.one * 0.03f;
-            if (curH > 1e-5f && _labelTargetH > 0f) _tmRoot.localScale = Vector3.one * (_labelTargetH / curH);
-            if (mf != null && mf.sharedMesh != null && _tmBg != null)
-            {
-                Bounds mb = mf.sharedMesh.bounds;
-                _tmBg.transform.localPosition = new Vector3(mb.center.x, mb.center.y, 0.004f);
-                _tmBg.transform.localScale = new Vector3(mb.size.x + localH * 1.2f, mb.size.y + localH * 0.7f, 1f);
-            }
-        }
-        private float _labelTargetH;
-
-        private void HideTextMeshLabel()
-        {
-            if (_tmRoot != null && _tmRoot.gameObject.activeSelf) _tmRoot.gameObject.SetActive(false);
-        }
 
         private void HideIfVisible(GameObject go)
         {

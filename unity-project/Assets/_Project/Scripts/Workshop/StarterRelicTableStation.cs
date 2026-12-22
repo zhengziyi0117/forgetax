@@ -220,31 +220,217 @@ namespace ForgeTax.Workshop
             }
 
             Transform lots = transform.Find("DrawLotsChart_Canvas");
-            if (lots != null)
-            {
-                // Reference ref_04_relic: 破坏 ends with red ×, other rows end with green + marks.
-                string[] marks =
-                {
-                    "□□□□□<color=#B8322A>×</color><color=#B8322A>×</color><color=#B8322A>×</color><color=#B8322A>×</color>",
-                    "□□<color=#2E8B57>＋</color>",
-                    "□□□□□<color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color>",
-                    "□□□□□□□□□□□□<color=#2E8B57>＋</color>",
-                    "□□<color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color><color=#2E8B57>＋</color>",
-                };
-                for (int r = 0; r < marks.Length; r++)
-                {
-                    Transform row = lots.Find("LotRow_" + r);
-                    UnityEngine.UI.Text t = row != null ? row.GetComponent<UnityEngine.UI.Text>() : null;
-                    if (t == null || string.IsNullOrEmpty(t.text) || t.text.Contains("<color")) continue;
-                    string src = t.text;
-                    int first = src.IndexOf('□');
-                    int last = src.LastIndexOf('□');
-                    if (first < 0) continue;
-                    t.supportRichText = true;
-                    t.text = src.Substring(0, first) + marks[r] + src.Substring(last + 1);
-                }
-            }
             _shelfPolishDone = post != null || lots != null;
+            UpdateLotteryChart(null);
+        }
+
+
+        // ---- v25 review 34c3627: 抽签表 symbols follow the live lottery counts ----
+        // Each row shows exactly as many symbols as the number printed at its right. Base tickets are
+        // □; tickets removed from 破坏 show as red ×; tickets added to a row show as a + inside a dark
+        // green square (small child Images, runtime only). Long rows wrap onto a second line.
+        private static readonly int[] LotBase = { 9, 3, 5, 11, 2 };
+        private readonly System.Collections.Generic.List<GameObject>[] _lotMarks = new System.Collections.Generic.List<GameObject>[5];
+        private readonly string[] _lotLastKey = new string[5];
+
+        /// <summary>Current deck ticket counts (base counts, before the 1000-lot allocation), mirroring ForgeEngine.GetEffectiveTickets.</summary>
+        public static int[] ComputeLotCounts(ForgeEngine engine)
+        {
+            int[] c = (int[])LotBase.Clone();
+            if (engine == null || engine.State == null) return c;
+            var st = engine.State;
+            c[1] += st.OssuaryTicketDamage;
+            c[2] += st.OssuaryTicketMaintain;
+            c[3] += st.OssuaryTicketSuccess;
+            c[4] += st.OssuaryTicketGreat;
+            Sword sw = engine.GetSelectedSword();
+            bool inFrenzy = sw != null && engine.IsFrenzyActiveOn(sw);
+            bool shatterImmune = sw != null && (sw.PreheatLeft > 0 || (inFrenzy && !engine.HasRelic("dopamine_syringe")));
+            if (shatterImmune) c[0] = 0;
+            if (st.FateKnifeRemoved == 1) c[0] = System.Math.Max(0, c[0] - 1);
+            else if (st.FateKnifeRemoved >= 2 && st.FateKnifeRemoved <= 5) c[st.FateKnifeRemoved - 1] = System.Math.Max(0, c[st.FateKnifeRemoved - 1] - 1);
+            if (!shatterImmune)
+            {
+                if (engine.HasRelic("iron_comb")) c[0] = System.Math.Max(0, c[0] - 1);
+                if (engine.HasRelic("iron_hoop")) c[0] = System.Math.Max(0, c[0] - 2);
+                if (engine.HasRelic("lifetime_contract")) c[0] = System.Math.Max(0, c[0] - 1);
+            }
+            if (engine.HasRelic("abyssal_pearl")) { c[1] += 4; c[3] = System.Math.Max(0, c[3] - 4); }
+            if (engine.HasRelic("bent_nail")) c[3] += 4;
+            if (engine.HasRelic("golden_nail")) c[4] += 2;
+            if (engine.HasRelic("defeated_kings_seal") && sw != null && sw.StoredGreatLevels >= 10) c[4] += 4;
+            if (sw != null && sw.HungryMolarBuff) c[3] += 6;
+            if (engine.HasRelic("perfect_mana_core") && inFrenzy) c[4] += 10;
+            if (engine.HasRelic("worn_whetstone")) { int mv = System.Math.Min(2, c[2]); c[2] -= mv; c[3] += mv; }
+            if (engine.HasRelic("thorn_weight")) { int mv = System.Math.Min(2, c[2]); c[2] -= mv; c[1] += mv; }
+            if (engine.HasRelic("sealing_stone")) c[2] += 2;
+            if (engine.HasRelic("blunt_mallet")) { int mv = System.Math.Min(1, c[1]); c[1] -= mv; c[3] += mv; }
+            if (engine.HasRelic("patient_weight")) { c[1] = System.Math.Max(0, c[1] - 2); c[2] += 4; }
+            if (engine.HasRelic("royal_spike")) c[3] += 6;
+            if (engine.HasRelic("oracle_die")) c[4] += 4;
+            if (engine.HasRelic("eternal_seed")) c[2] += 2;
+            if (engine.HasRelic("sickle_and_hammer") && !shatterImmune) { for (int i = 0; i < 5; i++) c[i] = 6; }
+            if (sw != null && sw.BlindDieGreatBoost) c[4] += 3;
+            if (sw != null && sw.ClosedThirdEyeBoost) c[3] += 8;
+            if (engine.HasRelic("kings_empty_cup") && sw != null && sw.EchoPending > 0) c[4] += sw.EchoPending;
+            if (engine.HasRelic("bronze_cog") && sw != null && sw.BronzeCogSuccesses >= 2) c[3] += sw.BronzeCogSuccesses / 2;
+            if (engine.HasRelic("dopamine_syringe") && inFrenzy) { c[1] = 0; c[2] = 0; c[3] = 0; }
+            return c;
+        }
+
+        private static readonly string[] LotLabels = { "破坏", "损伤", "维持", "成功", "大成功" };
+
+        public void UpdateLotteryChart(ForgeEngine engine)
+        {
+            Transform lots = transform.Find("DrawLotsChart_Canvas");
+            if (lots == null) return;
+            int[] counts = ComputeLotCounts(engine);
+            int total = 0;
+            for (int r = 0; r < 5; r++)
+            {
+                total += counts[r];
+                Transform row = lots.Find("LotRow_" + r);
+                UnityEngine.UI.Text t = row != null ? row.GetComponent<UnityEngine.UI.Text>() : null;
+                if (t == null) continue;
+                int count = counts[r];
+                int removed = 0, added = 0, baseShown;
+                if (r == 0)
+                {
+                    // 破坏: removed base tickets stay visible as red ×, so □ + × = 9 unless immunity zeroes the row
+                    removed = count < LotBase[0] && count > 0 ? LotBase[0] - count : 0;
+                    if (count == 0 && LotBase[0] > 0) removed = 0;
+                    baseShown = count;
+                }
+                else
+                {
+                    added = System.Math.Max(0, count - LotBase[r]);
+                    baseShown = count - added;
+                }
+                int symbols = baseShown + removed + added;
+                string key = count + "/" + removed + "/" + added;
+                if (_lotLastKey[r] == key) continue;
+                _lotLastKey[r] = key;
+
+                t.supportRichText = true;
+                t.alignment = TextAnchor.MiddleLeft;
+                t.horizontalOverflow = HorizontalWrapMode.Overflow;
+                t.verticalOverflow = VerticalWrapMode.Overflow;
+                string label = LotLabels[r];
+                // layout in canvas units: label column 0..118, symbols start at 124, number right-aligned near 600
+                const float symStart = 124f;
+                const float cell = 25f;
+                const float numLeft = 575f;
+                int perLine = Mathf.Max(1, Mathf.FloorToInt((numLeft - 8f - symStart) / cell));
+                bool twoLines = symbols > perLine;
+                var sb = new System.Text.StringBuilder();
+                sb.Append(label);
+                // symbols themselves are drawn as children; reserve nothing in text
+                t.text = sb.ToString();
+
+                if (_lotMarks[r] == null) _lotMarks[r] = new System.Collections.Generic.List<GameObject>();
+                foreach (GameObject g in _lotMarks[r]) if (g != null) { if (Application.isPlaying) Destroy(g); else DestroyImmediate(g); }
+                _lotMarks[r].Clear();
+                Transform old = row.Find("LotNum_v25");
+                if (old != null) { if (Application.isPlaying) Destroy(old.gameObject); else DestroyImmediate(old.gameObject); }
+                Transform oldc = row.Find("LotCells_v25");
+                if (oldc != null) { if (Application.isPlaying) Destroy(oldc.gameObject); else DestroyImmediate(oldc.gameObject); }
+
+                GameObject cells = new GameObject("LotCells_v25", typeof(RectTransform));
+                cells.transform.SetParent(row, false);
+                RectTransform crt = cells.GetComponent<RectTransform>();
+                crt.anchorMin = crt.anchorMax = new Vector2(0f, 0.5f);
+                crt.pivot = new Vector2(0f, 0.5f);
+                crt.anchoredPosition = Vector2.zero;
+                crt.sizeDelta = row.GetComponent<RectTransform>().sizeDelta;
+                _lotMarks[r].Add(cells);
+
+                float lineDy = twoLines ? 11f : 0f;
+                float symSize = twoLines ? 19f : 23f;
+                for (int i = 0; i < symbols; i++)
+                {
+                    int line = i / perLine;
+                    int col = i % perLine;
+                    float x = symStart + col * cell + cell * 0.5f;
+                    float y = twoLines ? (line == 0 ? lineDy : -lineDy) : 0f;
+                    if (i < baseShown) MakeLotGlyph(cells.transform, t, "□", new Color(0.20f, 0.18f, 0.16f), x, y, symSize);
+                    else if (i < baseShown + removed) MakeLotGlyph(cells.transform, t, "×", new Color(0.72f, 0.20f, 0.16f), x, y, symSize);
+                    else MakeLotPlusSquare(cells.transform, t, x, y, symSize * 0.86f);
+                }
+
+                GameObject num = new GameObject("LotNum_v25", typeof(RectTransform));
+                num.transform.SetParent(row, false);
+                RectTransform nrt = num.GetComponent<RectTransform>();
+                nrt.anchorMin = nrt.anchorMax = new Vector2(0f, 0.5f);
+                nrt.pivot = new Vector2(1f, 0.5f);
+                nrt.anchoredPosition = new Vector2(624f, 0f);
+                nrt.sizeDelta = new Vector2(60f, 40f);
+                UnityEngine.UI.Text nt = num.AddComponent<UnityEngine.UI.Text>();
+                nt.font = t.font;
+                nt.fontSize = t.fontSize;
+                nt.alignment = TextAnchor.MiddleRight;
+                nt.color = t.color;
+                nt.horizontalOverflow = HorizontalWrapMode.Overflow;
+                nt.verticalOverflow = VerticalWrapMode.Overflow;
+                nt.raycastTarget = false;
+                nt.text = symbols.ToString();
+                _lotMarks[r].Add(num);
+            }
+            Transform footer = lots.Find("LotsFooter");
+            UnityEngine.UI.Text ft = footer != null ? footer.GetComponent<UnityEngine.UI.Text>() : null;
+            if (ft != null && !string.IsNullOrEmpty(ft.text))
+            {
+                int dot = ft.text.IndexOf('·');
+                ft.text = "共 " + total + " 张" + (dot >= 0 ? " " + ft.text.Substring(dot) : "");
+            }
+        }
+
+        private static void MakeLotGlyph(Transform parent, UnityEngine.UI.Text src, string glyph, Color col, float x, float y, float size)
+        {
+            GameObject go = new GameObject("LotGlyph", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = new Vector2(size + 6f, size + 6f);
+            UnityEngine.UI.Text tx = go.AddComponent<UnityEngine.UI.Text>();
+            tx.font = src.font;
+            tx.fontSize = Mathf.RoundToInt(size);
+            tx.alignment = TextAnchor.MiddleCenter;
+            tx.color = col;
+            tx.horizontalOverflow = HorizontalWrapMode.Overflow;
+            tx.verticalOverflow = VerticalWrapMode.Overflow;
+            tx.raycastTarget = false;
+            tx.text = glyph;
+        }
+
+        private static void MakeLotPlusSquare(Transform parent, UnityEngine.UI.Text src, float x, float y, float size)
+        {
+            GameObject go = new GameObject("LotPlus", typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = new Vector2(size, size);
+            UnityEngine.UI.Image img = go.AddComponent<UnityEngine.UI.Image>();
+            img.color = new Color(0.10f, 0.36f, 0.24f, 1f);
+            img.raycastTarget = false;
+            GameObject pg = new GameObject("Plus", typeof(RectTransform));
+            pg.transform.SetParent(go.transform, false);
+            RectTransform prt = pg.GetComponent<RectTransform>();
+            prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
+            prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
+            UnityEngine.UI.Text tx = pg.AddComponent<UnityEngine.UI.Text>();
+            tx.font = src.font;
+            tx.fontSize = Mathf.RoundToInt(size * 0.95f);
+            tx.fontStyle = FontStyle.Bold;
+            tx.alignment = TextAnchor.MiddleCenter;
+            tx.color = new Color(0.93f, 0.95f, 0.88f, 1f);
+            tx.horizontalOverflow = HorizontalWrapMode.Overflow;
+            tx.verticalOverflow = VerticalWrapMode.Overflow;
+            tx.raycastTarget = false;
+            tx.text = "+";
         }
 
         private void EnsureEquippedShelfBuilt()
@@ -385,6 +571,7 @@ namespace ForgeTax.Workshop
             CaptureBasePositions();
             EnsureEquippedShelfBuilt();
             ApplyShelfPolish();
+            UpdateLotteryChart(engine);
 
             _activeChoice = engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
 

@@ -1793,6 +1793,108 @@ namespace ForgeTax.Editor
             ctrl.RefreshAll();
             Check(ctrl.GhostPresence.ActiveFloatingOfferCount == 4,
                 $"v25 Sold-out ghost offer hides its 3D floating good immediately (active={ctrl.GhostPresence.ActiveFloatingOfferCount})");
+
+            // ---- v25 review 34c3627 fixes ----
+            {
+                string projRoot = Directory.GetParent(Application.dataPath).FullName;
+                string rev = "unknown";
+                try
+                {
+                    var psi = new System.Diagnostics.ProcessStartInfo("git", "rev-parse --short HEAD") { WorkingDirectory = projRoot, RedirectStandardOutput = true, UseShellExecute = false };
+                    var pr = System.Diagnostics.Process.Start(psi);
+                    rev = pr.StandardOutput.ReadToEnd().Trim();
+                    pr.WaitForExit();
+                    var ps2 = new System.Diagnostics.ProcessStartInfo("git", "status --porcelain -uno -- Assets") { WorkingDirectory = projRoot, RedirectStandardOutput = true, UseShellExecute = false };
+                    var p2 = System.Diagnostics.Process.Start(ps2);
+                    string st = p2.StandardOutput.ReadToEnd().Trim().Replace("\n", " | ");
+                    p2.WaitForExit();
+                    Info($"v25i git HEAD={rev}; uncommitted Assets changes: {(st.Length == 0 ? "none" : st)}");
+                }
+                catch (Exception ex) { Info("v25i git rev failed: " + ex.Message); }
+
+                // 1. iron_comb: 9 teeth, no brass
+                string combObj = Path.Combine(Application.dataPath, "_Project/Resources/Models/Relics/iron_comb.obj");
+                string combMtl = Path.Combine(Application.dataPath, "_Project/Resources/Models/Relics/iron_comb.mtl");
+                var ys = new List<float>();
+                var verts = new List<Vector3>();
+                foreach (string line in File.ReadAllLines(combObj))
+                {
+                    if (!line.StartsWith("v ")) continue;
+                    string[] p = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    verts.Add(new Vector3(float.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture), float.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture), float.Parse(p[3], System.Globalization.CultureInfo.InvariantCulture)));
+                }
+                float maxY = float.MinValue;
+                foreach (var v in verts) maxY = Mathf.Max(maxY, v.y);
+                // teeth start just under the spine: slice at the y where teeth roots sit (spine bottom ~0.15)
+                var xs = new List<float>();
+                foreach (var v in verts) if (v.y > 0.15f + 0.002f && v.y < 0.15f + 0.01f) xs.Add(v.x);
+                xs.Sort();
+                int teeth = xs.Count > 0 ? 1 : 0;
+                for (int i = 1; i < xs.Count; i++) if (xs[i] - xs[i - 1] > 0.012f) teeth++;
+                var bottoms = new HashSet<int>();
+                foreach (var v in verts) if (v.y < 0.05f) bottoms.Add(Mathf.RoundToInt(v.x * 1000f) / 20);
+                string objTxt = File.ReadAllText(combObj) + File.ReadAllText(combMtl);
+                bool noBrass = objTxt.IndexOf("brass", StringComparison.OrdinalIgnoreCase) < 0;
+                Check(teeth == 9 && noBrass, $"v25i iron_comb has 9 teeth and no brass strip/material (teeth={teeth}, noBrass={noBrass})");
+                GameObject combHost = new GameObject("V25iCombHost");
+                GameObject comb = RelicModelLibrary.InstantiateRelic("iron_comb", combHost.transform, 0.8f);
+                RelicModelLibrary.ApplyIronCombShelfTint(comb, "iron_comb");
+                int brassRend = 0, rendCount = 0; string matNames = "";
+                if (comb != null) foreach (Renderer rr in comb.GetComponentsInChildren<Renderer>(true))
+                {
+                    rendCount++;
+                    string mn = rr.sharedMaterial != null ? rr.sharedMaterial.name : "";
+                    matNames += mn + ",";
+                    if ((rr.gameObject.name + mn).ToLowerInvariant().Contains("brass")) brassRend++;
+                    foreach (Material mm in rr.sharedMaterials) if (mm != null && mm.name.ToLowerInvariant().Contains("brass")) brassRend++;
+                }
+                Check(comb != null && rendCount >= 1 && brassRend == 0, $"v25i instantiated iron_comb has no brass renderer/material (renderers={rendCount}, brass={brassRend}, mats={matNames})");
+                UnityEngine.Object.DestroyImmediate(combHost);
+
+                // 2. merchant_sword ghost good uses the dagger mesh
+                string mk = RelicModelLibrary.GetGhostItemMeshKey("merchant_sword");
+                GameObject dgHost = new GameObject("V25iDaggerHost");
+                GameObject dg = RelicModelLibrary.InstantiateGhostItem("merchant_sword", dgHost.transform, 0.32f);
+                var partNames = new List<string>();
+                int dgVerts = 0;
+                if (dg != null) foreach (MeshFilter mf in dg.GetComponentsInChildren<MeshFilter>(true)) { partNames.Add(mf.gameObject.name); if (mf.sharedMesh != null) dgVerts += mf.sharedMesh.vertexCount; }
+                bool hasGuard = partNames.Exists(n => n.Contains("ghost_dagger_guard"));
+                bool swordUsed = dg != null && (dg.name.StartsWith("GhostSword_") || partNames.Exists(n => n.ToLowerInvariant().Contains("sword")));
+                float tilt = dg != null ? Mathf.Abs(Mathf.DeltaAngle(0f, dg.transform.localEulerAngles.z)) : 0f;
+                Check(mk == "Ghost/ghost_merchant_dagger" && hasGuard && !swordUsed && tilt > 15f && tilt < 75f,
+                    $"v25i ghost merchant_sword uses dagger mesh, diagonal (key={mk}, guard={hasGuard}, swordUsed={swordUsed}, tiltZ={tilt:0.#}, parts={string.Join(",", partNames)})");
+                UnityEngine.Object.DestroyImmediate(dgHost);
+
+                // 3. lottery sheet: symbols per row == printed number, numbers visible
+                var lotTable = ctrl.starterRelicTable;
+                if (lotTable != null) lotTable.Refresh(ctrl.Engine);
+                Transform lotsC = lotTable != null ? lotTable.transform.Find("DrawLotsChart_Canvas") : null;
+                int[] live = StarterRelicTableStation.ComputeLotCounts(ctrl.Engine);
+                bool lotOk = lotsC != null; string lotDesc = "";
+                for (int r = 0; r < 5 && lotsC != null; r++)
+                {
+                    Transform row = lotsC.Find("LotRow_" + r);
+                    Transform cells = row != null ? row.Find("LotCells_v25") : null;
+                    Transform num = row != null ? row.Find("LotNum_v25") : null;
+                    int sym = cells != null ? cells.childCount : -1;
+                    var nt = num != null ? num.GetComponent<UnityEngine.UI.Text>() : null;
+                    int printed = -2;
+                    if (nt != null) int.TryParse(nt.text.Trim(), out printed);
+                    bool vis = nt != null && nt.enabled && nt.gameObject.activeInHierarchy && nt.color.a > 0.5f;
+                    // symbols must stay left of the number
+                    bool overlap = false;
+                    if (cells != null && num != null)
+                        foreach (RectTransform ch in cells) { float right = ch.anchoredPosition.x + ch.sizeDelta.x * 0.5f; if (right > 575f) overlap = true; }
+                    // 破坏 keeps removed base tickets visible as red ×, so its printed number = live count + × marks
+                    int removedShown = 0;
+                    if (cells != null) foreach (Transform ch in cells) { var gt = ch.GetComponent<UnityEngine.UI.Text>(); if (gt != null && gt.text == "×") removedShown++; }
+                    int expect = r == 0 ? live[r] + removedShown : live[r];
+                    bool ok = sym == printed && printed == expect && vis && !overlap;
+                    lotOk &= ok;
+                    lotDesc += $"r{r}:sym={sym},num={printed},live={live[r]},x={removedShown},vis={vis},overlap={overlap}; ";
+                }
+                Check(lotOk, "v25i lottery rows: symbol count == printed number == live ticket count, number visible, no overlap (" + lotDesc + ")");
+            }
         }
 
 
