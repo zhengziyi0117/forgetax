@@ -1,0 +1,25 @@
+# ForgeTax v25 relic material: pardon_scroll
+newmtl gold
+Kd 1.000 0.820 0.360
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl cloth
+Kd 0.780 0.720 0.580
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl gem
+Kd 0.780 0.160 0.200
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl brass
+Kd 0.920 0.740 0.340
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+

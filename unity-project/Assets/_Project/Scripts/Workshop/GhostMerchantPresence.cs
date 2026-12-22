@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using ForgeTax.Core;
 
 namespace ForgeTax.Workshop
 {
@@ -31,6 +32,37 @@ namespace ForgeTax.Workshop
         private bool _isTransitioning;
         private float _hoverPhase;
         private Coroutine _transitionRoutine;
+
+        // v25 real 3D floating ghost goods (replacing the 3 PrimitiveType.Cube placeholders)
+        public const int MaxFloatingOffers = 5;
+        private GameObject _floatingOffersRoot;
+        private readonly GameObject[] _offerSlots = new GameObject[MaxFloatingOffers];
+        private readonly string[] _offerLoadedIds = new string[MaxFloatingOffers];
+        private static readonly Vector3[] OfferLocalPositions = new Vector3[MaxFloatingOffers]
+        {
+            new Vector3( 0.62f, 1.28f, 0.24f),
+            new Vector3( 0.84f, 1.82f, 0.24f),
+            new Vector3(-0.74f, 1.80f, 0.24f),
+            new Vector3(-0.62f, 1.28f, 0.24f),
+            new Vector3( 0.00f, 2.24f, 0.22f),
+        };
+        public int ActiveFloatingOfferCount
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < _offerSlots.Length; i++)
+                {
+                    if (_offerSlots[i] != null && _offerSlots[i].activeSelf && _offerSlots[i].transform.childCount > 0) n++;
+                }
+                return n;
+            }
+        }
+        public GameObject GetFloatingOfferRoot(int index)
+        {
+            if (index < 0 || index >= _offerSlots.Length) return null;
+            return _offerSlots[index];
+        }
 
         /// <summary>
         /// Editor/Verifier override so WorkshopScreenshotVerifier can still capture the east-wall ghost shot on Day 1.
@@ -336,6 +368,83 @@ namespace ForgeTax.Workshop
                 _transitionRoutine = null;
             }
             _isTransitioning = false;
+        }
+
+        /// <summary>
+        /// v25: Hides the 3 legacy primitive cubes (GhostWare_Star/Scroll/Dagger) and syncs real 3D low-poly
+        /// floating goods around the Ghost Merchant from Engine.State.GhostMerchant.Offers (3..5 slots).
+        /// Sold-out offers (Stock[id] &lt;= 0) hide immediately.
+        /// </summary>
+        public void SyncOffers(ForgeEngine engine)
+        {
+            BindSceneObjects();
+            if (_ghostRoot == null) return;
+
+            // Hide legacy primitive cubes so they never show
+            foreach (string cubeName in new[] { "GhostWare_Star", "GhostWare_Scroll", "GhostWare_Dagger" })
+            {
+                Transform legacy = _ghostRoot.transform.Find(cubeName);
+                if (legacy != null && legacy.gameObject.activeSelf) legacy.gameObject.SetActive(false);
+            }
+
+            if (_floatingOffersRoot == null)
+            {
+                Transform existing = _ghostRoot.transform.Find("GhostFloatingOffers_v25");
+                if (existing != null)
+                {
+                    if (Application.isPlaying) Destroy(existing.gameObject);
+                    else DestroyImmediate(existing.gameObject);
+                }
+                _floatingOffersRoot = new GameObject("GhostFloatingOffers_v25");
+                _floatingOffersRoot.transform.SetParent(_ghostRoot.transform, false);
+                for (int i = 0; i < MaxFloatingOffers; i++)
+                {
+                    GameObject slotGo = new GameObject("GhostOffer3D_" + i);
+                    slotGo.transform.SetParent(_floatingOffersRoot.transform, false);
+                    slotGo.transform.localPosition = OfferLocalPositions[i];
+                    slotGo.SetActive(false);
+                    _offerSlots[i] = slotGo;
+                }
+            }
+
+            var gm = engine != null && engine.State != null ? engine.State.GhostMerchant : null;
+            List<string> offers = gm != null ? gm.Offers : null;
+            int offerCount = offers != null ? Mathf.Min(offers.Count, MaxFloatingOffers) : 0;
+
+            for (int i = 0; i < MaxFloatingOffers; i++)
+            {
+                GameObject slotGo = _offerSlots[i];
+                if (slotGo == null) continue;
+
+                bool show = false;
+                string itemId = null;
+                if (i < offerCount)
+                {
+                    itemId = offers[i];
+                    int stock = 1;
+                    if (gm.Stock != null && gm.Stock.TryGetValue(itemId, out int rem)) stock = rem;
+                    show = !string.IsNullOrEmpty(itemId) && stock > 0;
+                }
+
+                if (!show)
+                {
+                    slotGo.SetActive(false);
+                    continue;
+                }
+
+                slotGo.SetActive(true);
+                if (_offerLoadedIds[i] != itemId || slotGo.transform.childCount == 0)
+                {
+                    _offerLoadedIds[i] = itemId;
+                    for (int c = slotGo.transform.childCount - 1; c >= 0; c--)
+                    {
+                        GameObject ch = slotGo.transform.GetChild(c).gameObject;
+                        if (Application.isPlaying) Destroy(ch);
+                        else DestroyImmediate(ch);
+                    }
+                    RelicModelLibrary.InstantiateGhostItem(itemId, slotGo.transform, 0.34f);
+                }
+            }
         }
 
         private void Update()

@@ -1,0 +1,19 @@
+# ForgeTax v25 relic material: contract_pact
+newmtl iron
+Kd 0.400 0.420 0.460
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl cloth
+Kd 0.780 0.720 0.580
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl gem
+Kd 0.780 0.160 0.200
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+

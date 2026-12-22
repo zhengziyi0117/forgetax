@@ -1,0 +1,19 @@
+# ForgeTax v25 relic material: ghost_dragon_scale
+newmtl ghost_cyan
+Kd 0.380 0.860 1.000
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl glow
+Kd 1.000 0.620 0.200
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl gold
+Kd 1.000 0.820 0.360
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+

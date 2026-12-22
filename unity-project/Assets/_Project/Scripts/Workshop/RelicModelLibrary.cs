@@ -1,0 +1,474 @@
+using System.Collections.Generic;
+using UnityEngine;
+using ForgeTax.Core;
+
+namespace ForgeTax.Workshop
+{
+    /// <summary>
+    /// Unified static 3D model & shared-material library for all 81 ForgeTax relics
+    /// (81 unique .obj mesh keys, 0 sharing) and all 10 Ghost Merchant goods.
+    /// Uses a single shared material pool + MaterialPropertyBlock for zero per-instance material leaks.
+    /// </summary>
+    public static class RelicModelLibrary
+    {
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorId = Shader.PropertyToID("_Color");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
+        private static readonly Dictionary<string, GameObject> PrefabCache = new Dictionary<string, GameObject>();
+        private static readonly Dictionary<string, Material> SharedMatCache = new Dictionary<string, Material>();
+        private static Material _slotRingMat;
+        private static Mesh _slotRingMesh;
+        private static MaterialPropertyBlock _mpb;
+
+        /// <summary>
+        /// Maps every ForgeTax relic id (all 81 in ForgeData.Relics) to a unique .obj key
+        /// under Resources/Models/Relics/. Zero duplicates.
+        /// </summary>
+        public static string GetRelicMeshKey(string relicId)
+        {
+            switch (relicId)
+            {
+                // 38 already unique + 18 retained + 1 reused iron_wall + 24 new v25 models = 81 unique keys
+                case "bent_nail": return "bent_nail";
+                case "worn_whetstone": return "worn_whetstone";
+                case "iron_comb": return "iron_comb";
+                case "black_knot": return "black_knot";
+                case "inspection_stamp": return "stamp";
+                case "golden_nail": return "gold_nail";
+                case "sealing_stone": return "sealing_stone";
+                case "double_knot": return "double_knot";
+                case "thrice_forged_crown": return "crown";
+                case "wirebound_scabbard": return "scabbard";
+                case "echo_hammer": return "hammer";
+                case "sleeping_ember": return "ember";
+                case "iron_hoop": return "iron_hoop";
+                case "scorched_charm": return "charm";
+                case "undertakers_chalice": return "blood_chalice";
+                case "phoenix_ash": return "phoenix_ash";
+                case "worn_grip": return "grip";
+                case "supply_permit": return "scroll";
+                case "cracked_splice": return "cracked_splice";
+                case "dragonscale_tongs": return "tongs";
+                case "sealed_heart": return "heart";
+                case "possessed_bellows": return "bellows";
+                case "broken_holy_sword": return "sword_shard";
+                case "ossuary_kings_scabbard": return "ossuary_scabbard";
+                case "cracked_crown": return "cracked_crown";
+                case "giants_spine": return "spine";
+                case "defeated_kings_seal": return "broken_seal";
+                case "blacksmiths_apron": return "apron";
+                case "soul_lantern": return "soul_lantern";
+                case "blind_die": return "cursed_die";
+                case "thorn_weight": return "thorn_weight";
+                case "iron_signet": return "forgemaster_ring";
+                case "dragon_tooth": return "dragon_tooth";
+                case "kings_empty_cup": return "empty_cup";
+                case "double_sided_altar": return "altar";
+                case "perfect_mana_core": return "mana_core";
+                case "blood_oath": return "oath";
+                case "two_weights": return "weights_pair";
+                case "iron_shaft": return "shaft";
+                case "chipped_locket": return "locket";
+                case "burnt_teacup": return "teacup";
+                case "patient_weight": return "weight";
+                case "little_wind_bell": return "wind_bell";
+                case "royal_spike": return "royal_spike";
+                case "worn_voucher": return "voucher";
+                case "oracle_die": return "oracle_die";
+                case "dragons_pardon": return "pardon_scroll";
+                case "abyssal_pearl": return "pearl";
+                case "dawn_scabbard": return "dawn_scabbard";
+                case "dawn_restored_holy_sword": return "dawn_holy_sword";
+                case "dragon_signet": return "dragon_signet";
+                case "iron_collar": return "collar";
+                case "cracked_pouch": return "pouch";
+                case "tax_tally": return "tablet";
+                case "blunt_mallet": return "blunt_mallet";
+                case "ownerless_crystal_ball": return "crystal_ball";
+                case "collectors_hook": return "hook";
+                case "clockwork_gear": return "gear";
+                case "heavy_paperweight": return "paperweight";
+                case "glass_hourglass": return "glass_hourglass";
+                case "blood_syringe": return "syringe";
+                case "gold_coin": return "coin";
+                case "underworld_regular_pass": return "underworld_pass";
+                case "black_smiths_eye": return "eye";
+                case "undertakers_ledger": return "ledger";
+                case "headless_bell": return "bell";
+                case "fate_carving_knife": return "knife";
+                case "sickle_hammer": return "sickle_hammer";
+                case "sacrificial_idol": return "idol";
+                case "unyielding_cornerstone": return "iron_wall";
+                case "mirror_of_transience": return "mirror";
+                case "seal_of_twins": return "twin_seal";
+                case "chained_hourglass": return "chained_hourglass";
+                case "cursed_effigy": return "effigy";
+                case "forbidden_brand": return "brand";
+                case "dragon_heart": return "dragon_heart";
+                case "lifetime_contract": return "contract_pact";
+                case "wandering_ghosts_ledger": return "ghost_ledger";
+                case "seed_of_glory": return "seed";
+                case "cocoon_of_slumber": return "cocoon";
+                case "clockwork_watch": return "watch";
+                default: return "worn_whetstone";
+            }
+        }
+
+        /// <summary>
+        /// Maps every Ghost Merchant item id (all 10 in ForgeData.GhostItems) to its 3D model key.
+        /// Prefix "SWORD:" denotes reuse from SwordModelLibrary; otherwise Resources/Models/Relics/&lt;key&gt;.
+        /// </summary>
+        public static string GetGhostItemMeshKey(string ghostItemId)
+        {
+            switch (ghostItemId)
+            {
+                case "dragon_scale": return "Ghost/ghost_dragon_scale";
+                case "regret_clock": return "Ghost/ghost_regret_clock";
+                case "cool_stardust": return "Ghost/ghost_stardust";
+                case "basic_iron_sword": return "SWORD:worn_sword";
+                case "merchant_sword": return "SWORD:world_tree_sword";
+                case "ticket_damage":
+                case "ticket_hold":
+                case "ticket_success":
+                case "ticket_great":
+                    return "Ghost/ghost_ticket";
+                case "credit_stand": return "Ghost/ghost_credit_stand";
+                default: return "Ghost/ghost_stardust";
+            }
+        }
+
+        public static GameObject LoadRelicPrefab(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            if (PrefabCache.TryGetValue(key, out GameObject cached) && cached != null) return cached;
+            GameObject loaded = Resources.Load<GameObject>("Models/Relics/" + key);
+            if (loaded != null) PrefabCache[key] = loaded;
+            return loaded;
+        }
+
+        /// <summary>
+        /// Instantiates the sculpted 3D model for a relic under <paramref name="parent"/>,
+        /// assigns shared materials (zero new Material leaks), disables child colliders,
+        /// and scales to fit within <paramref name="targetMaxExtent"/>.
+        /// </summary>
+        public static GameObject InstantiateRelic(string relicId, Transform parent, float targetMaxExtent = 0.34f)
+        {
+            string key = GetRelicMeshKey(relicId);
+            GameObject prefab = LoadRelicPrefab(key);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[RelicModelLibrary] Missing relic model Resources/Models/Relics/" + key + " for " + relicId);
+                return null;
+            }
+
+            GameObject inst = Object.Instantiate(prefab, parent, false);
+            inst.name = "RelicObj_" + key;
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+            inst.transform.localScale = Vector3.one;
+
+            ApplySharedRelicMaterials(inst);
+            NormalizeScaleOnly(inst, targetMaxExtent);
+            return inst;
+        }
+
+        /// <summary>
+        /// Instantiates a 3D model for any of the 10 Ghost Merchant goods under <paramref name="parent"/>.
+        /// Applies ghostly translucent cyan tint or ticket-kind MPB color with zero material allocations.
+        /// </summary>
+        public static GameObject InstantiateGhostItem(string ghostItemId, Transform parent, float targetMaxExtent = 0.34f)
+        {
+            string key = GetGhostItemMeshKey(ghostItemId);
+            GameObject inst;
+            if (key.StartsWith("SWORD:"))
+            {
+                string swordFormId = key.Substring("SWORD:".Length);
+                inst = new GameObject("GhostSword_" + ghostItemId);
+                inst.transform.SetParent(parent, false);
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.Euler(0f, 0f, 38f);
+                inst.transform.localScale = Vector3.one;
+                SwordModelLibrary.InstantiateSwordModel(swordFormId, inst.transform, out _);
+                foreach (Collider col in inst.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+                NormalizeScaleOnly(inst, targetMaxExtent * 1.25f);
+                ApplyGhostTintMpb(inst, new Color(0.55f, 0.90f, 1.0f, 0.92f), new Color(0.18f, 0.45f, 0.65f));
+                return inst;
+            }
+
+            GameObject prefab = LoadRelicPrefab(key);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[RelicModelLibrary] Missing ghost model Resources/Models/Relics/" + key + " for " + ghostItemId);
+                return null;
+            }
+
+            inst = Object.Instantiate(prefab, parent, false);
+            inst.name = "GhostObj_" + ghostItemId;
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+            inst.transform.localScale = Vector3.one;
+
+            ApplySharedRelicMaterials(inst);
+            NormalizeScaleOnly(inst, targetMaxExtent);
+
+            // Ticket variants share ghost_ticket.obj and recolor via MaterialPropertyBlock
+            Color ticketBase, ticketEmit;
+            if (TryGetGhostTicketColors(ghostItemId, out ticketBase, out ticketEmit))
+            {
+                ApplyGhostTintMpb(inst, ticketBase, ticketEmit);
+            }
+            return inst;
+        }
+
+        private static bool TryGetGhostTicketColors(string ghostItemId, out Color baseCol, out Color emitCol)
+        {
+            switch (ghostItemId)
+            {
+                case "ticket_damage":
+                    baseCol = new Color(0.96f, 0.50f, 0.20f, 0.95f);
+                    emitCol = new Color(0.65f, 0.26f, 0.06f);
+                    return true;
+                case "ticket_hold":
+                    baseCol = new Color(0.66f, 0.72f, 0.78f, 0.95f);
+                    emitCol = new Color(0.24f, 0.30f, 0.36f);
+                    return true;
+                case "ticket_success":
+                    baseCol = new Color(0.32f, 0.88f, 0.46f, 0.95f);
+                    emitCol = new Color(0.12f, 0.52f, 0.20f);
+                    return true;
+                case "ticket_great":
+                    baseCol = new Color(1.00f, 0.82f, 0.26f, 0.95f);
+                    emitCol = new Color(0.65f, 0.46f, 0.08f);
+                    return true;
+                default:
+                    baseCol = Color.white;
+                    emitCol = Color.black;
+                    return false;
+            }
+        }
+
+        private static void ApplyGhostTintMpb(GameObject inst, Color baseCol, Color emitCol)
+        {
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetColor(BaseColorId, baseCol);
+                _mpb.SetColor(ColorId, baseCol);
+                _mpb.SetColor(EmissionColorId, emitCol);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private static void ApplySharedRelicMaterials(GameObject inst)
+        {
+            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string part = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
+                r.sharedMaterial = GetSharedPartMaterial(part);
+                foreach (Collider col in r.GetComponents<Collider>()) col.enabled = false;
+            }
+        }
+
+        public static void NormalizeScaleOnly(GameObject inst, float targetMaxExtent)
+        {
+            if (inst == null || targetMaxExtent <= 0.001f) return;
+            if (!TryComputeWorldBounds(inst, out Bounds b)) return;
+            float maxExt = Mathf.Max(b.size.x, Mathf.Max(b.size.y, b.size.z));
+            if (maxExt > 0.0001f)
+            {
+                float factor = targetMaxExtent / maxExt;
+                // Keep within sensible bounds so already-proportioned relics look natural (0.28..0.36m)
+                inst.transform.localScale *= factor;
+            }
+        }
+
+        /// <summary>
+        /// Normalizes the instance scale to <paramref name="targetMaxExtent"/> and translates it vertically
+        /// so its exact rendered world Bounds.min.y sits flush at padTopWorldY + 0.002m.
+        /// </summary>
+        public static void NormalizeAndSeat(GameObject inst, float padTopWorldY, float targetMaxExtent = 0.34f)
+        {
+            if (inst == null) return;
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localScale = Vector3.one;
+            NormalizeScaleOnly(inst, targetMaxExtent);
+
+            if (!TryComputeWorldBounds(inst, out Bounds b)) return;
+            // Center X/Z on parent anchor and seat bottom flush at padTopWorldY + 0.002m
+            Vector3 anchorPos = inst.transform.parent != null ? inst.transform.parent.position : inst.transform.position;
+            float dx = anchorPos.x - b.center.x;
+            float dz = anchorPos.z - b.center.z;
+            float dy = (padTopWorldY + 0.002f) - b.min.y;
+            inst.transform.position += new Vector3(dx, dy, dz);
+        }
+
+        public static bool TryComputeWorldBounds(GameObject root, out Bounds bounds)
+        {
+            bounds = new Bounds();
+            if (root == null) return false;
+            bool any = false;
+            foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled) continue;
+                Bounds rb = r.bounds;
+                if (rb.size.sqrMagnitude <= 1e-9f) continue;
+                if (!any) { bounds = rb; any = true; }
+                else bounds.Encapsulate(rb);
+            }
+            return any;
+        }
+
+        public static Color GetRarityColor(RelicRarity rarity)
+        {
+            switch (rarity)
+            {
+                case RelicRarity.Legendary: return new Color(0.95f, 0.71f, 0.24f, 1f); // #F2B63D
+                case RelicRarity.Rare:      return new Color(0.31f, 0.60f, 0.95f, 1f); // #4E9AF1
+                default:                    return new Color(0.78f, 0.75f, 0.68f, 1f); // #C8BEAE
+            }
+        }
+
+        public static float GetRarityGlowIntensity(RelicRarity rarity)
+        {
+            switch (rarity)
+            {
+                case RelicRarity.Legendary: return 0.85f;
+                case RelicRarity.Rare:      return 0.55f;
+                default:                    return 0.25f;
+            }
+        }
+
+        public static Material GetSharedPartMaterial(string part)
+        {
+            string kind;
+            Color tint;
+            string tex = "metal";
+            float metallic = 0.7f, smooth = 0.45f;
+            Color emission = Color.black;
+
+            if (part.Contains("ghost_cyan") || part.Contains("ghost"))
+            {
+                kind = "ghost_cyan";
+                tint = new Color(0.42f, 0.88f, 1.00f, 0.92f);
+                metallic = 0.1f; smooth = 0.75f;
+                emission = new Color(0.22f, 0.62f, 0.88f) * 1.15f;
+            }
+            else if (part.Contains("brass")) { kind = "brass"; tint = new Color(0.92f, 0.74f, 0.34f); metallic = 0.75f; smooth = 0.42f; }
+            else if (part.Contains("gold")) { kind = "gold"; tint = new Color(1.0f, 0.82f, 0.36f); metallic = 0.78f; smooth = 0.44f; }
+            else if (part.Contains("stone")) { kind = "stone"; tint = new Color(0.62f, 0.58f, 0.54f); tex = "brick"; metallic = 0.05f; smooth = 0.25f; }
+            else if (part.Contains("wood")) { kind = "wood"; tint = new Color(0.70f, 0.50f, 0.32f); tex = "wood"; metallic = 0.02f; smooth = 0.32f; }
+            else if (part.Contains("leather")) { kind = "leather"; tint = new Color(0.48f, 0.31f, 0.19f); tex = "wood"; metallic = 0.02f; smooth = 0.28f; }
+            else if (part.Contains("cloth")) { kind = "cloth"; tint = new Color(0.78f, 0.72f, 0.58f); tex = "wood"; metallic = 0.0f; smooth = 0.18f; }
+            else if (part.Contains("bone")) { kind = "bone"; tint = new Color(0.86f, 0.80f, 0.66f); metallic = 0.05f; smooth = 0.42f; }
+            else if (part.Contains("glass")) { kind = "glass"; tint = new Color(0.62f, 0.80f, 0.92f); metallic = 0.1f; smooth = 0.9f; emission = new Color(0.14f, 0.28f, 0.42f) * 0.65f; }
+            else if (part.Contains("glow")) { kind = "glow"; tint = new Color(1.0f, 0.62f, 0.20f); metallic = 0.0f; smooth = 0.6f; emission = new Color(1.0f, 0.48f, 0.12f) * 1.1f; }
+            else if (part.Contains("gem")) { kind = "gem"; tint = new Color(0.78f, 0.16f, 0.20f); metallic = 0.15f; smooth = 0.85f; emission = new Color(0.55f, 0.06f, 0.08f) * 0.8f; }
+            else { kind = "iron"; tint = new Color(0.44f, 0.46f, 0.50f); metallic = 0.65f; smooth = 0.36f; }
+
+            if (SharedMatCache.TryGetValue(kind, out Material m) && m != null) return m;
+
+            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            m = new Material(shader);
+            m.name = "Mat_RelicLib_" + kind;
+            if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, tint);
+            if (m.HasProperty(ColorId)) m.SetColor(ColorId, tint);
+
+            if (kind != "ghost_cyan")
+            {
+                Texture2D albedo = Resources.Load<Texture2D>("RelicTex/" + tex + "_albedo");
+                if (albedo != null && m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", albedo);
+                Texture2D normal = Resources.Load<Texture2D>("RelicTex/" + tex + "_normal");
+                if (normal != null && m.HasProperty("_BumpMap"))
+                {
+                    m.SetTexture("_BumpMap", normal);
+                    if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", kind == "stone" ? 0.8f : 0.6f);
+                }
+            }
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+            if (m.HasProperty(EmissionColorId))
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor(EmissionColorId, emission);
+            }
+            SharedMatCache[kind] = m;
+            return m;
+        }
+
+        public static Material GetSharedSlotRingMaterial()
+        {
+            if (_slotRingMat != null) return _slotRingMat;
+            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            _slotRingMat = new Material(shader);
+            _slotRingMat.name = "Mat_RelicSlotRing_Shared";
+            if (_slotRingMat.HasProperty(BaseColorId)) _slotRingMat.SetColor(BaseColorId, Color.white);
+            if (_slotRingMat.HasProperty(ColorId)) _slotRingMat.SetColor(ColorId, Color.white);
+            if (_slotRingMat.HasProperty("_Metallic")) _slotRingMat.SetFloat("_Metallic", 0.5f);
+            if (_slotRingMat.HasProperty("_Smoothness")) _slotRingMat.SetFloat("_Smoothness", 0.6f);
+            if (_slotRingMat.HasProperty(EmissionColorId))
+            {
+                _slotRingMat.EnableKeyword("_EMISSION");
+                _slotRingMat.SetColor(EmissionColorId, Color.white * 0.4f);
+            }
+            return _slotRingMat;
+        }
+
+        public static Mesh GetOrCreateSlotRingMesh()
+        {
+            if (_slotRingMesh != null) return _slotRingMesh;
+            const int segs = 28;
+            const float rIn = 0.165f;
+            const float rOut = 0.195f;
+            const float h = 0.006f;
+
+            var verts = new Vector3[segs * 2];
+            var norms = new Vector3[segs * 2];
+            var tris = new int[segs * 6];
+            for (int i = 0; i < segs; i++)
+            {
+                float a = (Mathf.PI * 2f * i) / segs;
+                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                verts[i * 2] = new Vector3(ca * rIn, h, sa * rIn);
+                verts[i * 2 + 1] = new Vector3(ca * rOut, h, sa * rOut);
+                norms[i * 2] = Vector3.up;
+                norms[i * 2 + 1] = Vector3.up;
+
+                int ni = (i + 1) % segs;
+                int t = i * 6;
+                tris[t] = i * 2;
+                tris[t + 1] = ni * 2 + 1;
+                tris[t + 2] = i * 2 + 1;
+                tris[t + 3] = i * 2;
+                tris[t + 4] = ni * 2;
+                tris[t + 5] = ni * 2 + 1;
+            }
+            _slotRingMesh = new Mesh { name = "RelicSlotRingMesh" };
+            _slotRingMesh.vertices = verts;
+            _slotRingMesh.normals = norms;
+            _slotRingMesh.triangles = tris;
+            _slotRingMesh.RecalculateBounds();
+            return _slotRingMesh;
+        }
+
+        public static void ApplySlotRingColor(Renderer ringRenderer, RelicRarity rarity)
+        {
+            if (ringRenderer == null) return;
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            Color col = GetRarityColor(rarity);
+            float intensity = GetRarityGlowIntensity(rarity);
+            ringRenderer.GetPropertyBlock(_mpb);
+            _mpb.SetColor(BaseColorId, col);
+            _mpb.SetColor(ColorId, col);
+            _mpb.SetColor(EmissionColorId, col * intensity);
+            ringRenderer.SetPropertyBlock(_mpb);
+        }
+    }
+}

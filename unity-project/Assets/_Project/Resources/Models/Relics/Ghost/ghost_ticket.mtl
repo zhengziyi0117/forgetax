@@ -1,0 +1,13 @@
+# ForgeTax v25 relic material: ghost_ticket
+newmtl ghost_cyan
+Kd 0.380 0.860 1.000
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl brass
+Kd 0.920 0.740 0.340
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+

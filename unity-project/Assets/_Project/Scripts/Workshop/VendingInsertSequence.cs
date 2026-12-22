@@ -77,13 +77,26 @@ namespace ForgeTax.Workshop
         /// </summary>
         public void PlayRelicPurchase(int vendingSlotIndex, Transform starterRelicTableTransform, Action onComplete = null)
         {
+            Vector3 shelfPos = starterRelicTableTransform != null
+                ? starterRelicTableTransform.position + new Vector3(0.18f, 1.38f, 0f)
+                : FallbackShelfWorld;
+            PlayRelicPurchase(vendingSlotIndex, shelfPos, new Color(1f, 0.82f, 0.35f, 1f), onComplete);
+        }
+
+        /// <summary>
+        /// v25 overload: flies a rarity-tinted orb (via MaterialPropertyBlock, zero material leaks)
+        /// from the vending display bay to the exact target stone-pad world coordinate on the west shelf,
+        /// invoking onArrive on touchdown so the 3D relic materializes with an elastic pop.
+        /// </summary>
+        public void PlayRelicPurchase(int vendingSlotIndex, Vector3 targetSlotWorldPos, Color rarityColor, Action onArrive = null)
+        {
             AbortImmediate();
             if (!Application.isPlaying || !isActiveAndEnabled)
             {
-                onComplete?.Invoke();
+                onArrive?.Invoke();
                 return;
             }
-            _activeRoutine = StartCoroutine(RelicPurchaseRoutine(vendingSlotIndex, starterRelicTableTransform, onComplete));
+            _activeRoutine = StartCoroutine(RelicPurchaseToSlotRoutine(vendingSlotIndex, targetSlotWorldPos, rarityColor, onArrive));
         }
 
         /// <summary>
@@ -211,6 +224,79 @@ namespace ForgeTax.Workshop
             {
                 CleanupRuntimeObjects();
                 RestoreVendingPosition();
+                _isPlaying = false;
+                _activeRoutine = null;
+                onComplete?.Invoke();
+            }
+        }
+
+        private IEnumerator RelicPurchaseToSlotRoutine(int vendingSlotIndex, Vector3 shelfPos, Color rarityColor, Action onComplete)
+        {
+            _isPlaying = true;
+            try
+            {
+                VendingMachineStation vms = FindObjectOfType<VendingMachineStation>();
+                Vector3 bayPos = vms != null ? vms.GetBayWorldPosition(vendingSlotIndex) : ResolveVendingBayWorldPos(vendingSlotIndex);
+
+                _activeAnimObj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                _activeAnimObj.name = "RelicPurchaseOrb";
+                Collider col = _activeAnimObj.GetComponent<Collider>();
+                if (col != null) Destroy(col);
+                _activeAnimObj.transform.position = bayPos;
+                _activeAnimObj.transform.localScale = Vector3.one * 0.14f;
+
+                Renderer r = _activeAnimObj.GetComponent<Renderer>();
+                if (r != null)
+                {
+                    r.sharedMaterial = GetOrCreateOrbMaterial();
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                    var mpb = new MaterialPropertyBlock();
+                    mpb.SetColor("_BaseColor", rarityColor);
+                    mpb.SetColor("_Color", rarityColor);
+                    mpb.SetColor("_EmissionColor", rarityColor * 2.0f);
+                    r.SetPropertyBlock(mpb);
+                }
+
+                _slotPulseLight = _activeAnimObj.AddComponent<Light>();
+                _slotPulseLight.type = LightType.Point;
+                _slotPulseLight.color = rarityColor;
+                _slotPulseLight.range = 2.2f;
+                _slotPulseLight.intensity = 2.8f;
+
+                // 0.00 - 0.25s: Lift forward out of display bay and glow
+                Vector3 liftedPos = bayPos + new Vector3(0f, 0.12f, 0.38f);
+                float elapsed = 0f;
+                while (elapsed < 0.25f)
+                {
+                    elapsed += Time.deltaTime;
+                    float u = Mathf.Clamp01(elapsed / 0.25f);
+                    float ease = 1f - Mathf.Pow(1f - u, 2f);
+                    _activeAnimObj.transform.position = Vector3.Lerp(bayPos, liftedPos, ease);
+                    _activeAnimObj.transform.localScale = Vector3.one * Mathf.Lerp(0.10f, 0.18f, ease);
+                    yield return null;
+                }
+
+                // 0.25 - 0.75s: Arc cleanly onto the exact target stone pad on the west shelf
+                elapsed = 0f;
+                const float arcDur = 0.50f;
+                while (elapsed < arcDur)
+                {
+                    elapsed += Time.deltaTime;
+                    float u = Mathf.Clamp01(elapsed / arcDur);
+                    float ease = u * u * (3f - 2f * u);
+                    Vector3 p = Vector3.Lerp(liftedPos, shelfPos, ease);
+                    p.y += Mathf.Sin(u * Mathf.PI) * 0.65f;
+                    _activeAnimObj.transform.position = p;
+                    _activeAnimObj.transform.localScale = Vector3.one * Mathf.Lerp(0.18f, 0.08f, u);
+                    yield return null;
+                }
+
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayRelicPickup();
+            }
+            finally
+            {
+                CleanupRuntimeObjects();
                 _isPlaying = false;
                 _activeRoutine = null;
                 onComplete?.Invoke();

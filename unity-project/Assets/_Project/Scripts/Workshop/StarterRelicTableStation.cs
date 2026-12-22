@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,12 +8,17 @@ using ForgeTax.UI;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Physical 3D Starter Relic Offering Table inside the workshop.
-    /// Displays the 3 deduplicated Day-1 starter relics on glowing 3D pedestals with
-    /// crisp Chinese world-space plaques (ForgeChinese.otf), replacing the old fullscreen black modal.
+    /// Dual-mode West-Wall 2-Tier 8+1 Slot Wooden Relic Shelf:
+    /// - Day-1 Starter Choice Mode: 3 deduplicated starter relics on slots 0..2 for picking 1.
+    /// - Equipped Relic Showcase Mode: displays all equipped relics (slots 0..7 on the 2x4 shelf,
+    ///   plus slot 8 on the right-side credit-stand extension bracket when ExtraRelicSlots > 0)
+    ///   with their unique 3D sculpted models seated flush (+0.002m) on stone pads, rarity glow rings
+    ///   via MaterialPropertyBlock (zero material leaks), and 2 warm shelf lights.
     /// </summary>
     public sealed class StarterRelicTableStation : MonoBehaviour
     {
+        public const int MaxEquippedDisplaySlots = 9;
+
         public GameObject tableVisualRoot;
         public GameObject tableSignRoot;
         public Text tableSignText;
@@ -25,38 +31,54 @@ namespace ForgeTax.Workshop
         public WorkshopInteractable[] interactables;
 
         private readonly string[] _slotRelicIds = new string[3];
+        private readonly string[] _slotModelKeys = new string[3];
         private readonly Vector3[] _baseCrystalLocalPos = new Vector3[3];
         private bool _basePosCaptured;
         private bool _activeChoice;
-        private readonly string[] _slotModelKeys = new string[3];
-        private readonly Dictionary<string, GameObject> _modelCache = new Dictionary<string, GameObject>();
-        private readonly Dictionary<string, Material> _matCache = new Dictionary<string, Material>();
         private readonly List<string> _uniqueIds = new List<string>(3);
+
+        // v25 Equipped 8+1 Shelf runtime state (attached without modifying WorkshopMain.unity)
+        private GameObject _equippedShelfRoot;
+        private readonly GameObject[] _equippedSlotRoots = new GameObject[MaxEquippedDisplaySlots];
+        private readonly Transform[] _equippedModelAnchors = new Transform[MaxEquippedDisplaySlots];
+        private readonly Renderer[] _equippedRingRenderers = new Renderer[MaxEquippedDisplaySlots];
+        private readonly WorkshopInteractable[] _equippedInteractables = new WorkshopInteractable[MaxEquippedDisplaySlots];
+        private readonly BoxCollider[] _equippedColliders = new BoxCollider[MaxEquippedDisplaySlots];
+        private readonly string[] _equippedRelicIds = new string[MaxEquippedDisplaySlots];
+        private readonly bool[] _pendingArrival = new bool[MaxEquippedDisplaySlots];
+        private readonly Coroutine[] _popRoutines = new Coroutine[MaxEquippedDisplaySlots];
+        private readonly GameObject[] _persistentTopPads = new GameObject[3];
+        private GameObject _creditStandExtensionRoot;
+        private Light _topShelfLight;
+        private Light _botShelfLight;
+        private bool _equippedShelfBuilt;
+
+        private static readonly Vector3[] SlotLocalPadTops = new Vector3[MaxEquippedDisplaySlots]
+        {
+            new Vector3(-0.84f, 1.368f, 0f), // 0 top-left
+            new Vector3(-0.28f, 1.368f, 0f), // 1 top-mid-left
+            new Vector3( 0.28f, 1.368f, 0f), // 2 top-mid-right
+            new Vector3( 0.84f, 1.368f, 0f), // 3 top-right
+            new Vector3(-0.84f, 0.748f, 0f), // 4 bot-left
+            new Vector3(-0.28f, 0.748f, 0f), // 5 bot-mid-left
+            new Vector3( 0.28f, 0.748f, 0f), // 6 bot-mid-right
+            new Vector3( 0.84f, 0.748f, 0f), // 7 bot-right
+            new Vector3( 1.36f, 1.368f, 0f), // 8 credit stand extension
+        };
 
         private void Awake()
         {
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
             CaptureBasePositions();
-        }
-
-        private void OnDestroy()
-        {
-            foreach (var kv in _matCache)
-            {
-                if (kv.Value != null) Destroy(kv.Value);
-            }
-            _matCache.Clear();
+            EnsureEquippedShelfBuilt();
         }
 
         private void Start()
         {
-            if (!_activeChoice)
+            ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
+            if (ctrl != null && ctrl.Engine != null)
             {
-                ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
-                if (ctrl != null && ctrl.Engine != null)
-                {
-                    Refresh(ctrl.Engine);
-                }
+                Refresh(ctrl.Engine);
             }
         }
 
@@ -73,32 +95,220 @@ namespace ForgeTax.Workshop
             _basePosCaptured = true;
         }
 
+        public static string GetRelicMeshKey(string relicId) => RelicModelLibrary.GetRelicMeshKey(relicId);
+
         public string GetRelicIdForSlot(int slotIndex)
         {
             if (slotIndex < 0 || slotIndex >= _slotRelicIds.Length) return null;
             return _slotRelicIds[slotIndex];
         }
 
+        public string GetEquippedRelicIdAtSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _equippedRelicIds.Length) return null;
+            return _equippedRelicIds[slotIndex];
+        }
+
+        public GameObject GetEquippedSlotRoot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= _equippedSlotRoots.Length) return null;
+            return _equippedSlotRoots[slotIndex];
+        }
+
+        /// <summary>Returns the world-space center on top of the stone pad for shelf slot 0..8.</summary>
+        public Vector3 GetSlotWorldPosition(int slotIndex)
+        {
+            int idx = Mathf.Clamp(slotIndex, 0, MaxEquippedDisplaySlots - 1);
+            return transform.TransformPoint(SlotLocalPadTops[idx]);
+        }
+
+        /// <summary>Temporarily hides a slot's 3D model while the purchase orb is in flight.</summary>
+        public void SetSlotPendingArrival(int slotIndex, bool pending)
+        {
+            if (slotIndex < 0 || slotIndex >= MaxEquippedDisplaySlots) return;
+            _pendingArrival[slotIndex] = pending;
+            if (_equippedModelAnchors[slotIndex] != null)
+            {
+                _equippedModelAnchors[slotIndex].gameObject.SetActive(!pending && !string.IsNullOrEmpty(_equippedRelicIds[slotIndex]));
+            }
+        }
+
+        /// <summary>Plays a crisp 0.22s elastic scale pop (0 -> 1.12 -> 1.0) when a purchased relic lands on its pad.</summary>
+        public void PlaySlotArrivalPop(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= MaxEquippedDisplaySlots) return;
+            Transform anchor = _equippedModelAnchors[slotIndex];
+            if (anchor == null) return;
+            anchor.gameObject.SetActive(true);
+            if (!Application.isPlaying || !isActiveAndEnabled)
+            {
+                anchor.localScale = Vector3.one;
+                return;
+            }
+            if (_popRoutines[slotIndex] != null) StopCoroutine(_popRoutines[slotIndex]);
+            _popRoutines[slotIndex] = StartCoroutine(ArrivalPopRoutine(slotIndex, anchor));
+        }
+
+        private IEnumerator ArrivalPopRoutine(int slotIndex, Transform anchor)
+        {
+            const float dur = 0.22f;
+            float elapsed = 0f;
+            while (elapsed < dur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / dur);
+                float sc = t < 0.68f
+                    ? Mathf.Lerp(0.05f, 1.12f, t / 0.68f)
+                    : Mathf.Lerp(1.12f, 1.0f, (t - 0.68f) / 0.32f);
+                if (anchor != null) anchor.localScale = Vector3.one * sc;
+                yield return null;
+            }
+            if (anchor != null) anchor.localScale = Vector3.one;
+            _popRoutines[slotIndex] = null;
+        }
+
+        private void EnsureEquippedShelfBuilt()
+        {
+            if (_equippedShelfBuilt && _equippedShelfRoot != null) return;
+
+            Transform existing = transform.Find("EquippedRelicShelf_v25");
+            if (existing != null)
+            {
+                if (Application.isPlaying) Destroy(existing.gameObject);
+                else DestroyImmediate(existing.gameObject);
+            }
+
+            _equippedShelfRoot = new GameObject("EquippedRelicShelf_v25");
+            _equippedShelfRoot.transform.SetParent(transform, false);
+
+            // Reuse exact shared stone & wood materials already on the shelf so zero materials are leaked.
+            Material stoneMat = FindSharedMatOnChild("RelicPad_T0_S3") ?? RelicModelLibrary.GetSharedPartMaterial("stone");
+            Material woodMat = FindSharedMatOnChild("RelicShelf_TopPlank") ?? RelicModelLibrary.GetSharedPartMaterial("wood");
+
+            // Persistent stone pads for top slots 0..2 (WorkshopSceneBuilder skipped them because starter pedestals had their own).
+            for (int i = 0; i < 3; i++)
+            {
+                GameObject pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                pad.name = "EquippedTopPad_" + i;
+                pad.transform.SetParent(_equippedShelfRoot.transform, false);
+                pad.transform.localPosition = new Vector3(-0.84f + i * 0.56f, 1.355f, 0f);
+                pad.transform.localScale = new Vector3(0.46f, 0.025f, 0.42f);
+                Collider pc = pad.GetComponent<Collider>();
+                if (pc != null) pc.enabled = false;
+                Renderer pr = pad.GetComponent<Renderer>();
+                if (pr != null) pr.sharedMaterial = stoneMat;
+                _persistentTopPads[i] = pad;
+            }
+
+            // Slot 8 credit-stand extension bracket on upper right (activated only when ExtraRelicSlots > 0)
+            _creditStandExtensionRoot = new GameObject("CreditStandExtension_Slot8");
+            _creditStandExtensionRoot.transform.SetParent(_equippedShelfRoot.transform, false);
+            GameObject extPlank = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            extPlank.name = "CreditShelf_Plank";
+            extPlank.transform.SetParent(_creditStandExtensionRoot.transform, false);
+            extPlank.transform.localPosition = new Vector3(1.36f, 1.30f, 0f);
+            extPlank.transform.localScale = new Vector3(0.48f, 0.08f, 0.52f);
+            if (extPlank.GetComponent<Collider>() != null) extPlank.GetComponent<Collider>().enabled = false;
+            if (extPlank.GetComponent<Renderer>() != null) extPlank.GetComponent<Renderer>().sharedMaterial = woodMat;
+
+            GameObject extPad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            extPad.name = "CreditShelf_Pad";
+            extPad.transform.SetParent(_creditStandExtensionRoot.transform, false);
+            extPad.transform.localPosition = new Vector3(1.36f, 1.355f, 0f);
+            extPad.transform.localScale = new Vector3(0.44f, 0.025f, 0.40f);
+            if (extPad.GetComponent<Collider>() != null) extPad.GetComponent<Collider>().enabled = false;
+            if (extPad.GetComponent<Renderer>() != null) extPad.GetComponent<Renderer>().sharedMaterial = stoneMat;
+            _creditStandExtensionRoot.SetActive(false);
+
+            // 2 warm shelf lights (top + bottom tier) — no per-slot lights
+            _topShelfLight = CreateShelfLight("ShelfWarmLight_Top", new Vector3(0f, 1.92f, -0.45f));
+            _botShelfLight = CreateShelfLight("ShelfWarmLight_Bot", new Vector3(0f, 1.18f, -0.45f));
+
+            Mesh ringMesh = RelicModelLibrary.GetOrCreateSlotRingMesh();
+            Material ringMat = RelicModelLibrary.GetSharedSlotRingMaterial();
+
+            for (int i = 0; i < MaxEquippedDisplaySlots; i++)
+            {
+                GameObject slotRoot = new GameObject("EquippedRelicSlot_" + i);
+                slotRoot.transform.SetParent(_equippedShelfRoot.transform, false);
+                slotRoot.transform.localPosition = SlotLocalPadTops[i];
+                slotRoot.transform.localRotation = Quaternion.identity;
+
+                // Rarity glow base ring
+                GameObject ringGo = new GameObject("RelicSlotRing_" + i);
+                ringGo.transform.SetParent(slotRoot.transform, false);
+                ringGo.transform.localPosition = Vector3.zero;
+                MeshFilter rmf = ringGo.AddComponent<MeshFilter>();
+                rmf.sharedMesh = ringMesh;
+                MeshRenderer rmr = ringGo.AddComponent<MeshRenderer>();
+                rmr.sharedMaterial = ringMat;
+                rmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rmr.receiveShadows = false;
+                ringGo.SetActive(false);
+
+                // Model anchor
+                GameObject anchor = new GameObject("ModelAnchor");
+                anchor.transform.SetParent(slotRoot.transform, false);
+                anchor.transform.localPosition = Vector3.zero;
+                anchor.transform.localRotation = Quaternion.identity;
+
+                // Interactive hover/tap collider
+                BoxCollider bc = slotRoot.AddComponent<BoxCollider>();
+                bc.center = new Vector3(0f, 0.24f, 0f);
+                bc.size = i == 8 ? new Vector3(0.44f, 0.56f, 0.44f) : new Vector3(0.48f, 0.56f, 0.44f);
+                bc.enabled = false;
+
+                WorkshopInteractable wi = slotRoot.AddComponent<WorkshopInteractable>();
+                wi.kind = InteractableKind.EquippedRelicSlot;
+                wi.slotIndex = i;
+
+                _equippedSlotRoots[i] = slotRoot;
+                _equippedModelAnchors[i] = anchor.transform;
+                _equippedRingRenderers[i] = rmr;
+                _equippedColliders[i] = bc;
+                _equippedInteractables[i] = wi;
+                slotRoot.SetActive(false);
+            }
+
+            _equippedShelfBuilt = true;
+        }
+
+        private Light CreateShelfLight(string lightName, Vector3 localPos)
+        {
+            GameObject go = new GameObject(lightName);
+            go.transform.SetParent(_equippedShelfRoot.transform, false);
+            go.transform.localPosition = localPos;
+            Light lt = go.AddComponent<Light>();
+            lt.type = LightType.Point;
+            lt.color = new Color(1.0f, 0.894f, 0.737f); // #FFE4BC
+            lt.intensity = 2.4f;
+            lt.range = 3.6f;
+            lt.shadows = LightShadows.None;
+            return lt;
+        }
+
+        private Material FindSharedMatOnChild(string childName)
+        {
+            Transform t = transform.Find(childName);
+            if (t == null) return null;
+            Renderer r = t.GetComponent<Renderer>();
+            return r != null ? r.sharedMaterial : null;
+        }
+
         public void Refresh(ForgeEngine engine)
         {
             if (engine == null) return;
             CaptureBasePositions();
+            EnsureEquippedShelfBuilt();
 
             _activeChoice = engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
 
-            // Once the starter relic is claimed, stop prompting to pick one.
             if (tableSignRoot != null)
             {
                 tableSignRoot.SetActive(false); // v19 P0: shelf front sign removed
             }
-            else if (tableSignText != null)
-            {
-                tableSignText.text = _activeChoice
-                    ? "第 1 天 · 西墙遗物架（点击底座拿取）"
-                    : "今日初始遗物已领取";
-            }
 
-            // Build deduplicated list of up to 3 starter relics
+            // 1. Starter Relic 3-pick mode (Day 1 before claiming)
             _uniqueIds.Clear();
             if (_activeChoice && engine.State.StarterRelicChoices != null)
             {
@@ -113,262 +323,165 @@ namespace ForgeTax.Workshop
                 }
             }
 
-            if (pedestalRoots == null) return;
-            for (int i = 0; i < pedestalRoots.Length && i < 3; i++)
+            if (pedestalRoots != null)
             {
-                bool has = _activeChoice && i < _uniqueIds.Count;
-                _slotRelicIds[i] = has ? _uniqueIds[i] : null;
-
-                if (pedestalRoots[i] != null)
+                for (int i = 0; i < pedestalRoots.Length && i < 3; i++)
                 {
-                    pedestalRoots[i].SetActive(has);
+                    bool has = _activeChoice && i < _uniqueIds.Count;
+                    _slotRelicIds[i] = has ? _uniqueIds[i] : null;
+
+                    if (pedestalRoots[i] != null) pedestalRoots[i].SetActive(has);
+                    if (pedestalLights != null && i < pedestalLights.Length && pedestalLights[i] != null)
+                    {
+                        pedestalLights[i].enabled = has;
+                    }
+                    if (!has) continue;
+
+                    RelicDef def = ForgeData.GetRelic(_uniqueIds[i]);
+                    if (def == null) continue;
+
+                    ApplyStarterRelicObjModel(i, _uniqueIds[i]);
+
+                    if (nameTexts != null && i < nameTexts.Length && nameTexts[i] != null) nameTexts[i].text = def.Name;
+                    if (descTexts != null && i < descTexts.Length && descTexts[i] != null) descTexts[i].text = def.ShortDesc;
+                    if (interactables != null && i < interactables.Length && interactables[i] != null)
+                    {
+                        interactables[i].kind = InteractableKind.StarterRelic;
+                        interactables[i].slotIndex = i;
+                        interactables[i].relicId = _uniqueIds[i];
+                        interactables[i].displayName = def.Name;
+                        interactables[i].actionHint = $"{def.Name} · {def.ShortDesc}";
+                    }
                 }
-                if (pedestalLights != null && i < pedestalLights.Length && pedestalLights[i] != null)
+            }
+
+            // 2. Equipped Relic 8+1 Showcase Mode (whenever not picking starter relic, or for slots >= 3)
+            RefreshEquippedShelf(engine);
+        }
+
+        private void RefreshEquippedShelf(ForgeEngine engine)
+        {
+            List<string> equipped = engine.State.Relics;
+            int equippedCount = equipped != null ? equipped.Count : 0;
+            int maxSlots = ForgeData.GetMaxRelicSlots(engine.State.ExtraRelicSlots);
+            bool showCreditSlot = engine.State.ExtraRelicSlots > 0 || equippedCount > 8;
+
+            // Show persistent stone pads for top slots 0..2 whenever starter pedestals are hidden
+            for (int i = 0; i < 3; i++)
+            {
+                if (_persistentTopPads[i] != null) _persistentTopPads[i].SetActive(!_activeChoice);
+            }
+            if (_creditStandExtensionRoot != null) _creditStandExtensionRoot.SetActive(showCreditSlot);
+
+            bool anyEquippedVisible = !_activeChoice && equippedCount > 0;
+            if (_topShelfLight != null) _topShelfLight.enabled = anyEquippedVisible || _activeChoice;
+            if (_botShelfLight != null) _botShelfLight.enabled = equippedCount > 4;
+
+            for (int i = 0; i < MaxEquippedDisplaySlots; i++)
+            {
+                bool blockedByStarter = _activeChoice && i < 3;
+                bool hasRelic = !blockedByStarter && i < equippedCount && !string.IsNullOrEmpty(equipped[i]);
+                GameObject slotRoot = _equippedSlotRoots[i];
+                if (slotRoot == null) continue;
+
+                if (!hasRelic)
                 {
-                    pedestalLights[i].enabled = has;
+                    _equippedRelicIds[i] = null;
+                    ClearAnchorChildren(_equippedModelAnchors[i]);
+                    if (_equippedRingRenderers[i] != null) _equippedRingRenderers[i].gameObject.SetActive(false);
+                    if (_equippedColliders[i] != null) _equippedColliders[i].enabled = false;
+                    slotRoot.SetActive(false);
+                    continue;
                 }
 
-                if (!has) continue;
+                string relicId = equipped[i];
+                RelicDef def = ForgeData.GetRelic(relicId);
+                slotRoot.SetActive(true);
 
-                RelicDef def = ForgeData.GetRelic(_uniqueIds[i]);
-                if (def == null) continue;
-
-                ApplyRelicObjModel(i, _uniqueIds[i]);
-
-                if (nameTexts != null && i < nameTexts.Length && nameTexts[i] != null)
+                if (_equippedRelicIds[i] != relicId || _equippedModelAnchors[i].childCount == 0)
                 {
-                    nameTexts[i].text = def.Name;
+                    _equippedRelicIds[i] = relicId;
+                    ClearAnchorChildren(_equippedModelAnchors[i]);
+                    GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, _equippedModelAnchors[i], 0.34f);
+                    if (inst != null)
+                    {
+                        float padTopWorldY = GetSlotWorldPosition(i).y;
+                        RelicModelLibrary.NormalizeAndSeat(inst, padTopWorldY, 0.34f);
+                    }
                 }
-                if (descTexts != null && i < descTexts.Length && descTexts[i] != null)
+
+                if (_equippedModelAnchors[i] != null)
                 {
-                    descTexts[i].text = def.ShortDesc;
+                    _equippedModelAnchors[i].gameObject.SetActive(!_pendingArrival[i]);
                 }
-                if (interactables != null && i < interactables.Length && interactables[i] != null)
+
+                if (_equippedRingRenderers[i] != null)
                 {
-                    interactables[i].kind = InteractableKind.StarterRelic;
-                    interactables[i].slotIndex = i;
-                    interactables[i].displayName = def.Name;
-                    interactables[i].actionHint = $"{def.Name} · {def.ShortDesc}";
+                    _equippedRingRenderers[i].gameObject.SetActive(!_pendingArrival[i]);
+                    if (def != null) RelicModelLibrary.ApplySlotRingColor(_equippedRingRenderers[i], def.Rarity);
+                }
+
+                if (_equippedColliders[i] != null) _equippedColliders[i].enabled = !_pendingArrival[i];
+                if (_equippedInteractables[i] != null && def != null)
+                {
+                    _equippedInteractables[i].kind = InteractableKind.EquippedRelicSlot;
+                    _equippedInteractables[i].slotIndex = i;
+                    _equippedInteractables[i].relicId = relicId;
+                    _equippedInteractables[i].displayName = $"{def.Name}（#{i + 1}/{maxSlots}）";
+                    _equippedInteractables[i].actionHint = $"{def.Name} · {def.ShortDesc}";
                 }
             }
         }
 
-        // -------------------- Independent sculpted .obj relic models --------------------
-
-        /// <summary>Maps every ForgeTax relic id to its own sculpted .obj mesh key under Resources/Models/Relics/.</summary>
-        public static string GetRelicMeshKey(string relicId)
+        private static void ClearAnchorChildren(Transform anchor)
         {
-            switch (relicId)
-            {
-                case "bent_nail": return "bent_nail";
-                case "worn_whetstone": return "worn_whetstone";
-                case "iron_comb": return "iron_comb";
-                case "black_knot": return "black_knot";
-                case "inspection_stamp": return "stamp";
-                case "golden_nail": return "gold_nail";
-                case "sealing_stone": return "sealing_stone";
-                case "double_knot": return "double_knot";
-                case "thrice_forged_crown": return "crown";
-                case "wirebound_scabbard": return "scabbard";
-                case "echo_hammer": return "hammer";
-                case "sleeping_ember": return "ember";
-                case "iron_hoop": return "iron_hoop";
-                case "scorched_charm": return "charm";
-                case "undertakers_chalice": return "blood_chalice";
-                case "phoenix_ash": return "ember";
-                case "worn_grip": return "grip";
-                case "supply_permit": return "scroll";
-                case "cracked_splice": return "tablet";
-                case "dragonscale_tongs": return "tongs";
-                case "sealed_heart": return "heart";
-                case "possessed_bellows": return "bellows";
-                case "broken_holy_sword": return "sword_shard";
-                case "ossuary_kings_scabbard": return "scabbard";
-                case "cracked_crown": return "crown";
-                case "giants_spine": return "spine";
-                case "defeated_kings_seal": return "stamp";
-                case "blind_die": return "cursed_die";
-                case "chained_hourglass": return "chained_hourglass";
-                case "split_twin_mirror": return "mirror";
-                case "bound_idol": return "idol";
-                case "headless_bell": return "bell";
-                case "collectors_hook": return "hook";
-                case "thorn_weight": return "weight";
-                case "charcoal_pouch": return "pouch";
-                case "iron_signet": return "forgemaster_ring";
-                case "blunt_mallet": return "hammer";
-                case "patient_weight": return "weight";
-                case "heavy_paperweight": return "weight";
-                case "patched_apron": return "apron";
-                case "cold_teacup": return "teacup";
-                case "bronze_cog": return "gear";
-                case "little_wind_bell": return "bell";
-                case "worn_voucher": return "scroll";
-                case "ember_locket": return "locket";
-                case "cracked_wristwatch": return "watch";
-                case "bell_collar": return "collar";
-                case "glass_hourglass": return "glass_hourglass";
-                case "first_brand": return "brand";
-                case "closed_third_eye": return "eye";
-                case "tax_tally": return "tablet";
-                case "wax_effigy": return "effigy";
-                case "interlocking_weights": return "weights_pair";
-                case "hungry_molar": return "dragon_tooth";
-                case "royal_spike": return "gold_nail";
-                case "unbroken_oath": return "oath";
-                case "kings_empty_cup": return "blood_chalice";
-                case "oracle_die": return "cursed_die";
-                case "dragon_signet": return "forgemaster_ring";
-                case "unyielding_cornerstone": return "sealing_stone";
-                case "dawn_scabbard": return "scabbard";
-                case "ceaseless_driveshaft": return "shaft";
-                case "dragon_heart": return "heart";
-                case "perfect_mana_core": return "pearl";
-                case "seal_of_twins": return "forgemaster_ring";
-                case "eternal_seed": return "seed";
-                case "abyssal_pearl": return "pearl";
-                case "undertakers_ledger": return "ledger";
-                case "undying_wick": return "soul_lantern";
-                case "royal_change": return "coin";
-                case "dragons_pardon": return "scroll";
-                case "wandering_ghosts_ledger": return "ledger";
-                case "sickle_and_hammer": return "sickle_hammer";
-                case "lifetime_contract": return "scroll";
-                case "dawn_restored_holy_sword": return "sword_shard";
-                case "ownerless_crystal_ball": return "pearl";
-                case "chrysalis_on_the_brink": return "cocoon";
-                case "two_faced_altar": return "altar";
-                case "underworld_regular_pass": return "tablet";
-                case "fate_carving_knife": return "knife";
-                case "dopamine_syringe": return "syringe";
-                default: return "charm";
-            }
-        }
-
-        private void ApplyRelicObjModel(int slot, string relicId)
-        {
-            if (floatingCrystals == null || slot >= floatingCrystals.Length || floatingCrystals[slot] == null) return;
-            string key = GetRelicMeshKey(relicId);
-            if (_slotModelKeys[slot] == key) return;
-
-            Transform anchor = floatingCrystals[slot];
-            // Remove v16 primitive-stacked placeholder parts (keep nothing but the loaded .obj)
+            if (anchor == null) return;
             for (int c = anchor.childCount - 1; c >= 0; c--)
             {
                 GameObject child = anchor.GetChild(c).gameObject;
-                if (Application.isPlaying) Destroy(child); else DestroyImmediate(child);
+                if (Application.isPlaying) Destroy(child);
+                else DestroyImmediate(child);
             }
-            // The anchor itself may carry the old placeholder mesh renderer
+        }
+
+        private void ApplyStarterRelicObjModel(int slot, string relicId)
+        {
+            if (floatingCrystals == null || slot >= floatingCrystals.Length || floatingCrystals[slot] == null) return;
+            string key = RelicModelLibrary.GetRelicMeshKey(relicId);
+            if (_slotModelKeys[slot] == key && floatingCrystals[slot].childCount > 0) return;
+
+            Transform anchor = floatingCrystals[slot];
+            ClearAnchorChildren(anchor);
+
             MeshRenderer selfMr = anchor.GetComponent<MeshRenderer>();
             if (selfMr != null) selfMr.enabled = false;
             MeshFilter selfMf = anchor.GetComponent<MeshFilter>();
             if (selfMf != null) selfMf.sharedMesh = null;
 
-            GameObject prefab;
-            if (!_modelCache.TryGetValue(key, out prefab) || prefab == null)
-            {
-                prefab = Resources.Load<GameObject>("Models/Relics/" + key);
-                _modelCache[key] = prefab;
-            }
-            if (prefab == null)
-            {
-                Debug.LogWarning("[StarterRelicTable] Missing relic model Resources/Models/Relics/" + key);
-                return;
-            }
+            GameObject inst = RelicModelLibrary.InstantiateRelic(relicId, anchor, 0.34f);
+            if (inst == null) return;
 
-            GameObject inst = Instantiate(prefab, anchor, false);
-            inst.name = "RelicObj_" + key;
-            inst.transform.localPosition = Vector3.zero;
-            inst.transform.localRotation = Quaternion.identity;
-            inst.transform.localScale = Vector3.one;
-
-            Renderer first = null;
-            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
-            {
-                string part = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
-                r.sharedMaterial = GetRelicPartMaterial(part);
-                if (first == null) first = r;
-                foreach (var col in r.GetComponents<Collider>()) col.enabled = false;
-            }
+            Renderer first = inst.GetComponentInChildren<Renderer>(true);
             if (crystalRenderers != null && slot < crystalRenderers.Length && first != null) crystalRenderers[slot] = first;
             _slotModelKeys[slot] = key;
-            SeatRelicOnPad(slot);
+
+            float padTopY = ResolveStarterPadTopY(slot, anchor);
+            RelicModelLibrary.NormalizeAndSeat(inst, padTopY, 0.34f);
         }
 
-        /// <summary>v19 P0: shift the relic so the exact rendered Bounds.min.y sits +0.002m above its flat pad top.</summary>
-        private void SeatRelicOnPad(int slot)
+        private float ResolveStarterPadTopY(int slot, Transform anchor)
         {
-            Transform anchor = floatingCrystals[slot];
             Transform ped = anchor.parent;
-            if (ped == null) return;
-            Transform pad = ped.Find("StarterRelicPad_" + slot);
-            float padTop;
-            if (pad != null)
+            if (ped != null)
             {
-                Renderer pr = pad.GetComponent<Renderer>();
-                padTop = pr != null ? pr.bounds.max.y : pad.position.y;
+                Transform pad = ped.Find("StarterRelicPad_" + slot);
+                if (pad != null)
+                {
+                    Renderer pr = pad.GetComponent<Renderer>();
+                    return pr != null ? pr.bounds.max.y : pad.position.y;
+                }
             }
-            else padTop = ped.position.y - 0.005f;
-
-            bool any = false;
-            Bounds b = new Bounds();
-            foreach (Renderer r in anchor.GetComponentsInChildren<Renderer>(true))
-            {
-                if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
-                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
-            }
-            if (!any) return;
-            float dy = (padTop + 0.002f) - b.min.y;
-            anchor.position += new Vector3(0f, dy, 0f);
-            if (slot < _baseCrystalLocalPos.Length) _baseCrystalLocalPos[slot] = anchor.localPosition;
+            return GetSlotWorldPosition(slot).y;
         }
-
-        private Material GetRelicPartMaterial(string part)
-        {
-            string kind;
-            Color tint;
-            string tex = "metal";
-            float metallic = 0.7f, smooth = 0.45f;
-            Color emission = Color.black;
-            if (part.Contains("brass")) { kind = "brass"; tint = new Color(0.92f, 0.74f, 0.34f); metallic = 0.75f; smooth = 0.42f; }
-            else if (part.Contains("gold")) { kind = "gold"; tint = new Color(1.0f, 0.82f, 0.36f); metallic = 0.78f; smooth = 0.44f; }
-            else if (part.Contains("stone")) { kind = "stone"; tint = new Color(0.62f, 0.58f, 0.54f); tex = "brick"; metallic = 0.05f; smooth = 0.25f; }
-            else if (part.Contains("wood")) { kind = "wood"; tint = new Color(0.70f, 0.50f, 0.32f); tex = "wood"; metallic = 0.02f; smooth = 0.32f; }
-            else if (part.Contains("leather")) { kind = "leather"; tint = new Color(0.48f, 0.31f, 0.19f); tex = "wood"; metallic = 0.02f; smooth = 0.28f; }
-            else if (part.Contains("cloth")) { kind = "cloth"; tint = new Color(0.36f, 0.30f, 0.30f); tex = "wood"; metallic = 0.0f; smooth = 0.18f; }
-            else if (part.Contains("bone")) { kind = "bone"; tint = new Color(0.86f, 0.80f, 0.66f); metallic = 0.05f; smooth = 0.42f; }
-            else if (part.Contains("glass")) { kind = "glass"; tint = new Color(0.62f, 0.80f, 0.92f); metallic = 0.1f; smooth = 0.9f; }
-            else if (part.Contains("glow")) { kind = "glow"; tint = new Color(1.0f, 0.62f, 0.20f); metallic = 0.0f; smooth = 0.6f; emission = new Color(1.0f, 0.48f, 0.12f) * 1.1f; }
-            else if (part.Contains("gem")) { kind = "gem"; tint = new Color(0.78f, 0.16f, 0.20f); metallic = 0.15f; smooth = 0.85f; emission = new Color(0.55f, 0.06f, 0.08f) * 0.8f; }
-            else { kind = "iron"; tint = new Color(0.40f, 0.42f, 0.46f); metallic = 0.65f; smooth = 0.34f; }
-
-            Material m;
-            if (_matCache.TryGetValue(kind, out m) && m != null) return m;
-            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
-            m = new Material(shader);
-            m.name = "Mat_RelicObj_" + kind;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
-            if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
-            Texture2D albedo = Resources.Load<Texture2D>("RelicTex/" + tex + "_albedo");
-            if (albedo != null && m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", albedo);
-            Texture2D normal = Resources.Load<Texture2D>("RelicTex/" + tex + "_normal");
-            if (normal != null && m.HasProperty("_BumpMap"))
-            {
-                m.SetTexture("_BumpMap", normal);
-                if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", kind == "stone" ? 0.8f : 0.6f);
-            }
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-            if (emission.maxColorComponent > 0.001f && m.HasProperty("_EmissionColor"))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission);
-            }
-            _matCache[kind] = m;
-            return m;
-        }
-
-        // v19 P0: relics rest statically flush on their pads (no bobbing / spinning).
     }
 }

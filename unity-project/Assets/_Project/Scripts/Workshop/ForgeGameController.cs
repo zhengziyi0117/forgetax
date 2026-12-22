@@ -1053,6 +1053,14 @@ namespace ForgeTax.Workshop
                 case InteractableKind.FloorSword:
                     OnPickUpFloorSword(wi.swordId);
                     break;
+                case InteractableKind.EquippedRelicSlot:
+                    if (minimalHud != null)
+                    {
+                        var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
+                        overlay.Bind(this);
+                        overlay.OpenEquippedDrawer();
+                    }
+                    break;
             }
         }
 
@@ -1860,28 +1868,309 @@ namespace ForgeTax.Workshop
             }
         }
 
+        // -------------------- v25 Section 4.2 Track A <-> Track B Contract --------------------
+
+        private static System.Reflection.MethodInfo _hudOpenReplaceModalMethod;
+        private static bool _hudOpenReplaceModalLookedUp;
+
+        public bool IsRelicSlotsFull()
+        {
+            if (Engine == null || Engine.State == null) return false;
+            int maxSlots = ForgeData.GetMaxRelicSlots(Engine.State.ExtraRelicSlots);
+            int count = Engine.State.Relics != null ? Engine.State.Relics.Count : 0;
+            return count >= maxSlots;
+        }
+
+        public string GetEquippedRelicIdAtSlot(int slotIndex)
+        {
+            if (Engine == null || Engine.State == null || Engine.State.Relics == null) return null;
+            if (slotIndex < 0 || slotIndex >= Engine.State.Relics.Count) return null;
+            return Engine.State.Relics[slotIndex];
+        }
+
+        private bool IsSwordProtectedFromQuickInsert(Sword s)
+        {
+            if (s == null) return true;
+            if (FloorSwords != null && FloorSwords.IsSwordOnFloor(s.Id)) return true;
+            if (Engine != null && Engine.State != null && s.Id == Engine.State.SelectedSwordId)
+            {
+                if (SwordLocation == SwordCarryLocation.OnAnvil || SwordLocation == SwordCarryLocation.OnDragonAltar)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private Sword FindCandidateSwordForQuickInsert(out bool wasHeld)
+        {
+            wasHeld = false;
+            if (Engine == null || Engine.State == null || Engine.State.Swords == null) return null;
+
+            // Prioritize currently held sword in player's hand
+            if (SwordLocation == SwordCarryLocation.InPlayerHand)
+            {
+                Sword held = Engine.GetSelectedSword();
+                if (held != null && !IsSwordProtectedFromQuickInsert(held))
+                {
+                    wasHeld = true;
+                    return held;
+                }
+            }
+
+            Sword best = null;
+            for (int i = 0; i < Engine.State.Swords.Count; i++)
+            {
+                Sword cand = Engine.State.Swords[i];
+                if (IsSwordProtectedFromQuickInsert(cand)) continue;
+                if (best == null || cand.Level < best.Level) best = cand;
+            }
+            return best;
+        }
+
+        public bool HasSpareSwordForVending(out int spareCount, out int lowestLevel, out bool needsConfirm)
+        {
+            spareCount = 0;
+            lowestLevel = int.MaxValue;
+            needsConfirm = false;
+            if (Engine == null || Engine.State == null || Engine.State.Swords == null) return false;
+
+            for (int i = 0; i < Engine.State.Swords.Count; i++)
+            {
+                Sword s = Engine.State.Swords[i];
+                if (IsSwordProtectedFromQuickInsert(s)) continue;
+                spareCount++;
+                if (s.Level < lowestLevel) lowestLevel = s.Level;
+            }
+
+            if (spareCount <= 0)
+            {
+                lowestLevel = 0;
+                return false;
+            }
+
+            Sword candidate = FindCandidateSwordForQuickInsert(out _);
+            if (candidate != null) lowestLevel = candidate.Level;
+            needsConfirm = lowestLevel >= 3;
+            return true;
+        }
+
+        /// <summary>
+        /// One-click sword insertion into the vending machine: prioritizes held sword, otherwise
+        /// inserts the lowest-level idle sword (never anvil, altar, or floor swords), preserves the
+        /// previously selected sword when inserting an idle sword, and plays the 3D insertion animation.
+        /// </summary>
+        public bool TryQuickInsertSpareSword(bool confirmedHighLevel, out string failReason)
+        {
+            failReason = null;
+            if (IsInputLocked || Engine == null || Engine.State == null)
+            {
+                failReason = "当前无法投入剑";
+                return false;
+            }
+
+            Sword target = FindCandidateSwordForQuickInsert(out bool wasHeld);
+            if (target == null)
+            {
+                failReason = "没有可投入的闲置剑";
+                ShowToast(failReason);
+                return false;
+            }
+            if (target.Level >= 3 && !confirmedHighLevel)
+            {
+                failReason = $"仅剩强化 +{target.Level} 剑，请确认后再投入";
+                ShowToast(failReason);
+                return false;
+            }
+
+            int prevSelectedId = Engine.State.SelectedSwordId;
+            string formId = SwordModelLibrary.ResolveFormId(target);
+            Camera cam = cameraRig != null ? cameraRig.GetComponentInChildren<Camera>(true) : Camera.main;
+            Vector3 handWorldPos = cam != null
+                ? cam.transform.TransformPoint(new Vector3(0.38f, -0.25f, 0.78f))
+                : new Vector3(-1.4f, 1.35f, -2.5f);
+
+            var res = Engine.InsertSwordToVendingMachine(target.Id);
+            if (!res.Ok)
+            {
+                failReason = res.Reason;
+                ShowToast(res.Reason);
+                SaveAndRefresh();
+                return false;
+            }
+
+            // Preserve the player's previously selected sword if we inserted a different idle sword
+            if (!wasHeld && prevSelectedId > 0 && prevSelectedId != target.Id
+                && Engine.State.Swords.Exists(s => s != null && s.Id == prevSelectedId))
+            {
+                Engine.State.SelectedSwordId = prevSelectedId;
+            }
+
+            EnsureFreshSwordAvailable();
+            if (wasHeld) SwordLocation = SwordCarryLocation.OnSwordRack;
+            ShowToast(res.Message);
+            SaveAndRefresh();
+            EnsureTrackAComponents();
+            if (VendingSequence != null && Application.isPlaying)
+            {
+                VendingSequence.PlayInsertSword(formId, handWorldPos, () => RefreshAll());
+            }
+            return true;
+        }
+
+        private bool TryOpenRelicReplaceModalOnHud(int vendingSlotIndex)
+        {
+            if (minimalHud == null) return false;
+            if (!_hudOpenReplaceModalLookedUp)
+            {
+                _hudOpenReplaceModalLookedUp = true;
+                _hudOpenReplaceModalMethod = typeof(MinimalHudController).GetMethod(
+                    "OpenRelicReplaceModal",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public,
+                    null,
+                    new[] { typeof(int) },
+                    null);
+            }
+            if (_hudOpenReplaceModalMethod != null)
+            {
+                _hudOpenReplaceModalMethod.Invoke(minimalHud, new object[] { vendingSlotIndex });
+                return true;
+            }
+            // Standalone Track A fallback until Track B lands OpenRelicReplaceModal on MinimalHudController
+            var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
+            overlay.Bind(this);
+            overlay.OpenEquippedDrawer();
+            ShowToast("遗物槽已满，请选择要替换的旧遗物");
+            return false;
+        }
+
         public void OnBuyRelicClicked(int slotIndex)
         {
-            if (IsInputLocked) return;
-            int relicsBefore = Engine.State.Relics != null ? Engine.State.Relics.Count : 0;
-            var res = Engine.BuyRelic(slotIndex);
-            int relicsAfter = Engine.State.Relics != null ? Engine.State.Relics.Count : 0;
-            bool addedToShelf = res.Ok && relicsAfter > relicsBefore;
+            if (IsInputLocked || Engine == null || Engine.State == null) return;
 
-            ShowToast(res.Ok ? res.Message : res.Reason);
-            SaveAndRefresh();
-
-            EnsureTrackAComponents();
-            if (addedToShelf && VendingSequence != null && Application.isPlaying)
+            if (Engine.State.ShopRelics == null || slotIndex < 0 || slotIndex >= Engine.State.ShopRelics.Count)
             {
-                VendingSequence.PlayRelicPurchase(
-                    slotIndex,
-                    starterRelicTable != null ? starterRelicTable.transform : null,
-                    () => RefreshAll());
+                ShowToast("该货架不存在");
+                return;
             }
-            else if (res.Ok && WorkshopAudioManager.Instance != null)
+
+            ShopRelicSlot slot = Engine.State.ShopRelics[slotIndex];
+            if (slot.Bought)
             {
-                WorkshopAudioManager.Instance.PlayRelicPickup();
+                ShowToast("该遗物已售罄");
+                return;
+            }
+
+            RelicDef def = ForgeData.GetRelic(slot.RelicId);
+            if (def == null)
+            {
+                ShowToast("未知遗物");
+                return;
+            }
+
+            // Unified 3D/2D flow: if short on sword coins, insert held sword or open 2D vending showcase
+            if (Engine.State.VendingSwordCoins < def.CostSwords)
+            {
+                if (SwordLocation == SwordCarryLocation.InPlayerHand)
+                {
+                    OnInsertSwordToVendingClicked();
+                }
+                else if (minimalHud != null)
+                {
+                    var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
+                    overlay.Bind(this);
+                    overlay.OpenVendingShowcase();
+                    ShowToast($"剑币不足（需 {def.CostSwords} 币，当前 {Engine.State.VendingSwordCoins} 币），可在面板一键投入闲置剑");
+                }
+                else
+                {
+                    ShowToast($"剑币不足（需 {def.CostSwords} 币，当前 {Engine.State.VendingSwordCoins} 币）");
+                }
+                return;
+            }
+
+            // Full 8/9-slot guard: route to ReplaceSelect modal instead of deadlocking
+            if (IsRelicSlotsFull() && def.Id != "fate_carving_knife")
+            {
+                TryOpenRelicReplaceModalOnHud(slotIndex);
+                return;
+            }
+
+            ExecuteRelicPurchaseAndAnimate(slotIndex, null, -1);
+        }
+
+        /// <summary>
+        /// Purchases a relic from vending slotIndex while discarding discardRelicId when slots are full,
+        /// preserving the exact shelf slot index for the replacement 3D model arrival animation.
+        /// </summary>
+        public void OnBuyRelicWithReplaceClicked(int slotIndex, string discardRelicId)
+        {
+            if (IsInputLocked || Engine == null || Engine.State == null) return;
+            int replaceSlotIndex = -1;
+            if (!string.IsNullOrEmpty(discardRelicId) && Engine.State.Relics != null)
+            {
+                replaceSlotIndex = Engine.State.Relics.IndexOf(discardRelicId);
+            }
+            ExecuteRelicPurchaseAndAnimate(slotIndex, discardRelicId, replaceSlotIndex);
+        }
+
+        private void ExecuteRelicPurchaseAndAnimate(int slotIndex, string discardRelicId, int replaceSlotIndex)
+        {
+            string boughtRelicId = (Engine.State.ShopRelics != null && slotIndex >= 0 && slotIndex < Engine.State.ShopRelics.Count)
+                ? Engine.State.ShopRelics[slotIndex].RelicId
+                : null;
+            RelicDef boughtDef = !string.IsNullOrEmpty(boughtRelicId) ? ForgeData.GetRelic(boughtRelicId) : null;
+
+            var res = Engine.BuyRelic(slotIndex, discardRelicId);
+            if (!res.Ok)
+            {
+                ShowToast(res.Reason);
+                SaveAndRefresh();
+                return;
+            }
+
+            // If replacing an old relic, move the newly appended relic into the replaced slot index so the west shelf updates in place
+            int targetShelfSlot = -1;
+            if (!string.IsNullOrEmpty(boughtRelicId) && Engine.State.Relics != null)
+            {
+                int currentIdx = Engine.State.Relics.IndexOf(boughtRelicId);
+                if (currentIdx >= 0 && replaceSlotIndex >= 0 && replaceSlotIndex < Engine.State.Relics.Count && currentIdx != replaceSlotIndex)
+                {
+                    Engine.State.Relics.RemoveAt(currentIdx);
+                    Engine.State.Relics.Insert(replaceSlotIndex, boughtRelicId);
+                    targetShelfSlot = replaceSlotIndex;
+                }
+                else
+                {
+                    targetShelfSlot = currentIdx;
+                }
+            }
+
+            ShowToast(res.Message);
+            EnsureTrackAComponents();
+
+            bool playFlight = targetShelfSlot >= 0 && starterRelicTable != null && VendingSequence != null && Application.isPlaying;
+            if (playFlight)
+            {
+                starterRelicTable.SetSlotPendingArrival(targetShelfSlot, true);
+                SaveAndRefresh();
+                Vector3 targetWorldPos = starterRelicTable.GetSlotWorldPosition(targetShelfSlot);
+                Color rarityCol = boughtDef != null ? RelicModelLibrary.GetRarityColor(boughtDef.Rarity) : new Color(1f, 0.82f, 0.35f, 1f);
+                int capturedSlot = targetShelfSlot;
+                VendingSequence.PlayRelicPurchase(slotIndex, targetWorldPos, rarityCol, () =>
+                {
+                    if (starterRelicTable != null)
+                    {
+                        starterRelicTable.SetSlotPendingArrival(capturedSlot, false);
+                        starterRelicTable.PlaySlotArrivalPop(capturedSlot);
+                    }
+                    RefreshAll();
+                });
+            }
+            else
+            {
+                SaveAndRefresh();
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayRelicPickup();
             }
         }
 
@@ -2113,6 +2402,7 @@ namespace ForgeTax.Workshop
             if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
             if (vendingMachineStation != null) vendingMachineStation.Refresh(Engine);
             if (starterRelicTable != null) starterRelicTable.Refresh(Engine);
+            if (GhostPresence != null) GhostPresence.SyncOffers(Engine);
             if (minimalHud != null)
             {
                 minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);

@@ -1,0 +1,13 @@
+# ForgeTax v25 relic material: paperweight
+newmtl stone
+Kd 0.620 0.580 0.540
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
+newmtl iron
+Kd 0.400 0.420 0.460
+Ks 0.250 0.250 0.250
+Ns 32.0
+d 1.0
+
