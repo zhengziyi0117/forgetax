@@ -163,7 +163,8 @@ namespace ForgeTax.UI
             titleRt.anchorMax = new Vector2(1f, 1f);
             titleRt.pivot = new Vector2(0.5f, 1f);
             titleRt.anchoredPosition = new Vector2(0f, -14f);
-            titleRt.sizeDelta = new Vector2(-40f, 36f);
+            titleRt.sizeDelta = new Vector2(-40f, 48f);
+            _drawerTitle.verticalOverflow = VerticalWrapMode.Overflow;
 
             Button close = CreateBtn(_equippedRoot.transform, "CloseBtn", "关闭", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-56f, -28f), new Vector2(88f, 36f), CharcoalPlate);
             close.onClick.AddListener(Close);
@@ -209,7 +210,7 @@ namespace ForgeTax.UI
             tr.anchorMax = new Vector2(1f, 1f);
             tr.pivot = new Vector2(0.5f, 1f);
             tr.anchoredPosition = new Vector2(0f, -12f);
-            tr.sizeDelta = new Vector2(-120f, 34f);
+            tr.sizeDelta = new Vector2(-120f, 44f);
 
             Button close = CreateBtn(_vendingRoot.transform, "CloseBtn", "关闭", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-56f, -26f), new Vector2(88f, 34f), CharcoalPlate);
             close.onClick.AddListener(Close);
@@ -300,7 +301,7 @@ namespace ForgeTax.UI
             tr.anchorMax = new Vector2(1f, 1f);
             tr.pivot = new Vector2(0.5f, 1f);
             tr.anchoredPosition = new Vector2(0f, -14f);
-            tr.sizeDelta = new Vector2(-40f, 36f);
+            tr.sizeDelta = new Vector2(-40f, 44f);
 
             Button close = CreateBtn(_starterRoot.transform, "CloseBtn", "关闭", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-56f, -28f), new Vector2(88f, 34f), CharcoalPlate);
             close.onClick.AddListener(Close);

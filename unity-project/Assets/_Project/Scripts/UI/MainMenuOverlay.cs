@@ -124,7 +124,7 @@ namespace ForgeTax.UI
             v.spacing = 18f;
             v.childAlignment = TextAnchor.MiddleLeft;
             v.childControlWidth = true;
-            v.childControlHeight = false;
+            v.childControlHeight = true; // v24 polish: honor LayoutElement heights so title/subtitle are not stretched & overlapped
             v.childForceExpandWidth = true;
             v.childForceExpandHeight = false;
 
@@ -135,6 +135,7 @@ namespace ForgeTax.UI
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 32;
             title.resizeTextMaxSize = 56;
+            title.verticalOverflow = VerticalWrapMode.Overflow;
 
             GameObject divider = CreateRect("BrassDivider", col.transform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(220f, 3f), new Vector2(0f, 0.5f));
             Image divImg = divider.AddComponent<Image>();
@@ -147,6 +148,7 @@ namespace ForgeTax.UI
             Text subtitle = AddText(col.transform, "Subtitle", ForgeUiText.GameSubtitle, font, 20, TextAnchor.MiddleLeft, new Color(0.86f, 0.78f, 0.58f, 1f));
             LayoutElement subLe = subtitle.gameObject.AddComponent<LayoutElement>();
             subLe.preferredHeight = 28f;
+            subtitle.verticalOverflow = VerticalWrapMode.Overflow;
 
             GameObject spacer = new GameObject("Spacer", typeof(RectTransform), typeof(LayoutElement));
             spacer.transform.SetParent(col.transform, false);
@@ -245,20 +247,25 @@ namespace ForgeTax.UI
 
             mainLabel = AddText(go.transform, "Label", label, font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.97f, 0.92f, 1f));
             RectTransform mainRt = mainLabel.rectTransform;
-            mainRt.anchorMin = new Vector2(0f, 0.42f);
-            mainRt.anchorMax = new Vector2(1f, 1f);
-            mainRt.offsetMin = new Vector2(12f, 0f);
-            mainRt.offsetMax = new Vector2(-12f, -6f);
+            // v24 polish: labels are created stretched to the parent; with a sub-label the main label used to
+            // overflow into the neighbouring buttons and get covered by them. Pin it inside this button.
+            mainRt.anchorMin = Vector2.zero;
+            mainRt.anchorMax = Vector2.one;
+            mainRt.offsetMin = new Vector2(12f, 14f);
+            mainRt.offsetMax = new Vector2(-12f, -4f);
+            mainLabel.verticalOverflow = VerticalWrapMode.Overflow;
             Outline shadow = mainLabel.gameObject.AddComponent<Outline>();
             shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
             shadow.effectDistance = new Vector2(1f, -1f);
 
             subLabel = AddText(go.transform, "SubLabel", "", font, 14, TextAnchor.UpperCenter, new Color(0.90f, 0.82f, 0.66f, 0.95f));
             RectTransform subRt = subLabel.rectTransform;
-            subRt.anchorMin = new Vector2(0f, 0f);
-            subRt.anchorMax = new Vector2(1f, 0.46f);
-            subRt.offsetMin = new Vector2(12f, 4f);
-            subRt.offsetMax = new Vector2(-12f, 0f);
+            subRt.anchorMin = Vector2.zero;
+            subRt.anchorMax = Vector2.one;
+            subRt.offsetMin = new Vector2(12f, 6f);
+            subRt.offsetMax = new Vector2(-12f, -40f);
+            subLabel.alignment = TextAnchor.LowerCenter;
+            subLabel.verticalOverflow = VerticalWrapMode.Overflow;
             return btn;
         }
 

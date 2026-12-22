@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Reflection;
 using UnityEngine;
@@ -404,13 +405,74 @@ namespace ForgeTax.UI
             if (_mainMenuOverlay == null) _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
             WireMainMenuCallbacks();
             _mainMenuOverlay.Show(hasSave, savedDay, savedGold, savedRelics, _codexUnlocked, _codexTotal);
+            ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
+        }
+
+        private void OnCodexOverlayClosed()
+        {
+            ApplyTitleScreenHudVisibility();
+        }
+
+        private readonly Dictionary<GameObject, bool> _titleHiddenHudStates = new Dictionary<GameObject, bool>();
+        private bool _titleHudHidden;
+
+        /// <summary>
+        /// v24 polish: hides in-game HUD (menu button, status strip, guide banner, joystick, crosshair, action bars,
+        /// prompts, arrows, drop button) while the title screen or codex is open, restoring prior states afterwards.
+        /// </summary>
+        private void ApplyTitleScreenHudVisibility()
+        {
+            bool hide = IsMainMenuOrCodexOpen;
+            if (!hide && !_titleHudHidden) return;
+            _titleHudHidden = hide;
+
+            var targets = new List<GameObject>();
+            void Add(Component c) { if (c != null) targets.Add(c.gameObject); }
+            void AddGo(GameObject g) { if (g != null) targets.Add(g); }
+            Add(menuButton); Add(menuButtonRect); Add(topCornerStripRect); Add(stationLabelRect); AddGo(starterHintBanner);
+            Add(topBannerRect); if (topBannerRect != null && topBannerRect.parent != null && topBannerRect.parent != transform) AddGo(topBannerRect.parent.gameObject); Add(virtualJoystickRect); Add(floatingJoystickZone); Add(crosshairImage); Add(crosshairRect);
+            Add(bottomActionBarRect); Add(relicActionBarRect); AddGo(aimPromptRoot); AddGo(leftTurnArrow); AddGo(rightTurnArrow);
+            AddGo(_dropButton != null ? _dropButton.gameObject : null);
+            AddGo(relicInspectCard); // NOTE: SwordInfoOverlay lives on the HUD canvas object itself — never deactivate it (that hides the whole canvas).
+            if (toastText != null) AddGo(toastText.gameObject);
+            if (hide || _titleHudHidden)
+            {
+                // World-space station boards (calendar, probability board, signs) sit on top of the title scrim.
+                foreach (Canvas c in FindObjectsOfType<Canvas>(true))
+                {
+                    if (c == null || c.renderMode != RenderMode.WorldSpace || c.gameObject == gameObject) continue;
+                    targets.Add(c.gameObject);
+                }
+                foreach (var kv in _titleHiddenHudStates)
+                {
+                    if (kv.Key != null && !targets.Contains(kv.Key)) targets.Add(kv.Key);
+                }
+            }
+
+            if (hide)
+            {
+                foreach (GameObject g in targets)
+                {
+                    if (!_titleHiddenHudStates.ContainsKey(g)) _titleHiddenHudStates[g] = g.activeSelf;
+                    g.SetActive(false);
+                }
+            }
+            else
+            {
+                foreach (var kv in _titleHiddenHudStates)
+                {
+                    if (kv.Key != null) kv.Key.SetActive(kv.Value);
+                }
+                _titleHiddenHudStates.Clear();
+            }
         }
 
         public void HideMainMenu()
         {
             _mainMenuOverlay?.Hide();
             _codexOverlay?.Hide();
+            ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
         }
 
@@ -457,6 +519,7 @@ namespace ForgeTax.UI
             if (_codexOverlay == null) _codexOverlay = SwordCodexOverlay.EnsureOn(this);
             if (_codexTotal <= 0) _codexTotal = SwordForms.FormCount;
             _codexOverlay.Show(_codexUnlocked, _codexTotal);
+            ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
         }
 
@@ -607,8 +670,12 @@ namespace ForgeTax.UI
                 starterHintBannerText.resizeTextMinSize = 11;
                 starterHintBannerText.resizeTextMaxSize = 16;
                 RectTransform textRt = starterHintBannerText.rectTransform;
+                // v24 polish: scene text uses point anchors (0.5,0.5); offsets alone collapsed the rect to negative size.
+                textRt.anchorMin = Vector2.zero;
+                textRt.anchorMax = Vector2.one;
                 textRt.offsetMin = new Vector2(14f, 2f);
                 textRt.offsetMax = new Vector2(-8f, -2f);
+                starterHintBannerText.verticalOverflow = VerticalWrapMode.Overflow;
             }
         }
 
@@ -1305,7 +1372,7 @@ namespace ForgeTax.UI
             // Hide the top guide banner while the bottom 2D relic inspect card is open.
             if (starterHintBanner != null && needStarter)
             {
-                bool wantBanner = !show && !relicPanelOpen;
+                bool wantBanner = !show && !relicPanelOpen && !IsMainMenuOrCodexOpen;
                 if (starterHintBanner.activeSelf != wantBanner) starterHintBanner.SetActive(wantBanner);
             }
             if (!show) return;
@@ -1460,12 +1527,17 @@ namespace ForgeTax.UI
                 bool relicPanelOpen = _relicPanelOverlay != null && _relicPanelOverlay.IsOpen;
                 bool blockingModal = _controller != null && _controller.HasBlockingModalOpen();
                 bool showBanner = !inspectOpen && !relicPanelOpen && !blockingModal && !IsMainMenuOrCodexOpen;
-                starterHintBanner.SetActive(showBanner);
                 if (showBanner && starterHintBannerText != null)
                 {
                     starterHintBannerText.text = GetObjectiveGuidanceText(engine, needStarter);
+                    // v24 polish: never show an empty guide bar (dark box with only the orange accent).
+                    if (string.IsNullOrWhiteSpace(starterHintBannerText.text)) showBanner = false;
                 }
+                starterHintBanner.SetActive(showBanner);
             }
+
+            // v24 polish: enforce title/codex HUD hiding after all per-frame banner/bar visibility decisions.
+            ApplyTitleScreenHudVisibility();
         }
 
         /// <summary>
