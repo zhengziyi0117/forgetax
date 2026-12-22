@@ -215,9 +215,9 @@ namespace ForgeTax.Workshop
             _previewCam.enabled = false;
 
             // Warm amber key light + cool forged-iron rim light + subtle warm fill (all non-shadow)
-            CreateStageLight("KeyLight_WarmAmber", new Vector3(1.25f, 1.30f, -1.65f), new Color(1.0f, 0.88f, 0.68f), 6.2f, 9.0f);
-            CreateStageLight("RimLight_CoolIron", new Vector3(-1.45f, 0.65f, 1.45f), new Color(0.62f, 0.78f, 1.0f), 2.8f, 8.5f);
-            CreateStageLight("FillLight_Ember", new Vector3(0.0f, -0.65f, -1.45f), new Color(0.96f, 0.76f, 0.50f), 2.8f, 7.5f);
+            CreateStageLight("KeyLight_WarmAmber", new Vector3(1.25f, 1.30f, -1.65f), new Color(1.0f, 0.90f, 0.72f), 9.5f, 9.0f);
+            CreateStageLight("RimLight_CoolIron", new Vector3(-1.45f, 0.65f, 1.45f), new Color(0.70f, 0.82f, 1.0f), 4.2f, 8.5f);
+            CreateStageLight("FillLight_Ember", new Vector3(0.0f, -0.65f, -1.45f), new Color(1.0f, 0.80f, 0.55f), 4.6f, 7.5f);
 
             _stageRoot.SetActive(false);
         }
@@ -302,9 +302,9 @@ namespace ForgeTax.Workshop
                         Color baseEmit = shared.GetColor(EmissionColorId);
                         _mpb.Clear();
                         _mpb.SetColor(EmissionColorId, new Color(
-                            Mathf.Max(baseEmit.r, 0.12f),
-                            Mathf.Max(baseEmit.g, 0.10f),
-                            Mathf.Max(baseEmit.b, 0.08f)));
+                            Mathf.Max(baseEmit.r, 0.22f),
+                            Mathf.Max(baseEmit.g, 0.18f),
+                            Mathf.Max(baseEmit.b, 0.14f)));
                         r.SetPropertyBlock(_mpb);
                     }
                 }

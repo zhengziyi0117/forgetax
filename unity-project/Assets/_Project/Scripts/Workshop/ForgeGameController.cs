@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -175,19 +174,11 @@ namespace ForgeTax.Workshop
         private bool _pendingDay1MorningDelivery;
         private bool _titleMenuActiveInternal;
 
-        // Cached Track B v24 MinimalHudController bridge (auto-binds once Track B merges; zero compile dependency on 4c20bd5)
+        // v24: Track B MinimalHudController (PR #6 on main) wired with direct typed calls — no reflection (WebGL/IL2CPP safe).
         private MinimalHudController _v24MenuWiredHud;
-        private PropertyInfo _hudIsMenuOrCodexProp;
-        private MethodInfo _hudShowMainMenuMethod;
-        private MethodInfo _hudHideMainMenuMethod;
-        private MethodInfo _hudBindCodexMethod;
-        private MethodInfo _hudRefreshCodexMethod;
-        private EventInfo _hudContinueEvt;
-        private EventInfo _hudNewGameEvt;
-        private EventInfo _hudReturnMenuEvt;
-        private Action _onHudContinueAction;
-        private Action _onHudNewGameAction;
-        private Action _onHudReturnMenuAction;
+
+        /// <summary>True once the v24 Track B main-menu / codex contract events are subscribed on the HUD.</summary>
+        public bool IsTrackBMenuContractWired => _v24MenuWiredHud != null;
 
         /// <summary>
         /// Track B integration: route SwordInfoOverlay aiming through SwordInspectResolver (rack / anvil /
@@ -208,25 +199,9 @@ namespace ForgeTax.Workshop
             {
                 UnwireV24HudContracts();
                 _v24MenuWiredHud = minimalHud;
-                Type hudType = minimalHud.GetType();
-                _hudIsMenuOrCodexProp = hudType.GetProperty("IsMainMenuOrCodexOpen", BindingFlags.Public | BindingFlags.Instance);
-                _hudShowMainMenuMethod = hudType.GetMethod("ShowMainMenu", BindingFlags.Public | BindingFlags.Instance);
-                _hudHideMainMenuMethod = hudType.GetMethod("HideMainMenu", BindingFlags.Public | BindingFlags.Instance);
-                _hudBindCodexMethod = hudType.GetMethod("BindCodexCallbacks", BindingFlags.Public | BindingFlags.Instance);
-                _hudRefreshCodexMethod = hudType.GetMethod("RefreshCodexProgress", BindingFlags.Public | BindingFlags.Instance);
-
-                _hudContinueEvt = hudType.GetEvent("ContinueGameRequested", BindingFlags.Public | BindingFlags.Instance);
-                _hudNewGameEvt = hudType.GetEvent("NewGameRequested", BindingFlags.Public | BindingFlags.Instance);
-                _hudReturnMenuEvt = hudType.GetEvent("ReturnToMainMenuRequested", BindingFlags.Public | BindingFlags.Instance);
-
-                _onHudContinueAction = ContinueGameFromMainMenu;
-                _onHudNewGameAction = StartNewGameFromMainMenu;
-                _onHudReturnMenuAction = ReturnToMainMenu;
-
-                if (_hudContinueEvt != null) _hudContinueEvt.AddEventHandler(minimalHud, _onHudContinueAction);
-                if (_hudNewGameEvt != null) _hudNewGameEvt.AddEventHandler(minimalHud, _onHudNewGameAction);
-                if (_hudReturnMenuEvt != null) _hudReturnMenuEvt.AddEventHandler(minimalHud, _onHudReturnMenuAction);
-
+                _v24MenuWiredHud.ContinueGameRequested += ContinueGameFromMainMenu;
+                _v24MenuWiredHud.NewGameRequested += StartNewGameFromMainMenu;
+                _v24MenuWiredHud.ReturnToMainMenuRequested += ReturnToMainMenu;
                 BindCodexCallbacksToHud();
             }
         }
@@ -243,73 +218,49 @@ namespace ForgeTax.Workshop
 
         private void UnwireV24HudContracts()
         {
-            if (_v24MenuWiredHud != null)
-            {
-                if (_hudContinueEvt != null && _onHudContinueAction != null)
-                    _hudContinueEvt.RemoveEventHandler(_v24MenuWiredHud, _onHudContinueAction);
-                if (_hudNewGameEvt != null && _onHudNewGameAction != null)
-                    _hudNewGameEvt.RemoveEventHandler(_v24MenuWiredHud, _onHudNewGameAction);
-                if (_hudReturnMenuEvt != null && _onHudReturnMenuAction != null)
-                    _hudReturnMenuEvt.RemoveEventHandler(_v24MenuWiredHud, _onHudReturnMenuAction);
-                _v24MenuWiredHud = null;
-            }
-            _hudIsMenuOrCodexProp = null;
-            _hudShowMainMenuMethod = null;
-            _hudHideMainMenuMethod = null;
-            _hudBindCodexMethod = null;
-            _hudRefreshCodexMethod = null;
-            _hudContinueEvt = null;
-            _hudNewGameEvt = null;
-            _hudReturnMenuEvt = null;
+            if (_v24MenuWiredHud == null) return;
+            _v24MenuWiredHud.ContinueGameRequested -= ContinueGameFromMainMenu;
+            _v24MenuWiredHud.NewGameRequested -= StartNewGameFromMainMenu;
+            _v24MenuWiredHud.ReturnToMainMenuRequested -= ReturnToMainMenu;
+            _v24MenuWiredHud = null;
         }
 
         private void BindCodexCallbacksToHud()
         {
-            if (_v24MenuWiredHud == null || _hudBindCodexMethod == null || CodexStore == null || CodexPreview == null) return;
-            try
-            {
-                Func<SwordFormDef[]> getAllForms = () => CodexStore.GetAllForms();
-                Func<string, (bool unlocked, int bestLv, long bestVal, int count)> getRecord = formId =>
+            if (_v24MenuWiredHud == null || CodexStore == null || CodexPreview == null) return;
+            _v24MenuWiredHud.BindCodexCallbacks(
+                () => CodexStore.GetAllForms(),
+                formId =>
                 {
                     SwordCodexRecord r = CodexStore.GetRecord(formId);
                     return (r.Unlocked, r.BestLevel, r.BestValue, r.TimesSeen);
-                };
-                Action<string, bool> showPreviewForm = (formId, unlocked) => CodexPreview.ShowForm(formId, unlocked);
-                Action<Vector2> dragPreview = delta => CodexPreview.RotateByDrag(delta);
-                Action hidePreview = () => CodexPreview.Hide();
-                Func<Texture> getPreviewTexture = () => CodexPreview.PreviewTexture;
-
-                _hudBindCodexMethod.Invoke(_v24MenuWiredHud, new object[]
-                {
-                    getAllForms, getRecord, showPreviewForm, dragPreview, hidePreview, getPreviewTexture
-                });
-                NotifyHudCodexProgress();
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[ForgeGameController] BindCodexCallbacks failed: " + ex.Message);
-            }
+                },
+                (formId, unlocked) => CodexPreview.ShowForm(formId, unlocked),
+                delta => CodexPreview.RotateByDrag(delta),
+                () => CodexPreview.Hide(),
+                () => CodexPreview.PreviewTexture);
+            NotifyHudCodexProgress();
         }
 
         private void NotifyHudCodexProgress()
         {
-            if (_v24MenuWiredHud == null || _hudRefreshCodexMethod == null || CodexStore == null) return;
-            try
-            {
-                _hudRefreshCodexMethod.Invoke(_v24MenuWiredHud, new object[] { CodexStore.UnlockedCount, CodexStore.TotalCount });
-            }
-            catch { /* non-fatal */ }
+            if (_v24MenuWiredHud == null || CodexStore == null) return;
+            _v24MenuWiredHud.RefreshCodexProgress(CodexStore.UnlockedCount, CodexStore.TotalCount);
         }
 
         private bool TryOpenMainMenuOnStartup()
         {
-            if (_v24MenuWiredHud == null || _hudShowMainMenuMethod == null) return false;
+            WireTrackBContracts();
+            if (_v24MenuWiredHud == null) return false;
             return OpenMainMenuOverlay();
         }
 
-        private bool OpenMainMenuOverlay()
+        /// <summary>Opens the v24 title screen over the slow 3D workshop orbit (also used by 返回主界面).</summary>
+        public bool OpenMainMenuOverlay()
         {
-            if (_v24MenuWiredHud == null || _hudShowMainMenuMethod == null) return false;
+            if (minimalHud == null) minimalHud = MinimalHudController.Instance;
+            WireTrackBContracts();
+            if (_v24MenuWiredHud == null) return false;
             EnsureTrackAComponents();
             bool hasSave = TryGetSavedRunSummary(out int day, out long gold, out int relics);
             int unlocked = CodexStore != null ? CodexStore.UnlockedCount : 0;
@@ -319,18 +270,9 @@ namespace ForgeTax.Workshop
             if (cameraRig != null) cameraRig.SetTitleOrbitMode(true);
             UpdateFirstPersonHammerEquipState(immediate: true);
 
-            try
-            {
-                _hudShowMainMenuMethod.Invoke(_v24MenuWiredHud, new object[] { hasSave, day, gold, relics, unlocked, total });
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[ForgeGameController] ShowMainMenu failed: " + ex.Message);
-                _titleMenuActiveInternal = false;
-                if (cameraRig != null) cameraRig.SetTitleOrbitMode(false);
-                return false;
-            }
+            _v24MenuWiredHud.ShowMainMenu(hasSave, day, gold, relics, unlocked, total);
+            NotifyHudCodexProgress();
+            return true;
         }
 
         public bool TryGetSavedRunSummary(out int day, out long gold, out int relicCount)
@@ -351,9 +293,9 @@ namespace ForgeTax.Workshop
             _titleMenuActiveInternal = false;
             if (CodexPreview != null) CodexPreview.Hide();
             if (cameraRig != null) cameraRig.SetTitleOrbitMode(false);
-            if (_v24MenuWiredHud != null && _hudHideMainMenuMethod != null)
+            if (_v24MenuWiredHud != null)
             {
-                try { _hudHideMainMenuMethod.Invoke(_v24MenuWiredHud, null); } catch { }
+                _v24MenuWiredHud.HideMainMenu();
             }
             RefreshAll();
             if (_pendingDay1MorningDelivery && Application.isPlaying && swordRackStation != null)
@@ -372,9 +314,9 @@ namespace ForgeTax.Workshop
             _pendingDay1MorningDelivery = false;
             if (CodexPreview != null) CodexPreview.Hide();
             if (cameraRig != null) cameraRig.SetTitleOrbitMode(false);
-            if (_v24MenuWiredHud != null && _hudHideMainMenuMethod != null)
+            if (_v24MenuWiredHud != null)
             {
-                try { _hudHideMainMenuMethod.Invoke(_v24MenuWiredHud, null); } catch { }
+                _v24MenuWiredHud.HideMainMenu();
             }
             OnRestartRunClicked();
         }
@@ -685,10 +627,9 @@ namespace ForgeTax.Workshop
             get
             {
                 if (_titleMenuActiveInternal) return true;
-                if (_v24MenuWiredHud != null && _hudIsMenuOrCodexProp != null)
+                if (_v24MenuWiredHud != null)
                 {
-                    try { return (bool)_hudIsMenuOrCodexProp.GetValue(_v24MenuWiredHud); }
-                    catch { return false; }
+                    return _v24MenuWiredHud.IsMainMenuOrCodexOpen;
                 }
                 return false;
             }
