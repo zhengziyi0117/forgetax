@@ -272,6 +272,48 @@ namespace ForgeTax.Workshop
             }
         }
 
+        /// <summary>
+        /// v25 polish: flat/thin relics (combs, knives, tablets...) whose broad face points sideways are turned
+        /// so the broad face looks toward the viewer (worldViewDir = direction from object toward camera).
+        /// </summary>
+        public static void FaceBroadSideToViewer(GameObject inst, Vector3 worldViewDir)
+        {
+            if (inst == null) return;
+            MeshFilter[] mfs = inst.GetComponentsInChildren<MeshFilter>(true);
+            if (mfs.Length == 0) return;
+            // local bounds of the instance root
+            Bounds lb = new Bounds(); bool any = false;
+            Matrix4x4 toRoot = inst.transform.worldToLocalMatrix;
+            foreach (MeshFilter mf in mfs)
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                Bounds mb = mf.sharedMesh.bounds;
+                Matrix4x4 m = toRoot * mf.transform.localToWorldMatrix;
+                for (int sx = -1; sx <= 1; sx += 2) for (int sy = -1; sy <= 1; sy += 2) for (int szz = -1; szz <= 1; szz += 2)
+                {
+                    Vector3 p = m.MultiplyPoint3x4(mb.center + Vector3.Scale(mb.extents, new Vector3(sx, sy, szz)));
+                    if (!any) { lb = new Bounds(p, Vector3.zero); any = true; } else lb.Encapsulate(p);
+                }
+            }
+            if (!any) return;
+            Vector3 bsz = lb.size;
+            // Only thin plate-like objects standing upright (thin horizontal axis, height not tiny)
+            float thin = Mathf.Min(bsz.x, bsz.z);
+            float wide = Mathf.Max(bsz.x, bsz.z);
+            if (wide < 1e-4f || thin > wide * 0.45f) return;
+            if (bsz.y < wide * 0.35f) return; // lying flat objects stay flat
+            bool thinAlongX = bsz.x < bsz.z; // broad face normal is local X
+            Vector3 normalWorld = inst.transform.TransformDirection(thinAlongX ? Vector3.right : Vector3.forward);
+            normalWorld.y = 0f;
+            Vector3 view = worldViewDir; view.y = 0f;
+            if (normalWorld.sqrMagnitude < 1e-6f || view.sqrMagnitude < 1e-6f) return;
+            float ang = Vector3.SignedAngle(normalWorld, view, Vector3.up);
+            // choose the smaller turn (front or back face)
+            if (ang > 90f) ang -= 180f;
+            if (ang < -90f) ang += 180f;
+            inst.transform.Rotate(Vector3.up, ang, Space.World);
+        }
+
         public static void NormalizeScaleOnly(GameObject inst, float targetMaxExtent)
         {
             if (inst == null || targetMaxExtent <= 0.001f) return;

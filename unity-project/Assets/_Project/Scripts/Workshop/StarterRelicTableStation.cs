@@ -51,6 +51,7 @@ namespace ForgeTax.Workshop
         private GameObject _creditStandExtensionRoot;
         private Light _topShelfLight;
         private Light _botShelfLight;
+        private Light _frontFillLight;
         private bool _equippedShelfBuilt;
 
         private static readonly Vector3[] SlotLocalPadTops = new Vector3[MaxEquippedDisplaySlots]
@@ -72,6 +73,7 @@ namespace ForgeTax.Workshop
             CaptureBasePositions();
             EnsureEquippedShelfBuilt();
         }
+
 
         private void Start()
         {
@@ -223,6 +225,10 @@ namespace ForgeTax.Workshop
             // 2 warm shelf lights (top + bottom tier) — no per-slot lights
             _topShelfLight = CreateShelfLight("ShelfWarmLight_Top", new Vector3(0f, 1.92f, -0.45f));
             _botShelfLight = CreateShelfLight("ShelfWarmLight_Bot", new Vector3(0f, 1.18f, -0.45f));
+            // v25 polish: front fill so dark iron relics (e.g. 铁梳) read clearly against the dark west wall
+            _frontFillLight = CreateShelfLight("ShelfFrontFillLight_v25", new Vector3(1.25f, 1.55f, 0f));
+            _frontFillLight.intensity = 3.2f;
+            _frontFillLight.range = 4.2f;
 
             Mesh ringMesh = RelicModelLibrary.GetOrCreateSlotRingMesh();
             Material ringMat = RelicModelLibrary.GetSharedSlotRingMaterial();
@@ -375,6 +381,7 @@ namespace ForgeTax.Workshop
 
             bool anyEquippedVisible = !_activeChoice && equippedCount > 0;
             if (_topShelfLight != null) _topShelfLight.enabled = anyEquippedVisible || _activeChoice;
+            if (_frontFillLight != null) _frontFillLight.enabled = anyEquippedVisible || _activeChoice || equippedCount > 0;
             if (_botShelfLight != null) _botShelfLight.enabled = equippedCount > 4;
 
             for (int i = 0; i < MaxEquippedDisplaySlots; i++)
@@ -406,6 +413,7 @@ namespace ForgeTax.Workshop
                     if (inst != null)
                     {
                         float padTopWorldY = GetSlotWorldPosition(i).y;
+                        RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
                         RelicModelLibrary.NormalizeAndSeat(inst, padTopWorldY, 0.34f);
                     }
                 }
@@ -466,6 +474,7 @@ namespace ForgeTax.Workshop
             _slotModelKeys[slot] = key;
 
             float padTopY = ResolveStarterPadTopY(slot, anchor);
+            RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
             RelicModelLibrary.NormalizeAndSeat(inst, padTopY, 0.34f);
         }
 

@@ -74,13 +74,192 @@ namespace ForgeTax.Workshop
             }
         }
 
+        private void OnEnable() { Canvas.willRenderCanvases += RepositionVendingHoverPill; }
+        private void OnDisable() { Canvas.willRenderCanvases -= RepositionVendingHoverPill; }
+
         private void Awake()
         {
             EnsureShowcaseBuilt();
         }
 
+
+        // -------------------- v25 visual polish: runtime restyle (no scene edits) --------------------
+        private static MaterialPropertyBlock _restyleMpb;
+        private bool _restyled;
+        private GameObject _insertGraphicRoot;
+        private RectTransform _hoverPillRect;
+        private Vector2 _hoverPillBasePos;
+        private bool _hoverPillMoved;
+
+        private static readonly System.Collections.Generic.Dictionary<string, Material> _darkMats = new System.Collections.Generic.Dictionary<string, Material>();
+        private static Material DarkShared(string kind, Color c)
+        {
+            if (_darkMats.TryGetValue(kind, out Material m) && m != null) return m;
+            // Shaded WorkshopLit washes dark tints into mustard under the warm vending lights, so the restyle
+            // uses a cached unlit shared material per colour (one material per kind, never per instance).
+            Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
+            m = new Material(sh) { name = "Mat_VendingRestyle_" + kind };
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", null);
+            if (m.HasProperty("_BumpMap")) m.SetTexture("_BumpMap", null);
+            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+            _darkMats[kind] = m;
+            return m;
+        }
+
+        private static void TintRenderer(Renderer r, Color c, Color? emission = null)
+        {
+            if (r == null) return;
+            if (_restyleMpb == null) _restyleMpb = new MaterialPropertyBlock();
+            r.GetPropertyBlock(_restyleMpb);
+            _restyleMpb.SetColor("_BaseColor", c);
+            _restyleMpb.SetColor("_Color", c);
+            if (emission.HasValue) _restyleMpb.SetColor("_EmissionColor", emission.Value);
+            r.SetPropertyBlock(_restyleMpb);
+        }
+
+        private static GameObject MakeBox(string name, Transform parent, Vector3 pos, Vector3 size, string matKind, Color tint)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = size;
+            Collider col = go.GetComponent<Collider>();
+            if (col != null) col.enabled = false;
+            Renderer r = go.GetComponent<Renderer>();
+            r.sharedMaterial = DarkShared("box_" + matKind + "_" + ColorUtility.ToHtmlStringRGB(tint), tint);
+            return go;
+        }
+
+        private void RestyleVendingAppearance()
+        {
+            if (_restyled || _vendingMachineRoot == null) return;
+            _restyled = true;
+
+            // Dark metal body, dark-green glass interior, dark wood lower panel.
+            foreach (Renderer r in _vendingMachineRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string n = r.gameObject.name;
+                Transform p = r.transform.parent;
+                string pn = p != null ? p.name : "";
+                if (n.StartsWith("BayRelic") || n.StartsWith("RelicObj") || pn.StartsWith("RelicObj")) continue;
+                if (n == "Vending_SageBayBackWall") r.sharedMaterial = DarkShared("sage", new Color(0.13f, 0.27f, 0.20f, 1f));
+                else if (n.StartsWith("Vending_BaySideCheek")) r.sharedMaterial = DarkShared("cheek", new Color(0.09f, 0.09f, 0.10f, 1f));
+                else if (n == "Vending_Body") TintRenderer(r, new Color(0.16f, 0.16f, 0.17f, 1f));
+                else if (n == "VendingSlot_Insert") TintRenderer(r, new Color(0.55f, 0.43f, 0.20f, 1f));
+            }
+            Transform model = _vendingMachineRoot.Find("VendingMachine_Model");
+            if (model != null)
+            {
+                foreach (Renderer r in model.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null) continue;
+                    Material[] mats = r.sharedMaterials;
+                    // Whole-renderer tint is fine: chassis dominates; per-submesh via sharedMaterials is not possible with one MPB,
+                    // so tint by renderer name when the importer split submeshes into child renderers.
+                    string key = (r.gameObject.name + " " + (mats != null && mats.Length > 0 && mats[0] != null ? mats[0].name : "")).ToLowerInvariant();
+                    if (r.gameObject.name == "protruding_sword") { r.enabled = false; continue; }
+                    if (key.Contains("brass")) { }
+                    else if (key.Contains("altar") || r.gameObject.name == "slot_trim") r.sharedMaterial = DarkShared("lowerwood", new Color(0.20f, 0.12f, 0.07f, 1f));
+                    else r.sharedMaterial = DarkShared("chassis", new Color(0.15f, 0.155f, 0.165f, 1f));
+                }
+            }
+
+            Transform root = _showcaseRoot != null ? _showcaseRoot.transform : _vendingMachineRoot;
+            // Dark wooden lower panel overlay across the lower front face
+            MakeBox("VendingLowerWoodPanel_v25", root, new Vector3(0f, 0.56f, 0.592f), new Vector3(2.30f, 0.86f, 0.012f), "wood", new Color(0.23f, 0.15f, 0.09f, 1f));
+            // Dark metal top band
+            MakeBox("VendingTopBand_v25", root, new Vector3(0f, 2.13f, 0.584f), new Vector3(2.44f, 0.24f, 0.012f), "iron", new Color(0.10f, 0.10f, 0.11f, 1f));
+
+            BuildInsertGraphic(root);
+        }
+
+        private void BuildInsertGraphic(Transform root)
+        {
+            // Lower-left sword insertion slot graphic: brass-framed slot + sword icon + ×1 (matches ref_03_vending_front).
+            _insertGraphicRoot = new GameObject("VendingInsertGraphic_v25");
+            _insertGraphicRoot.transform.SetParent(root, false);
+            Vector3 c = new Vector3(0.62f, 0.60f, 0.600f);
+            MakeBox("InsertFrame", _insertGraphicRoot.transform, c, new Vector3(0.78f, 0.62f, 0.010f), "brass", new Color(0.70f, 0.54f, 0.26f, 1f));
+            MakeBox("InsertPlate", _insertGraphicRoot.transform, c + new Vector3(0f, 0f, 0.004f), new Vector3(0.72f, 0.56f, 0.010f), "iron", new Color(0.07f, 0.06f, 0.05f, 1f));
+            // Slot opening
+            MakeBox("InsertSlotMouth", _insertGraphicRoot.transform, c + new Vector3(0f, 0.13f, 0.010f), new Vector3(0.58f, 0.13f, 0.010f), "iron", new Color(0.02f, 0.02f, 0.02f, 1f));
+            MakeBox("InsertSlotLip", _insertGraphicRoot.transform, c + new Vector3(0f, 0.205f, 0.012f), new Vector3(0.62f, 0.022f, 0.010f), "brass", new Color(0.78f, 0.62f, 0.30f, 1f));
+
+            // Flat sword icon built from primitives, lying horizontally (matches the painted sword icon in ref_03_vending_front).
+            Vector3 ic = c + new Vector3(0.17f, -0.13f, 0.016f);
+            const float zz = 0.004f;
+            MakeBox("InsertIconBlade", _insertGraphicRoot.transform, ic + new Vector3(-0.035f, 0f, 0f), new Vector3(0.170f, 0.030f, zz), "icon", new Color(0.88f, 0.86f, 0.80f, 1f));
+            GameObject tip = MakeBox("InsertIconTip", _insertGraphicRoot.transform, ic + new Vector3(-0.128f, 0f, 0f), new Vector3(0.024f, 0.024f, zz), "icon", new Color(0.88f, 0.86f, 0.80f, 1f));
+            tip.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            MakeBox("InsertIconGuard", _insertGraphicRoot.transform, ic + new Vector3(0.055f, 0f, 0.001f), new Vector3(0.014f, 0.085f, zz), "icon", new Color(0.80f, 0.62f, 0.30f, 1f));
+            MakeBox("InsertIconGrip", _insertGraphicRoot.transform, ic + new Vector3(0.095f, 0f, 0f), new Vector3(0.066f, 0.020f, zz), "icon", new Color(0.55f, 0.22f, 0.16f, 1f));
+            MakeBox("InsertIconPommel", _insertGraphicRoot.transform, ic + new Vector3(0.134f, 0f, 0.001f), new Vector3(0.016f, 0.034f, zz), "icon", new Color(0.80f, 0.62f, 0.30f, 1f));
+
+            Font font = ForgeTax.UI.ForgeFontProvider.GetFont();
+            GameObject label = CreateWorldPlaque("InsertLabel", _insertGraphicRoot.transform, c + new Vector3(-0.13f, -0.13f, 0.014f), new Vector2(150f, 60f), 0.0022f, new Color(0f, 0f, 0f, 0f));
+            AddPlaqueText(label.transform, "Text", "→  ×1", font, 40, new Color(0.98f, 0.86f, 0.50f, 1f), Vector2.zero, new Vector2(150f, 60f));
+
+            // Red refresh button disc on the lower right
+            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            disc.name = "VendingRefreshButton_v25";
+            disc.transform.SetParent(root, false);
+            disc.transform.localPosition = new Vector3(-0.66f, 0.62f, 0.600f);
+            disc.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            disc.transform.localScale = new Vector3(0.40f, 0.006f, 0.40f);
+            if (disc.GetComponent<Collider>() != null) disc.GetComponent<Collider>().enabled = false;
+            Renderer dr = disc.GetComponent<Renderer>();
+            dr.sharedMaterial = DarkShared("refresh_red", new Color(0.62f, 0.08f, 0.07f, 1f));
+            GameObject ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            ring.name = "VendingRefreshRing_v25";
+            ring.transform.SetParent(root, false);
+            ring.transform.localPosition = new Vector3(-0.66f, 0.62f, 0.597f);
+            ring.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            ring.transform.localScale = new Vector3(0.46f, 0.005f, 0.46f);
+            if (ring.GetComponent<Collider>() != null) ring.GetComponent<Collider>().enabled = false;
+            Renderer rr = ring.GetComponent<Renderer>();
+            rr.sharedMaterial = RelicModelLibrary.GetSharedPartMaterial("brass");
+            TintRenderer(rr, new Color(0.72f, 0.56f, 0.26f, 1f));
+        }
+
+        private void RepositionVendingHoverPill()
+        {
+            GameObject pill = GameObject.Find("AimPromptPill");
+            if (pill == null)
+            {
+                if (_hoverPillRect == null || !_hoverPillMoved) return;
+            }
+            if (_hoverPillRect == null && pill != null)
+            {
+                _hoverPillRect = pill.GetComponent<RectTransform>();
+                if (_hoverPillRect != null) _hoverPillBasePos = _hoverPillRect.anchoredPosition;
+            }
+            if (_hoverPillRect == null) return;
+            bool vendingHover = false;
+            if (_hoverPillRect.gameObject.activeInHierarchy)
+            {
+                ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
+                WorkshopInteractable aimed = ctrl != null ? ctrl.CurrentAimedInteractable : null;
+                vendingHover = aimed != null && (aimed.kind == InteractableKind.VendingSlot || aimed.kind == InteractableKind.VendingInsert);
+            }
+            if (vendingHover)
+            {
+                _hoverPillRect.anchoredPosition = new Vector2(_hoverPillBasePos.x, -236f);
+                _hoverPillMoved = true;
+            }
+            else if (_hoverPillMoved)
+            {
+                _hoverPillRect.anchoredPosition = _hoverPillBasePos;
+                _hoverPillMoved = false;
+            }
+        }
+
         private void Update()
         {
+            RepositionVendingHoverPill();
             if (!Application.isPlaying || !_showcaseBuilt) return;
             float deltaYaw = 18f * Time.deltaTime;
             for (int i = 0; i < PhysicalBayCount; i++)
@@ -121,6 +300,7 @@ namespace ForgeTax.Workshop
                 if (found != null) _vendingMachineRoot = found.transform;
             }
             if (_vendingMachineRoot == null) return;
+            RestyleVendingAppearance();
 
             // Hide the legacy misaligned 4x2 overlapping text canvas so 3D bay models are completely unobstructed.
             Transform legacyCanvas = transform.Find("VendingDisplay_Canvas");

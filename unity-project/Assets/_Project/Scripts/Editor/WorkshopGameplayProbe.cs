@@ -1795,6 +1795,7 @@ namespace ForgeTax.Editor
                 $"v25 Sold-out ghost offer hides its 3D floating good immediately (active={ctrl.GhostPresence.ActiveFloatingOfferCount})");
         }
 
+
         public static void CaptureV25TrackAShots()
         {
             const string shotDir = "/workspace/forge-fix-round/v25_track_a_shots";
@@ -1852,8 +1853,8 @@ namespace ForgeTax.Editor
             ctrl.OnSelectStarterRelic(starterId);
             if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
             if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
-            camRig.transform.position = new Vector3(-1.35f, 1.56f, 1.35f);
-            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.32f, 1.35f));
+            camRig.transform.position = new Vector3(-0.55f, 1.62f, 1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.50f, 1.35f));
             ctrl.RefreshAll();
             Snap("v25_01_west_shelf_starter_claimed.jpg");
 
@@ -1866,8 +1867,8 @@ namespace ForgeTax.Editor
             };
             foreach (var id in showcase8) engine.State.Relics.Add(id);
             ctrl.RefreshAll();
-            camRig.transform.position = new Vector3(-1.32f, 1.48f, 1.35f);
-            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.18f, 1.35f));
+            camRig.transform.position = new Vector3(-0.55f, 1.62f, 1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.45f, 1.35f));
             GameObject s3 = ctrl.starterRelicTable.GetEquippedSlotRoot(3);
             WorkshopInteractable s3Wi = s3 != null ? s3.GetComponent<WorkshopInteractable>() : null;
             ctrl.SetContextualTargetsForTest(s3Wi, s3Wi);
@@ -1947,6 +1948,18 @@ namespace ForgeTax.Editor
             if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
             Snap("v25_08_ghost_5_offers.jpg");
             overlay.Close();
+            // v25 polish: world view of the ghost merchant + floating 3D goods, shop panel closed
+            overlay.Close();
+            ctrl.RefreshAll();
+            camRig.transform.position = new Vector3(0.35f, 1.50f, -1.15f);
+            camRig.LookAtWorldPointImmediate(new Vector3(3.42f, 1.35f, -1.15f));
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_09_ghost_merchant_world_3d_goods.jpg");
+            engine.State.GhostMerchant.DisplaySlots = 3;
+            engine.State.GhostMerchant.Offers = new List<string> { "cool_stardust", "ticket_success", "merchant_sword" };
+            engine.State.GhostMerchant.Stock = new Dictionary<string, int> { ["cool_stardust"] = 2, ["ticket_success"] = 1, ["merchant_sword"] = 2 };
+            ctrl.RefreshAll();
+            Snap("v25_10_ghost_merchant_world_3_goods.jpg");
 
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;
