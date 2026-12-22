@@ -289,10 +289,36 @@ namespace ForgeTax.UI
         /// <summary>Track A: fired when the player taps the runtime 「丢到地上」 drop button.</summary>
         public event Action DropRequested;
 
+        /// <summary>Track A: continue an existing save from the title screen.</summary>
+        public event Action ContinueGameRequested;
+        /// <summary>Track A: start a fresh run from the title screen (codex meta kept).</summary>
+        public event Action NewGameRequested;
+        /// <summary>Track A: return from in-run menu to the title screen.</summary>
+        public event Action ReturnToMainMenuRequested;
+
         public bool IsGhostModalOpen => _ghostModalOpen;
-        public bool IsMenuModalOpen => _menuModalOpen;
+        /// <summary>
+        /// True for in-run MenuModal, title/codex, or relic panel — piggybacks ForgeGameController.HasBlockingModalOpen on 4c20bd5.
+        /// </summary>
+        public bool IsMenuModalOpen =>
+            _menuModalOpen
+            || IsMainMenuOrCodexOpen
+            || (_relicPanelOverlay != null && _relicPanelOverlay.IsOpen);
+        public bool IsMainMenuOrCodexOpen =>
+            (_mainMenuOverlay != null && _mainMenuOverlay.IsOpen)
+            || (_codexOverlay != null && _codexOverlay.IsOpen);
         public bool IsCrosshairHoverActive => _crosshairHoverActive;
         public string CurrentHoverPromptText => aimPromptRoot != null && aimPromptRoot.activeSelf && aimPromptText != null ? aimPromptText.text : string.Empty;
+
+        private static readonly Color PrimaryForgeFill = new Color(0.722f, 0.478f, 0.157f, 1f);   // #B87A28
+        private static readonly Color PrimaryForgeHighlight = new Color(0.910f, 0.722f, 0.376f, 1f); // #E8B860
+        private static readonly Color PrimaryForgeBorder = new Color(0.290f, 0.188f, 0.078f, 1f);  // #4A3014
+        private static readonly Color PrimaryForgeText = new Color(1f, 0.973f, 0.918f, 1f);        // #FFF8EA
+        private static readonly Color SecondaryForgeFill = new Color(0.141f, 0.118f, 0.102f, 0.92f); // #241E1A
+        private static readonly Color SecondaryForgeBorder = new Color(0.561f, 0.427f, 0.231f, 1f); // #8F6D3B
+        private static readonly Color SecondaryForgeText = new Color(0.957f, 0.914f, 0.839f, 1f);   // #F4E9D6
+        private static readonly Color GuideBannerBg = new Color(20f / 255f, 16f / 255f, 13f / 255f, 0.78f);
+        private static readonly Color GuideAccent = new Color(0.910f, 0.573f, 0.165f, 1f); // #E8922A
 
         private ForgeGameController _controller;
         private WorkshopStation _currentStation;
@@ -312,10 +338,18 @@ namespace ForgeTax.UI
         private StarterRelicTableStation _cachedStarterTable;
         private bool _starterTableLookupDone;
         private SwordInfoOverlay _swordInfoOverlay;
+        private MainMenuOverlay _mainMenuOverlay;
+        private SwordCodexOverlay _codexOverlay;
+        private RelicPanelOverlay _relicPanelOverlay;
         private Button _dropButton;
         private Text _dropButtonLabel;
         private RectTransform _dropButtonRect;
         private bool _dropButtonVisible;
+        private Button _returnToMenuButton;
+        private Button _relicStripButton;
+        private bool _runtimeUiReady;
+        private int _codexUnlocked;
+        private int _codexTotal = 78;
 
         private void Awake()
         {
@@ -329,6 +363,7 @@ namespace ForgeTax.UI
             {
                 crosshairRingSprite = Resources.Load<Sprite>("UI/JoystickRing");
             }
+            EnsureRuntimeUi();
             EnsureDropButton();
         }
 
@@ -341,6 +376,7 @@ namespace ForgeTax.UI
         {
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
             ForgeUiText.ApplySceneStaticTextOverrides();
+            EnsureRuntimeUi();
             _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
             EnsureDropButton();
             ApplySafeArea();
@@ -357,9 +393,80 @@ namespace ForgeTax.UI
                 _dropButton.gameObject.SetActive(visible);
         }
 
+        public void ShowMainMenu(bool hasSave, int savedDay, long savedGold, int savedRelics, int codexUnlocked, int codexTotal)
+        {
+            EnsureRuntimeUi();
+            CloseMenuPanel();
+            _relicPanelOverlay?.Close();
+            _codexOverlay?.Hide();
+            _codexUnlocked = Mathf.Max(0, codexUnlocked);
+            _codexTotal = Mathf.Max(1, codexTotal);
+            if (_mainMenuOverlay == null) _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
+            WireMainMenuCallbacks();
+            _mainMenuOverlay.Show(hasSave, savedDay, savedGold, savedRelics, _codexUnlocked, _codexTotal);
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        public void HideMainMenu()
+        {
+            _mainMenuOverlay?.Hide();
+            _codexOverlay?.Hide();
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        public void BindCodexCallbacks(
+            Func<SwordFormDef[]> getAllForms,
+            Func<string, (bool unlocked, int bestLv, long bestVal, int count)> getRecord,
+            Action<string, bool> showPreviewForm,
+            Action<Vector2> dragPreview,
+            Action hidePreview,
+            Func<Texture> getPreviewTexture)
+        {
+            EnsureRuntimeUi();
+            if (_codexOverlay == null) _codexOverlay = SwordCodexOverlay.EnsureOn(this);
+            _codexOverlay.BindCallbacks(getAllForms, getRecord, showPreviewForm, dragPreview, hidePreview, getPreviewTexture);
+        }
+
+        public void RefreshCodexProgress(int unlocked, int total)
+        {
+            _codexUnlocked = Mathf.Max(0, unlocked);
+            _codexTotal = Mathf.Max(1, total);
+            _mainMenuOverlay?.RefreshCodexBadge(_codexUnlocked, _codexTotal);
+            _codexOverlay?.RefreshProgress(_codexUnlocked, _codexTotal);
+        }
+
+        private void WireMainMenuCallbacks()
+        {
+            if (_mainMenuOverlay == null) return;
+            _mainMenuOverlay.OnContinue = () =>
+            {
+                HideMainMenu();
+                ContinueGameRequested?.Invoke();
+            };
+            _mainMenuOverlay.OnNewGame = () =>
+            {
+                HideMainMenu();
+                NewGameRequested?.Invoke();
+            };
+            _mainMenuOverlay.OnOpenCodex = OpenCodexFromMenu;
+        }
+
+        private void OpenCodexFromMenu()
+        {
+            EnsureRuntimeUi();
+            if (_codexOverlay == null) _codexOverlay = SwordCodexOverlay.EnsureOn(this);
+            if (_codexTotal <= 0) _codexTotal = SwordForms.FormCount;
+            _codexOverlay.Show(_codexUnlocked, _codexTotal);
+            if (_controller != null) _controller.RefreshAll();
+        }
+
         private void EnsureDropButton()
         {
-            if (_dropButton != null) return;
+            if (_dropButton != null)
+            {
+                StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 48f);
+                return;
+            }
 
             GameObject go = new GameObject("DropToFloorBtn", typeof(RectTransform));
             go.transform.SetParent(transform, false);
@@ -371,10 +478,10 @@ namespace ForgeTax.UI
             _dropButtonRect.sizeDelta = new Vector2(168f, 52f);
 
             Image bg = go.AddComponent<Image>();
-            bg.color = new Color(0.28f, 0.18f, 0.12f, 0.92f);
+            bg.color = SecondaryForgeFill;
             _dropButton = go.AddComponent<Button>();
             _dropButton.targetGraphic = bg;
-            go.AddComponent<ButtonPressFeedback>();
+            go.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
             _dropButton.onClick.AddListener(() => DropRequested?.Invoke());
 
             GameObject labelGo = new GameObject("Label", typeof(RectTransform));
@@ -388,11 +495,308 @@ namespace ForgeTax.UI
             _dropButtonLabel.font = ForgeFontProvider.GetFont();
             _dropButtonLabel.fontSize = 22;
             _dropButtonLabel.alignment = TextAnchor.MiddleCenter;
-            _dropButtonLabel.color = new Color(0.98f, 0.92f, 0.78f, 1f);
+            _dropButtonLabel.color = SecondaryForgeText;
             _dropButtonLabel.raycastTarget = false;
             _dropButtonLabel.text = ForgeUiText.DropToFloor;
 
+            StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 48f);
             go.SetActive(_dropButtonVisible);
+        }
+
+        private void EnsureRuntimeUi()
+        {
+            if (_runtimeUiReady) return;
+            _runtimeUiReady = true;
+
+            CanvasScaler scaler = GetComponent<CanvasScaler>();
+            if (scaler != null)
+            {
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1600f, 720f);
+                scaler.matchWidthOrHeight = 1.0f;
+            }
+
+            ReplaceHamburgerGlyph();
+            RestyleObjectiveGuideBanner();
+            EnsureRelicStripHitTarget();
+            EnsureReturnToMainMenuButton();
+            StyleWorkshopActionButtons();
+
+            _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
+            WireMainMenuCallbacks();
+            _codexOverlay = SwordCodexOverlay.EnsureOn(this);
+            _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            if (_controller != null) _relicPanelOverlay.Bind(_controller);
+        }
+
+        private void ReplaceHamburgerGlyph()
+        {
+            if (menuButton == null) return;
+            Transform labelTf = menuButton.transform.Find("Label");
+            if (labelTf != null)
+            {
+                labelTf.gameObject.SetActive(false);
+                Text labelText = labelTf.GetComponent<Text>();
+                if (labelText != null) labelText.text = "";
+            }
+
+            if (menuButton.transform.Find("HamburgerBar_0") != null) return;
+
+            Color barColor = new Color(0.98f, 0.90f, 0.70f, 1f);
+            float[] offsets = { 6.5f, 0f, -6.5f };
+            for (int i = 0; i < 3; i++)
+            {
+                GameObject bar = new GameObject("HamburgerBar_" + i, typeof(RectTransform));
+                bar.transform.SetParent(menuButton.transform, false);
+                RectTransform rt = bar.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = new Vector2(0f, offsets[i]);
+                rt.sizeDelta = new Vector2(22f, 2.8f);
+                Image img = bar.AddComponent<Image>();
+                img.color = barColor;
+                img.raycastTarget = false;
+            }
+        }
+
+        private void RestyleObjectiveGuideBanner()
+        {
+            if (topBannerRect == null && starterHintBanner != null)
+                topBannerRect = starterHintBanner.GetComponent<RectTransform>();
+            if (topBannerRect == null) return;
+
+            topBannerRect.anchorMin = new Vector2(0f, 1f);
+            topBannerRect.anchorMax = new Vector2(0f, 1f);
+            topBannerRect.pivot = new Vector2(0f, 1f);
+            topBannerRect.sizeDelta = new Vector2(380f, 34f);
+
+            Image bg = topBannerRect.GetComponent<Image>();
+            if (bg != null)
+            {
+                bg.color = GuideBannerBg;
+                bg.raycastTarget = false;
+            }
+            Outline border = topBannerRect.GetComponent<Outline>();
+            if (border != null)
+            {
+                border.effectColor = new Color(0.35f, 0.28f, 0.18f, 0.55f);
+                border.effectDistance = new Vector2(1f, -1f);
+            }
+
+            Transform accentTf = topBannerRect.Find("GoldAccentBar");
+            if (accentTf == null)
+            {
+                GameObject accent = new GameObject("GoldAccentBar", typeof(RectTransform));
+                accent.transform.SetParent(topBannerRect, false);
+                RectTransform art = accent.GetComponent<RectTransform>();
+                art.anchorMin = new Vector2(0f, 0f);
+                art.anchorMax = new Vector2(0f, 1f);
+                art.pivot = new Vector2(0f, 0.5f);
+                art.anchoredPosition = Vector2.zero;
+                art.sizeDelta = new Vector2(3f, 0f);
+                Image accentImg = accent.AddComponent<Image>();
+                accentImg.color = GuideAccent;
+                accentImg.raycastTarget = false;
+            }
+
+            if (starterHintBannerText != null)
+            {
+                starterHintBannerText.alignment = TextAnchor.MiddleLeft;
+                starterHintBannerText.resizeTextForBestFit = true;
+                starterHintBannerText.resizeTextMinSize = 11;
+                starterHintBannerText.resizeTextMaxSize = 16;
+                RectTransform textRt = starterHintBannerText.rectTransform;
+                textRt.offsetMin = new Vector2(14f, 2f);
+                textRt.offsetMax = new Vector2(-8f, -2f);
+            }
+        }
+
+        private void EnsureRelicStripHitTarget()
+        {
+            if (_relicStripButton != null || topCornerStripRect == null) return;
+
+            GameObject hit = new GameObject("RelicStripHit", typeof(RectTransform));
+            hit.transform.SetParent(topCornerStripRect, false);
+            RectTransform rt = hit.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            Image img = hit.AddComponent<Image>();
+            img.color = new Color(1f, 1f, 1f, 0.001f);
+            img.raycastTarget = true;
+            _relicStripButton = hit.AddComponent<Button>();
+            _relicStripButton.targetGraphic = img;
+            _relicStripButton.onClick.AddListener(OpenRelicDrawer);
+
+            if (cornerInfoText != null)
+            {
+                cornerInfoText.resizeTextForBestFit = true;
+                cornerInfoText.resizeTextMinSize = 11;
+                cornerInfoText.resizeTextMaxSize = 18;
+                cornerInfoText.raycastTarget = false;
+            }
+        }
+
+        private void EnsureReturnToMainMenuButton()
+        {
+            if (_returnToMenuButton != null || menuPanel == null) return;
+
+            RectTransform panelRt = menuPanel.GetComponent<RectTransform>();
+            if (panelRt != null && panelRt.sizeDelta.y < 360f)
+                panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, 380f);
+
+            // Shift existing buttons up slightly to make room.
+            if (menuRestartButton != null)
+            {
+                RectTransform rt = menuRestartButton.GetComponent<RectTransform>();
+                if (rt != null) rt.anchoredPosition = new Vector2(0f, 78f);
+            }
+            if (menuAudioToggleButton != null)
+            {
+                RectTransform rt = menuAudioToggleButton.GetComponent<RectTransform>();
+                if (rt != null) rt.anchoredPosition = new Vector2(0f, 10f);
+            }
+            if (menuCloseButton != null)
+            {
+                RectTransform rt = menuCloseButton.GetComponent<RectTransform>();
+                if (rt != null) rt.anchoredPosition = new Vector2(0f, -58f);
+            }
+
+            Font font = ForgeFontProvider.GetFont();
+            GameObject go = new GameObject("MenuReturnMainBtn", typeof(RectTransform));
+            go.transform.SetParent(menuPanel.transform, false);
+            RectTransform btnRt = go.GetComponent<RectTransform>();
+            btnRt.anchorMin = new Vector2(0.5f, 0.5f);
+            btnRt.anchorMax = new Vector2(0.5f, 0.5f);
+            btnRt.pivot = new Vector2(0.5f, 0.5f);
+            btnRt.anchoredPosition = new Vector2(0f, -126f);
+            btnRt.sizeDelta = new Vector2(320f, 50f);
+            Image bg = go.AddComponent<Image>();
+            bg.color = SecondaryForgeFill;
+            Outline outline = go.AddComponent<Outline>();
+            outline.effectColor = SecondaryForgeBorder;
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            _returnToMenuButton = go.AddComponent<Button>();
+            _returnToMenuButton.targetGraphic = bg;
+            go.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
+            _returnToMenuButton.onClick.AddListener(() =>
+            {
+                CloseMenuPanel();
+                ReturnToMainMenuRequested?.Invoke();
+            });
+
+            GameObject labelGo = new GameObject("Label", typeof(RectTransform));
+            labelGo.transform.SetParent(go.transform, false);
+            RectTransform labelRt = labelGo.GetComponent<RectTransform>();
+            labelRt.anchorMin = Vector2.zero;
+            labelRt.anchorMax = Vector2.one;
+            labelRt.offsetMin = Vector2.zero;
+            labelRt.offsetMax = Vector2.zero;
+            Text label = labelGo.AddComponent<Text>();
+            label.font = font;
+            label.fontSize = 20;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = SecondaryForgeText;
+            label.raycastTarget = false;
+            label.text = ForgeUiText.ReturnToMainMenu;
+        }
+
+        private void OpenRelicDrawer()
+        {
+            EnsureRuntimeUi();
+            if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            if (_controller != null) _relicPanelOverlay.Bind(_controller);
+            _relicPanelOverlay.OpenEquippedDrawer();
+        }
+
+        private void StyleWorkshopActionButtons()
+        {
+            StylePrimaryForgeButton(primaryActionButton, primaryActionLabel, minHeight: 56f);
+            StyleSecondaryForgeButton(secondaryActionButton, secondaryActionLabel, minHeight: 48f);
+            StyleSecondaryForgeButton(tertiaryActionButton, tertiaryActionLabel, minHeight: 48f);
+            StyleSecondaryForgeButton(cycleSwordButton, cycleSwordLabel, minHeight: 48f);
+            StyleSecondaryForgeButton(crystalBallActionButton, crystalBallActionLabel, minHeight: 48f);
+            StyleSecondaryForgeButton(discardAltarActionButton, discardAltarActionLabel, minHeight: 48f);
+            StylePrimaryForgeButton(relicInspectTakeButton, relicInspectTakeLabel, minHeight: 56f);
+        }
+
+        private static void StylePrimaryForgeButton(Button btn, Text label, float minHeight)
+        {
+            if (btn == null) return;
+            Image bg = btn.targetGraphic as Image ?? btn.GetComponent<Image>();
+            if (bg != null) bg.color = PrimaryForgeFill;
+
+            Outline outline = btn.GetComponent<Outline>();
+            if (outline == null) outline = btn.gameObject.AddComponent<Outline>();
+            outline.effectColor = PrimaryForgeBorder;
+            outline.effectDistance = new Vector2(2f, -2f);
+
+            EnsureTopHighlight(btn.transform, PrimaryForgeHighlight);
+
+            ButtonPressFeedback feedback = btn.GetComponent<ButtonPressFeedback>();
+            if (feedback == null) feedback = btn.gameObject.AddComponent<ButtonPressFeedback>();
+            feedback.pressedScale = 0.95f;
+
+            RectTransform rt = btn.GetComponent<RectTransform>();
+            if (rt != null && rt.sizeDelta.y < minHeight)
+                rt.sizeDelta = new Vector2(rt.sizeDelta.x, minHeight);
+
+            if (label != null)
+            {
+                label.color = PrimaryForgeText;
+                label.fontSize = Mathf.Max(label.fontSize, 22);
+                Outline shadow = label.GetComponent<Outline>();
+                if (shadow == null) shadow = label.gameObject.AddComponent<Outline>();
+                shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
+                shadow.effectDistance = new Vector2(1f, -1f);
+            }
+        }
+
+        private static void StyleSecondaryForgeButton(Button btn, Text label, float minHeight)
+        {
+            if (btn == null) return;
+            Image bg = btn.targetGraphic as Image ?? btn.GetComponent<Image>();
+            if (bg != null) bg.color = SecondaryForgeFill;
+
+            Outline outline = btn.GetComponent<Outline>();
+            if (outline == null) outline = btn.gameObject.AddComponent<Outline>();
+            outline.effectColor = SecondaryForgeBorder;
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            ButtonPressFeedback feedback = btn.GetComponent<ButtonPressFeedback>();
+            if (feedback == null) feedback = btn.gameObject.AddComponent<ButtonPressFeedback>();
+            feedback.pressedScale = 0.95f;
+
+            RectTransform rt = btn.GetComponent<RectTransform>();
+            if (rt != null && rt.sizeDelta.y < minHeight)
+                rt.sizeDelta = new Vector2(rt.sizeDelta.x, minHeight);
+
+            if (label != null)
+            {
+                label.color = SecondaryForgeText;
+                label.fontSize = Mathf.Max(label.fontSize, 18);
+            }
+        }
+
+        private static void EnsureTopHighlight(Transform buttonTf, Color color)
+        {
+            if (buttonTf == null) return;
+            Transform existing = buttonTf.Find("ForgeTopHighlight");
+            if (existing != null) return;
+            GameObject hi = new GameObject("ForgeTopHighlight", typeof(RectTransform));
+            hi.transform.SetParent(buttonTf, false);
+            hi.transform.SetAsFirstSibling();
+            RectTransform rt = hi.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(0f, 3f);
+            Image img = hi.AddComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
         }
 
         public void Bind(ForgeGameController controller)
@@ -400,8 +804,11 @@ namespace ForgeTax.UI
             _controller = controller;
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
             ForgeUiText.ApplySceneStaticTextOverrides();
+            EnsureRuntimeUi();
             _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
             if (_swordInfoOverlay != null) _swordInfoOverlay.Bind(controller);
+            if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay?.Bind(controller);
             EnsureDropButton();
             ApplySafeArea();
 
@@ -623,6 +1030,9 @@ namespace ForgeTax.UI
             if (relicInspectCard != null) relicInspectCard.SetActive(false);
             if (leftTurnArrow != null) leftTurnArrow.SetActive(false);
             if (rightTurnArrow != null) rightTurnArrow.SetActive(false);
+            _relicPanelOverlay?.Close();
+            _codexOverlay?.Hide();
+            _mainMenuOverlay?.Hide();
             SetTouchInterceptionBlocked(false);
         }
 
@@ -673,8 +1083,17 @@ namespace ForgeTax.UI
                 topCornerStripRect.anchoredPosition = new Vector2(menuButtonRect != null ? (78f + leftInset) : (24f + leftInset), -(18f + topInset));
             if (stationLabelRect != null)
                 stationLabelRect.gameObject.SetActive(false); // Keep top-right 100% clear for WeChat capsule
+
+            // Row 2 objective guide — left-aligned under Row 1 (zero overlap with gold strip / WeChat capsule / north board).
             if (topBannerRect != null)
-                topBannerRect.anchoredPosition = new Vector2(0f, -(14f + topInset));
+            {
+                if (topBannerRect.anchorMin.x > 0.1f || topBannerRect.pivot.x > 0.1f)
+                    RestyleObjectiveGuideBanner();
+                topBannerRect.anchoredPosition = new Vector2(24f + leftInset, -(topInset + 69f));
+                if (topBannerRect.sizeDelta.x > 380f)
+                    topBannerRect.sizeDelta = new Vector2(380f, 34f);
+            }
+
             if (virtualJoystickRect != null)
                 if (virtualJoystick == null || !virtualJoystick.IsFloating)
                     virtualJoystickRect.anchoredPosition = new Vector2(210f + leftInset, 175f + bottomInset);
@@ -684,9 +1103,18 @@ namespace ForgeTax.UI
                 relicActionBarRect.anchoredPosition = new Vector2(-(22f + rightInset), 104f + bottomInset);
             if (_dropButtonRect != null)
             {
-                // Sit above the floating joystick (left), clear of bottom-right action pills.
+                // Sit above the floating joystick (left), clear of bottom-right action pills / thumb zone.
                 float joyClearance = (virtualJoystickRect != null) ? 210f : 175f;
                 _dropButtonRect.anchoredPosition = new Vector2(24f + leftInset, joyClearance + bottomInset);
+            }
+
+            // Keep interactive HUD out of WeChat capsule zone (x >= canvasW - capsuleClear - 16, y <= 88).
+            float capsuleClearRight = topRightOffset;
+            if (topCornerStripRect != null)
+            {
+                float maxStripW = Mathf.Max(120f, canvasW - capsuleClearRight - 16f - topCornerStripRect.anchoredPosition.x - 8f);
+                if (topCornerStripRect.sizeDelta.x > maxStripW && topCornerStripRect.GetComponent<ContentSizeFitter>() == null)
+                    topCornerStripRect.sizeDelta = new Vector2(maxStripW, topCornerStripRect.sizeDelta.y);
             }
         }
 
@@ -854,7 +1282,9 @@ namespace ForgeTax.UI
             bool blocking = _controller != null && _controller.HasBlockingModalOpen();
             WorkshopInteractable target = _activeContextTarget;
             bool needStarter = engine != null && engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
-            bool show = !blocking && needStarter && target != null && target.kind == InteractableKind.StarterRelic;
+            // Upgraded RelicPanelOverlay starter pick replaces the legacy inspect card while open.
+            bool relicPanelOpen = _relicPanelOverlay != null && _relicPanelOverlay.IsOpen;
+            bool show = !blocking && !relicPanelOpen && needStarter && target != null && target.kind == InteractableKind.StarterRelic;
             RelicDef def = null;
             if (show)
             {
@@ -875,7 +1305,7 @@ namespace ForgeTax.UI
             // Hide the top guide banner while the bottom 2D relic inspect card is open.
             if (starterHintBanner != null && needStarter)
             {
-                bool wantBanner = !show;
+                bool wantBanner = !show && !relicPanelOpen;
                 if (starterHintBanner.activeSelf != wantBanner) starterHintBanner.SetActive(wantBanner);
             }
             if (!show) return;
@@ -951,6 +1381,10 @@ namespace ForgeTax.UI
                     return "贡台 · 拿剑来纳贡";
                 case InteractableKind.TributeBell:
                     return "纳贡金钟 · 敲钟";
+                case InteractableKind.FloorSword:
+                    return string.IsNullOrEmpty(aimed.displayName)
+                        ? ForgeUiText.PickUpFloorSword
+                        : $"{aimed.displayName} · {ForgeUiText.PickUpFloorSword}";
                 default:
                     return !string.IsNullOrEmpty(aimed.displayName) && !string.IsNullOrEmpty(aimed.actionHint)
                         ? $"{aimed.displayName} · {aimed.actionHint}"
@@ -999,8 +1433,12 @@ namespace ForgeTax.UI
 
             if (cornerInfoText != null)
             {
+                int relicSlots = ForgeData.GetMaxRelicSlots(st.ExtraRelicSlots);
                 cornerInfoText.text =
-                    $"第 {st.Day} 天  |  {ForgeData.FormatGold(st.Gold)} G  ·  遗物 {st.Relics.Count}/{ForgeData.MaxRelicSlots}  ·  怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
+                    $"第{st.Day}天 | {ForgeUiText.FormatGoldCompact(st.Gold)} G · 遗物 {st.Relics.Count}/{relicSlots} · 怒气 {st.DragonRage}/{ForgeData.MaxDragonRage}";
+                cornerInfoText.resizeTextForBestFit = true;
+                cornerInfoText.resizeTextMinSize = 11;
+                cornerInfoText.resizeTextMaxSize = 18;
             }
 
             if (stationLabelRect != null)
@@ -1011,6 +1449,7 @@ namespace ForgeTax.UI
             RefreshContextualButtons(engine);
             RefreshRelicInspectCard(engine);
             RefreshModals(engine);
+            _relicPanelOverlay?.RefreshFromEngine();
 
             if (_swordInfoOverlay == null) _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
             _swordInfoOverlay?.Refresh(_controller, _aimedInteractable);
@@ -1018,8 +1457,9 @@ namespace ForgeTax.UI
             if (starterHintBanner != null)
             {
                 bool inspectOpen = relicInspectCard != null && relicInspectCard.activeSelf;
+                bool relicPanelOpen = _relicPanelOverlay != null && _relicPanelOverlay.IsOpen;
                 bool blockingModal = _controller != null && _controller.HasBlockingModalOpen();
-                bool showBanner = !inspectOpen && !blockingModal;
+                bool showBanner = !inspectOpen && !relicPanelOpen && !blockingModal && !IsMainMenuOrCodexOpen;
                 starterHintBanner.SetActive(showBanner);
                 if (showBanner && starterHintBannerText != null)
                 {
@@ -1118,7 +1558,7 @@ namespace ForgeTax.UI
                     case InteractableKind.StarterRelic:
                         if (needStarter)
                         {
-                            SetActionBtn(primaryActionButton, primaryActionLabel, $"拿取：{_activeContextTarget.displayName}", true);
+                            SetActionBtn(primaryActionButton, primaryActionLabel, "选择初始遗物", true);
                         }
                         else if (bottomActionBarRect != null)
                         {
@@ -1191,11 +1631,7 @@ namespace ForgeTax.UI
 
                     case InteractableKind.VendingSlot:
                     {
-                        int slotIdx = _activeContextTarget.slotIndex;
-                        bool valid = slotIdx >= 0 && slotIdx < st.ShopRelics.Count;
-                        bool canBuy = valid && !st.ShopRelics[slotIdx].Bought;
-                        string buyText = canBuy ? "兑换遗物" : "已售罄";
-                        SetActionBtn(primaryActionButton, primaryActionLabel, buyText, canBuy);
+                        SetActionBtn(primaryActionButton, primaryActionLabel, "打开遗物货架", true);
                         bool holdingSword = loc == SwordCarryLocation.InPlayerHand && sw != null;
                         SetActionBtn(secondaryActionButton, secondaryActionLabel,
                             holdingSword ? "投入剑" : $"剑币 ({st.VendingSwordCoins})", holdingSword);
@@ -1208,7 +1644,7 @@ namespace ForgeTax.UI
                         bool holdingSword = loc == SwordCarryLocation.InPlayerHand && sw != null;
                         SetActionBtn(primaryActionButton, primaryActionLabel,
                             holdingSword ? "投入剑" : $"手持剑投币 ({st.VendingSwordCoins})", holdingSword);
-                        SetActionBtn(secondaryActionButton, secondaryActionLabel, $"刷新 ({engine.GetRerollCost()} G)", true);
+                        SetActionBtn(secondaryActionButton, secondaryActionLabel, "打开遗物货架", true);
                         SetActionBtn(tertiaryActionButton, tertiaryActionLabel, "广告刷新", true);
                         break;
                     }
@@ -1241,6 +1677,10 @@ namespace ForgeTax.UI
                         }
                         break;
                     }
+
+                    case InteractableKind.FloorSword:
+                        SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.PickUpFloorSword, true);
+                        break;
                 }
             }
 
@@ -1314,11 +1754,16 @@ namespace ForgeTax.UI
             switch (_activeContextTarget.kind)
             {
                 case InteractableKind.StarterRelic:
+                    OpenStarterRelicPanel();
+                    break;
                 case InteractableKind.VendingSlot:
+                    OpenVendingShowcase();
+                    break;
                 case InteractableKind.SwordRack:
                 case InteractableKind.Furnace:
                 case InteractableKind.VendingInsert:
                 case InteractableKind.GhostMerchant:
+                case InteractableKind.FloorSword:
                     _controller.InteractWith(_activeContextTarget);
                     break;
                 case InteractableKind.Anvil:
@@ -1331,6 +1776,25 @@ namespace ForgeTax.UI
                     else _controller.OnRingBellClicked();
                     break;
             }
+        }
+
+        private void OpenVendingShowcase()
+        {
+            EnsureRuntimeUi();
+            if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.Bind(_controller);
+            _relicPanelOverlay.ShowVendingShowcase();
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        private void OpenStarterRelicPanel()
+        {
+            EnsureRuntimeUi();
+            if (_relicPanelOverlay == null) _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
+            _relicPanelOverlay.Bind(_controller);
+            _relicPanelOverlay.ShowStarterPick();
+            if (relicInspectCard != null) relicInspectCard.SetActive(false);
+            if (_controller != null) _controller.RefreshAll();
         }
 
         private void OnSecondaryAction()
@@ -1349,7 +1813,7 @@ namespace ForgeTax.UI
                     _controller.OnInsertSwordToVendingClicked();
                     break;
                 case InteractableKind.VendingInsert:
-                    _controller.OnRerollRelicsClicked();
+                    OpenVendingShowcase();
                     break;
                 case InteractableKind.DragonAltar:
                 case InteractableKind.TributeBell:
@@ -1497,7 +1961,7 @@ namespace ForgeTax.UI
                 }
             }
 
-            bool showMenu = _menuModalOpen && !showRescue && !showEnd;
+            bool showMenu = _menuModalOpen && !showRescue && !showEnd && !IsMainMenuOrCodexOpen;
             if (menuPanel != null)
             {
                 menuPanel.SetActive(showMenu);
@@ -1510,7 +1974,9 @@ namespace ForgeTax.UI
 
             // Modal click-through protection: disable TouchLookPad & FloatingJoystickZone raycasts
             // whenever ANY blocking modal is open so WeChat taps on modal buttons are NEVER swallowed.
-            bool anyBlockingModal = showRescue || showGhost || showBoss || showEnd || showMenu;
+            bool relicPanelOpen = _relicPanelOverlay != null && _relicPanelOverlay.IsOpen;
+            bool anyBlockingModal = showRescue || showGhost || showBoss || showEnd || showMenu
+                || IsMainMenuOrCodexOpen || relicPanelOpen;
             SetTouchInterceptionBlocked(anyBlockingModal);
         }
     }
