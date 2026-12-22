@@ -241,8 +241,8 @@ namespace ForgeTax.Editor
             var vendInsertWi = GameObject.Find("VendingInsert_InteractHit")?.GetComponent<WorkshopInteractable>();
             Check(vendInsertWi != null, "VendingInsert interactable present");
             ctrl.SetContextualTargetsForTest(vendInsertWi, vendInsertWi);
-            Check(hud.primaryActionLabel.text == "投入剑",
-                $"VendingInsert button while holding sword is '投入剑' (actual='{hud.primaryActionLabel.text}')");
+            Check(hud.primaryActionLabel.text == "投入剑" || hud.primaryActionLabel.text.Contains("投手中剑换币"),
+                $"VendingInsert button while holding sword is '投入剑' or v25 '投手中剑换币' (actual='{hud.primaryActionLabel.text}')");
             int coinsBefore = engine.State.VendingSwordCoins;
             hud.primaryActionButton.onClick.Invoke();
             Check(engine.State.VendingSwordCoins > coinsBefore,
@@ -546,6 +546,7 @@ namespace ForgeTax.Editor
             RunV23TrackAChecks(ctrl, engine, camRig, anvilVis, rackSt);
             RunV24TrackAChecks(ctrl, engine, camRig, anvilVis);
             RunV24UnifiedContractChecks(ctrl, engine, camRig, hud, anvilVis);
+            RunV25RelicChecks(ctrl, engine, camRig, hud);
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
@@ -1596,6 +1597,356 @@ namespace ForgeTax.Editor
             Debug.Log($"[V24Unified] shot5 pitch={camRig.Pitch:F1} primary='{hud.primaryActionLabel?.text}' active={hud.primaryActionButton?.gameObject.activeInHierarchy}");
             Snap("05_floor_sword_pickup_hud.jpg");
             ctrl.FloorSwords.ClearAll(clearPrefs: true);
+
+            mainCam.targetTexture = null;
+            hudCanvas.renderMode = origMode;
+            hudCanvas.worldCamera = origCam;
+            hudCanvas.planeDistance = origPlane;
+            UnityEngine.Object.DestroyImmediate(rt);
+        }
+
+        #endregion
+
+        #region v25 Relic 1:1 Verification & Unified Screenshots
+
+        private static void RunV25RelicChecks(
+            ForgeGameController ctrl,
+            ForgeEngine engine,
+            WorkshopCameraRig camRig,
+            MinimalHudController hud)
+        {
+            // 1. 81/81 RelicModelLibrary unique .obj coverage + 10/10 GhostItem coverage
+            var seenKeys = new HashSet<string>();
+            int missingRelicAssets = 0;
+            int duplicateRelicKeys = 0;
+            for (int i = 0; i < ForgeData.Relics.Length; i++)
+            {
+                string id = ForgeData.Relics[i].Id;
+                string key = RelicModelLibrary.GetRelicMeshKey(id);
+                if (!seenKeys.Add(key)) duplicateRelicKeys++;
+                if (RelicModelLibrary.LoadRelicPrefab(key) == null) missingRelicAssets++;
+            }
+            Check(ForgeData.Relics.Length == 81, $"v25 ForgeData has 81 relics (got {ForgeData.Relics.Length})");
+            Check(duplicateRelicKeys == 0 && seenKeys.Count == 81,
+                $"v25 All 81 relics map to 81 unique .obj keys (unique={seenKeys.Count}, dup={duplicateRelicKeys})");
+            Check(missingRelicAssets == 0, $"v25 All 81 relic .obj prefabs load via Resources.Load (missing={missingRelicAssets})");
+
+            GameObject ghostProbeHost = new GameObject("V25GhostProbeHost");
+            int ghostInstOk = 0;
+            for (int i = 0; i < ForgeData.GhostItems.Length; i++)
+            {
+                GameObject gi = RelicModelLibrary.InstantiateGhostItem(ForgeData.GhostItems[i].Id, ghostProbeHost.transform, 0.32f);
+                if (gi != null && gi.GetComponentInChildren<Renderer>(true) != null) ghostInstOk++;
+            }
+            UnityEngine.Object.DestroyImmediate(ghostProbeHost);
+            Check(ForgeData.GhostItems.Length == 10 && ghostInstOk == 10,
+                $"v25 All 10 GhostItems instantiate valid 3D models ({ghostInstOk}/{ForgeData.GhostItems.Length})");
+
+            // 2. West shelf starter claim -> slot 0 stays visible with 3D MeshRenderer & seated flush on stone pad
+            ctrl.OnRestartRunClicked();
+            engine = ctrl.Engine;
+            string starterId = engine.State.StarterRelicChoices[0];
+            ctrl.OnSelectStarterRelic(starterId);
+            var shelf = ctrl.starterRelicTable;
+            GameObject slot0Root = shelf != null ? shelf.GetEquippedSlotRoot(0) : null;
+            Renderer slot0Ren = slot0Root != null ? slot0Root.GetComponentInChildren<MeshRenderer>(false) : null;
+            Check(slot0Root != null && slot0Root.activeInHierarchy && slot0Ren != null,
+                $"v25 West shelf slot 0 remains visible with 3D model after starter claim (id={starterId})");
+
+            // Buy 2 more relics -> slots 0, 1, 2 all seated within <0.01m of pad top
+            engine.State.VendingSwordCoins = 20;
+            if (engine.State.ShopRelics.Count < 3)
+            {
+                engine.State.ShopRelics.Clear();
+                engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "dragon_signet", Bought = false });
+                engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "phoenix_ash", Bought = false });
+                engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "oracle_die", Bought = false });
+            }
+            for (int b = 0; b < engine.State.ShopRelics.Count; b++) engine.State.ShopRelics[b].Bought = false;
+            ctrl.RefreshAll();
+            var vending = ctrl.vendingMachineStation;
+            int stockedBaysWith3D = 0;
+            for (int b = 0; b < 3; b++)
+            {
+                GameObject bayRoot = vending != null ? vending.GetBayModelRoot(b) : null;
+                if (bayRoot != null && bayRoot.activeInHierarchy && bayRoot.GetComponentInChildren<MeshRenderer>(true) != null)
+                    stockedBaysWith3D++;
+            }
+            Check(stockedBaysWith3D == 3, $"v25 Vending 3 physical bays render 3D relic models ({stockedBaysWith3D}/3)");
+
+            ctrl.OnBuyRelicClicked(0);
+            GameObject boughtBay0 = vending != null ? vending.GetBayModelRoot(0) : null;
+            Check(boughtBay0 == null || !boughtBay0.activeInHierarchy, "v25 Buying vending bay 0 hides its 3D bay model");
+            ctrl.OnBuyRelicClicked(1);
+
+            int seatedOk = 0;
+            for (int s = 0; s < 3; s++)
+            {
+                GameObject sr = shelf != null ? shelf.GetEquippedSlotRoot(s) : null;
+                Transform anchor = sr != null ? sr.transform.Find("ModelAnchor") : null;
+                if (anchor != null && RelicModelLibrary.TryComputeWorldBounds(anchor.gameObject, out Bounds bb))
+                {
+                    float padY = shelf.GetSlotWorldPosition(s).y;
+                    if (Mathf.Abs(bb.min.y - (padY + 0.002f)) < 0.01f) seatedOk++;
+                }
+            }
+            Check(seatedOk == 3, $"v25 West shelf slots 0..2 seated flush on stone pads <0.01m ({seatedOk}/3)");
+
+            // 3. TryQuickInsertSpareSword protects anvil/altar/floor swords and preserves SelectedSwordId
+            Sword extraIdle = new Sword
+            {
+                Id = engine.State.NextSwordId++,
+                Level = 0,
+                PeakLevel = 0,
+                BaseValue = 100
+            };
+            engine.State.Swords.Add(extraIdle);
+            ctrl.OnPickUpSwordFromRack(0);
+            ctrl.OnPlaceSwordOnAnvil(); // currently selected sword is on anvil
+            int anvilSwordId = engine.State.SelectedSwordId;
+            bool hasSpare = ctrl.HasSpareSwordForVending(out int spareCount, out int lowestLv, out bool needsConf);
+            Check(hasSpare && spareCount >= 1 && lowestLv == 0 && !needsConf,
+                $"v25 HasSpareSwordForVending finds idle sword excluding anvil sword (count={spareCount}, lv={lowestLv})");
+            bool quickOk = ctrl.TryQuickInsertSpareSword(false, out string quickFail);
+            Check(quickOk && engine.State.SelectedSwordId == anvilSwordId && engine.State.Swords.Exists(sw => sw.Id == anvilSwordId),
+                $"v25 TryQuickInsertSpareSword inserts idle sword without changing SelectedSwordId or touching anvil sword (fail={quickFail})");
+
+            // 4. Full 8-slot replacement + 0 Material leak check across 10 replace/refresh cycles + 9th slot credit stand
+            var fillIds = new[] { "bent_nail", "worn_whetstone", "iron_comb", "black_knot", "golden_nail", "sealing_stone", "double_knot", "thrice_forged_crown" };
+            engine.State.Relics.Clear();
+            foreach (var fid in fillIds) engine.State.Relics.Add(fid);
+            ctrl.RefreshAll();
+            Check(ctrl.IsRelicSlotsFull(), "v25 IsRelicSlotsFull returns true at 8/8");
+
+            // Ensure a fresh unowned shop relic in slot 0
+            engine.State.VendingSwordCoins = 50;
+            engine.State.ShopRelics[0].RelicId = "dragon_heart";
+            engine.State.ShopRelics[0].Bought = false;
+            ctrl.RefreshAll();
+
+            // Full-slot replacement check + true zero runtime Material leak check across 10 replace cycles
+            RelicPreviewRig.BindPreviewProvider();
+            ctrl.OnBuyRelicWithReplaceClicked(0, fillIds[0]);
+            Check(engine.State.Relics.Count == 8 && ctrl.GetEquippedRelicIdAtSlot(0) == "dragon_heart",
+                $"v25 OnBuyRelicWithReplaceClicked replaces slot 0 cleanly (count={engine.State.Relics.Count}, slot0={ctrl.GetEquippedRelicIdAtSlot(0)})");
+            // Warm up 2nd prefab asset once so imported .mtl sub-assets are loaded, then verify 0 new Materials over 10 replace cycles
+            RelicModelLibrary.LoadRelicPrefab(RelicModelLibrary.GetRelicMeshKey("phoenix_ash"));
+            int matsBefore = Resources.FindObjectsOfTypeAll<Material>().Length;
+            for (int cycle = 0; cycle < 10; cycle++)
+            {
+                string nextId = (cycle % 2 == 0) ? "phoenix_ash" : "dragon_heart";
+                engine.State.ShopRelics[0].RelicId = nextId;
+                engine.State.ShopRelics[0].Bought = false;
+                ctrl.OnBuyRelicWithReplaceClicked(0, ctrl.GetEquippedRelicIdAtSlot(0));
+            }
+            int matsAfter = Resources.FindObjectsOfTypeAll<Material>().Length;
+            Check(matsAfter == matsBefore, $"v25 Zero per-instance Material leaks over 10 replace cycles (before={matsBefore}, after={matsAfter})");
+
+            // 9th slot credit stand check
+            engine.State.ExtraRelicSlots = 1;
+            engine.State.Relics.Add("phoenix_ash");
+            ctrl.RefreshAll();
+            GameObject slot8Root = shelf != null ? shelf.GetEquippedSlotRoot(8) : null;
+            Check(slot8Root != null && slot8Root.activeInHierarchy && slot8Root.GetComponentInChildren<Renderer>(false) != null,
+                "v25 Credit stand 9th slot (index 8) displays 3D relic model when ExtraRelicSlots > 0");
+
+            // 5. 7-slot vending 2D overlay + distinct 3D preview textures via RelicPreviewRig
+            engine.State.ExtraRelicSlots = 0;
+            if (engine.State.Relics.Count > 8) engine.State.Relics.RemoveAt(8);
+            engine.State.ShopRelics.Clear();
+            var sevenIds = new[] { "dragon_signet", "perfect_mana_core", "cracked_crown", "phoenix_ash", "oracle_die", "little_wind_bell", "wandering_ghosts_ledger" };
+            for (int i = 0; i < 7; i++)
+            {
+                engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = sevenIds[i], Bought = false });
+            }
+            ctrl.RefreshAll();
+            RelicPanelOverlay overlay = RelicPanelOverlay.EnsureOn(hud);
+            overlay.Bind(ctrl);
+            overlay.ShowVendingShowcase();
+            var previewTextures = new HashSet<Texture>();
+            int activeCards = 0;
+            foreach (var ri in overlay.GetComponentsInChildren<UnityEngine.UI.RawImage>(false))
+            {
+                if (ri.gameObject.activeInHierarchy && ri.texture != null)
+                {
+                    activeCards++;
+                    previewTextures.Add(ri.texture);
+                }
+            }
+            Check(activeCards >= 7 && previewTextures.Count >= 7,
+                $"v25 7-slot vending overlay renders 7 active cards with 7 distinct 3D previews (cards={activeCards}, distinctTex={previewTextures.Count})");
+            overlay.Close();
+
+            // 6. Ghost Merchant 5 offers (wandering_ghosts_ledger): 5 3D floating goods + hide on purchase + 5 UI cards
+            engine.State.GhostMerchant.Active = true;
+            engine.State.GhostMerchant.DisplaySlots = 5;
+            engine.State.GhostMerchant.Offers = new List<string> { "cool_stardust", "regret_clock", "dragon_scale", "ticket_great", "credit_stand" };
+            engine.State.GhostMerchant.Stock = new Dictionary<string, int>
+            {
+                ["cool_stardust"] = 2, ["regret_clock"] = 1, ["dragon_scale"] = 2, ["ticket_great"] = 1, ["credit_stand"] = 1
+            };
+            ctrl.GhostPresence.ApplyImmediate(true);
+            ctrl.RefreshAll();
+            Check(ctrl.GhostPresence.ActiveFloatingOfferCount == 5,
+                $"v25 GhostMerchant renders 5 real 3D floating goods (active={ctrl.GhostPresence.ActiveFloatingOfferCount})");
+            engine.State.GhostMerchant.Stock["ticket_great"] = 0;
+            ctrl.RefreshAll();
+            Check(ctrl.GhostPresence.ActiveFloatingOfferCount == 4,
+                $"v25 Sold-out ghost offer hides its 3D floating good immediately (active={ctrl.GhostPresence.ActiveFloatingOfferCount})");
+        }
+
+        public static void CaptureV25TrackAShots()
+        {
+            const string shotDir = "/workspace/forge-fix-round/v25_track_a_shots";
+            Directory.CreateDirectory(shotDir);
+
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
+            var ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>();
+            var hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>();
+            var camRig = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>();
+            var mainCam = camRig.GetComponentInChildren<Camera>(true);
+            var hudCanvas = hud.GetComponent<Canvas>();
+
+            const int W = 1600, H = 720;
+            RenderTexture rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32);
+            rt.Create();
+            RenderMode origMode = hudCanvas.renderMode;
+            Camera origCam = hudCanvas.worldCamera;
+            float origPlane = hudCanvas.planeDistance;
+            hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+            hudCanvas.worldCamera = mainCam;
+            hudCanvas.planeDistance = 0.35f;
+            mainCam.targetTexture = rt;
+            mainCam.aspect = (float)W / H;
+
+            void Snap(string fileName)
+            {
+                Canvas.ForceUpdateCanvases();
+                mainCam.Render();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+                byte[] jpg = tex.EncodeToJPG(82);
+                UnityEngine.Object.DestroyImmediate(tex);
+                string outPath = Path.Combine(shotDir, fileName);
+                File.WriteAllBytes(outPath, jpg);
+                Debug.Log($"[V25Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
+            }
+
+            var engine = new ForgeEngine(new SystemRng(42));
+            hud.Bind(ctrl);
+            hud.ApplySafeArea();
+            ctrl.InitializeForProbe(engine);
+            RelicPreviewRig.BindPreviewProvider();
+            hud.HideMainMenu();
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+
+            // Shot 1: v25_01_west_shelf_starter_claimed.jpg (Day 1 right after claiming starter relic -> slot 0 seated on stone pad)
+            ctrl.OnRestartRunClicked();
+            engine = ctrl.Engine;
+            string starterId = engine.State.StarterRelicChoices[0];
+            ctrl.OnSelectStarterRelic(starterId);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            camRig.transform.position = new Vector3(-1.35f, 1.56f, 1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.32f, 1.35f));
+            ctrl.RefreshAll();
+            Snap("v25_01_west_shelf_starter_claimed.jpg");
+
+            // Shot 2: v25_02_west_shelf_8_relics.jpg (8 distinct relics of mixed rarities on 2x4 west shelf + crosshair hover inspect)
+            engine.State.Relics.Clear();
+            var showcase8 = new[]
+            {
+                "giants_spine", "sickle_and_hammer", "ossuary_kings_scabbard", "perfect_mana_core",
+                "unyielding_cornerstone", "cracked_crown", "cracked_wristwatch", "dragon_heart"
+            };
+            foreach (var id in showcase8) engine.State.Relics.Add(id);
+            ctrl.RefreshAll();
+            camRig.transform.position = new Vector3(-1.32f, 1.48f, 1.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.18f, 1.35f));
+            GameObject s3 = ctrl.starterRelicTable.GetEquippedSlotRoot(3);
+            WorkshopInteractable s3Wi = s3 != null ? s3.GetComponent<WorkshopInteractable>() : null;
+            ctrl.SetContextualTargetsForTest(s3Wi, s3Wi);
+            hud.SetContextualTarget(s3Wi, s3Wi, engine);
+            hud.Refresh(engine, camRig.CurrentStation);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_02_west_shelf_8_relics.jpg");
+
+            // Shot 3: v25_03_vending_3d_showcase.jpg (Front of South-Wall Vending Machine with 3 distinct 3D relics + clean plaques)
+            engine.State.VendingSwordCoins = 3;
+            engine.State.Gold = 14186;
+            engine.State.ShopRelics.Clear();
+            engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "dragon_signet", Bought = false });
+            engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "phoenix_ash", Bought = false });
+            engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "oracle_die", Bought = false });
+            ctrl.RefreshAll();
+            camRig.transform.position = new Vector3(-1.68f, 1.42f, -1.15f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-1.68f, 1.24f, -3.55f));
+            WorkshopInteractable bay1Wi = ctrl.vendingMachineStation.shopSlotInteractables[1];
+            ctrl.SetContextualTargetsForTest(bay1Wi, bay1Wi);
+            hud.SetContextualTarget(bay1Wi, bay1Wi, engine);
+            hud.Refresh(engine, camRig.CurrentStation);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_03_vending_3d_showcase.jpg");
+
+            // Shot 4: v25_04_vending_2d_overlay.jpg (2D Vending Showcase overlay with top badges + 3D card previews + bottom bar)
+            RelicPanelOverlay overlay = RelicPanelOverlay.EnsureOn(hud);
+            overlay.Bind(ctrl);
+            overlay.ShowVendingShowcase();
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_04_vending_2d_overlay.jpg");
+
+            // Shot 5: v25_05_relic_replace_modal.jpg (8 slots full -> ReplaceSelect modal with 3D card previews)
+            hud.OpenRelicReplaceModal(0);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_05_relic_replace_modal.jpg");
+            overlay.Close();
+
+            // Shot 7: v25_07_vending_7_cards.jpg (Late-game 7-card vending overlay with 7 distinct 3D previews)
+            engine.State.ShopRelics.Clear();
+            var seven = new[] { "dragon_signet", "phoenix_ash", "oracle_die", "little_wind_bell", "wandering_ghosts_ledger", "royal_spike", "seal_of_twins" };
+            for (int i = 0; i < 7; i++) engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = seven[i], Bought = false });
+            ctrl.RefreshAll();
+            overlay.ShowVendingShowcase();
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_07_vending_7_cards.jpg");
+            overlay.Close();
+
+            // Shot 6: v25_06_ghost_merchant_3d_and_ui.jpg (Day 3 East-Wall Ghost Merchant with real 3D floating goods + unified UI)
+            engine.State.Day = 3;
+            engine.State.Gold = 15000;
+            engine.State.GhostMerchant.Active = true;
+            engine.State.GhostMerchant.DisplaySlots = 3;
+            engine.State.GhostMerchant.Offers = new List<string> { "cool_stardust", "ticket_success", "merchant_sword" };
+            engine.State.GhostMerchant.Stock = new Dictionary<string, int>
+            {
+                ["cool_stardust"] = 2, ["ticket_success"] = 1, ["merchant_sword"] = 2
+            };
+            ctrl.GhostPresence.ForceVisibleForCapture = true;
+            ctrl.GhostPresence.ApplyImmediate(true);
+            ctrl.RefreshAll();
+            camRig.transform.position = new Vector3(0.65f, 1.52f, -1.15f);
+            camRig.LookAtWorldPointImmediate(new Vector3(3.42f, 1.48f, -1.15f));
+            overlay.ShowGhostShop();
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_06_ghost_merchant_3d_and_ui.jpg");
+
+            // Shot 8: v25_08_ghost_5_offers.jpg (5 Ghost Merchant offers with wandering_ghosts_ledger + 5 distinct 3D previews)
+            engine.State.GhostMerchant.DisplaySlots = 5;
+            engine.State.GhostMerchant.Offers = new List<string> { "cool_stardust", "regret_clock", "dragon_scale", "ticket_great", "credit_stand" };
+            engine.State.GhostMerchant.Stock = new Dictionary<string, int>
+            {
+                ["cool_stardust"] = 2, ["regret_clock"] = 1, ["dragon_scale"] = 2, ["ticket_great"] = 1, ["credit_stand"] = 1
+            };
+            ctrl.RefreshAll();
+            overlay.ShowGhostShop();
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("v25_08_ghost_5_offers.jpg");
+            overlay.Close();
 
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;

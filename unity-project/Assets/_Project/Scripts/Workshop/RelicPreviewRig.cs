@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using ForgeTax.Core;
+using ForgeTax.UI;
 
 namespace ForgeTax.Workshop
 {
@@ -12,7 +13,8 @@ namespace ForgeTax.Workshop
     /// </summary>
     public sealed class RelicPreviewRig : MonoBehaviour
     {
-        public const int ThumbnailSize = 192;
+        public const int ThumbWidth = 256;
+        public const int ThumbHeight = 144;
         public const int LiveTextureSize = 384;
 
         private static readonly Vector3 StageOrigin = new Vector3(0f, -155f, 0f);
@@ -32,6 +34,11 @@ namespace ForgeTax.Workshop
         private bool _stageBuilt;
 
         private readonly Dictionary<string, Texture2D> _thumbCache = new Dictionary<string, Texture2D>();
+
+        public static void BindPreviewProvider()
+        {
+            RelicPanelOverlay.PreviewTextureProvider = itemId => EnsureInstance().GetPreviewTexture(itemId);
+        }
 
         public static RelicPreviewRig EnsureInstance()
         {
@@ -53,6 +60,7 @@ namespace ForgeTax.Workshop
         {
             if (_instance == null) _instance = this;
             EnsureStageBuilt();
+            BindPreviewProvider();
         }
 
         private void OnDestroy()
@@ -228,6 +236,7 @@ namespace ForgeTax.Workshop
         {
             if (_cam == null) return;
             RenderTexture rt = GetLivePreviewTexture();
+            _cam.aspect = 1f;
             _cam.targetTexture = rt;
             _cam.Render();
             _cam.targetTexture = null;
@@ -240,7 +249,7 @@ namespace ForgeTax.Workshop
 
             if (_thumbRt == null)
             {
-                _thumbRt = new RenderTexture(ThumbnailSize, ThumbnailSize, 16, RenderTextureFormat.ARGB32)
+                _thumbRt = new RenderTexture(ThumbWidth, ThumbHeight, 16, RenderTextureFormat.ARGB32)
                 {
                     name = "RelicPreviewThumbRT",
                     filterMode = FilterMode.Bilinear,
@@ -261,18 +270,19 @@ namespace ForgeTax.Workshop
                 : new Color(0.090f, 0.082f, 0.072f, 1f);
 
             RenderTexture prevActive = RenderTexture.active;
+            _cam.aspect = (float)ThumbWidth / ThumbHeight;
             _cam.targetTexture = _thumbRt;
             _cam.Render();
             _cam.targetTexture = null;
 
             RenderTexture.active = _thumbRt;
-            Texture2D tex = new Texture2D(ThumbnailSize, ThumbnailSize, TextureFormat.RGB24, false)
+            Texture2D tex = new Texture2D(ThumbWidth, ThumbHeight, TextureFormat.RGB24, false)
             {
                 name = "RelicThumb_" + cacheKey,
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear
             };
-            tex.ReadPixels(new Rect(0, 0, ThumbnailSize, ThumbnailSize), 0, 0);
+            tex.ReadPixels(new Rect(0, 0, ThumbWidth, ThumbHeight), 0, 0);
             tex.Apply(false, true);
             RenderTexture.active = prevActive;
 

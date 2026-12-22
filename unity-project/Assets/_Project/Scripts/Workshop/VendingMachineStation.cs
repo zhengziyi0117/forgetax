@@ -44,9 +44,9 @@ namespace ForgeTax.Workshop
         // Exact local coordinates inside VendingMachine.obj's 3 physical brass bays (facing +Z)
         private static readonly Vector3[] BayLocalFloorCenters = new Vector3[PhysicalBayCount]
         {
-            new Vector3(-0.74f, 1.155f, 0.16f),
-            new Vector3( 0.00f, 1.155f, 0.16f),
             new Vector3( 0.74f, 1.155f, 0.16f),
+            new Vector3( 0.00f, 1.155f, 0.16f),
+            new Vector3(-0.74f, 1.155f, 0.16f),
         };
 
         private static readonly Color PriceAffordableColor = new Color(0.40f, 0.96f, 0.52f, 1f);
@@ -192,7 +192,7 @@ namespace ForgeTax.Workshop
             GameObject rerollPlaque = CreateWorldPlaque(
                 "LowerRerollPrice_v25",
                 _showcaseRoot.transform,
-                new Vector3(0.66f, 0.34f, 0.595f),
+                new Vector3(-0.66f, 0.34f, 0.595f),
                 new Vector2(180f, 44f),
                 0.0024f,
                 new Color(0.08f, 0.06f, 0.05f, 0.90f));

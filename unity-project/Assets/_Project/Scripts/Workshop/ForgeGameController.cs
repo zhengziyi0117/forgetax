@@ -346,6 +346,7 @@ namespace ForgeTax.Workshop
                 VendingSequence = GetComponent<VendingInsertSequence>() ?? gameObject.AddComponent<VendingInsertSequence>();
             if (GhostPresence == null)
                 GhostPresence = GetComponent<GhostMerchantPresence>() ?? gameObject.AddComponent<GhostMerchantPresence>();
+            RelicPreviewRig.BindPreviewProvider();
             if (CodexStore == null)
                 CodexStore = GetComponent<SwordCodexStore>() ?? gameObject.AddComponent<SwordCodexStore>();
             if (CodexPreview == null)
@@ -1058,7 +1059,7 @@ namespace ForgeTax.Workshop
                     {
                         var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
                         overlay.Bind(this);
-                        overlay.OpenEquippedDrawer();
+                        overlay.OpenEquippedDrawer(wi.relicId);
                     }
                     break;
             }
@@ -1870,8 +1871,7 @@ namespace ForgeTax.Workshop
 
         // -------------------- v25 Section 4.2 Track A <-> Track B Contract --------------------
 
-        private static System.Reflection.MethodInfo _hudOpenReplaceModalMethod;
-        private static bool _hudOpenReplaceModalLookedUp;
+
 
         public bool IsRelicSlotsFull()
         {
@@ -2021,27 +2021,9 @@ namespace ForgeTax.Workshop
         private bool TryOpenRelicReplaceModalOnHud(int vendingSlotIndex)
         {
             if (minimalHud == null) return false;
-            if (!_hudOpenReplaceModalLookedUp)
-            {
-                _hudOpenReplaceModalLookedUp = true;
-                _hudOpenReplaceModalMethod = typeof(MinimalHudController).GetMethod(
-                    "OpenRelicReplaceModal",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public,
-                    null,
-                    new[] { typeof(int) },
-                    null);
-            }
-            if (_hudOpenReplaceModalMethod != null)
-            {
-                _hudOpenReplaceModalMethod.Invoke(minimalHud, new object[] { vendingSlotIndex });
-                return true;
-            }
-            // Standalone Track A fallback until Track B lands OpenRelicReplaceModal on MinimalHudController
-            var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
-            overlay.Bind(this);
-            overlay.OpenEquippedDrawer();
-            ShowToast("遗物槽已满，请选择要替换的旧遗物");
-            return false;
+            RelicPreviewRig.BindPreviewProvider();
+            minimalHud.OpenRelicReplaceModal(vendingSlotIndex);
+            return true;
         }
 
         public void OnBuyRelicClicked(int slotIndex)
@@ -2079,7 +2061,7 @@ namespace ForgeTax.Workshop
                 {
                     var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
                     overlay.Bind(this);
-                    overlay.OpenVendingShowcase();
+                    overlay.ShowVendingShowcase();
                     ShowToast($"剑币不足（需 {def.CostSwords} 币，当前 {Engine.State.VendingSwordCoins} 币），可在面板一键投入闲置剑");
                 }
                 else

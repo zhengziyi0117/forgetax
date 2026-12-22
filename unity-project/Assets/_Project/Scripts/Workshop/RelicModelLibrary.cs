@@ -29,7 +29,6 @@ namespace ForgeTax.Workshop
         {
             switch (relicId)
             {
-                // 38 already unique + 18 retained + 1 reused iron_wall + 24 new v25 models = 81 unique keys
                 case "bent_nail": return "bent_nail";
                 case "worn_whetstone": return "worn_whetstone";
                 case "iron_comb": return "iron_comb";
@@ -57,60 +56,60 @@ namespace ForgeTax.Workshop
                 case "cracked_crown": return "cracked_crown";
                 case "giants_spine": return "spine";
                 case "defeated_kings_seal": return "broken_seal";
-                case "blacksmiths_apron": return "apron";
-                case "soul_lantern": return "soul_lantern";
                 case "blind_die": return "cursed_die";
-                case "thorn_weight": return "thorn_weight";
-                case "iron_signet": return "forgemaster_ring";
-                case "dragon_tooth": return "dragon_tooth";
-                case "kings_empty_cup": return "empty_cup";
-                case "double_sided_altar": return "altar";
-                case "perfect_mana_core": return "mana_core";
-                case "blood_oath": return "oath";
-                case "two_weights": return "weights_pair";
-                case "iron_shaft": return "shaft";
-                case "chipped_locket": return "locket";
-                case "burnt_teacup": return "teacup";
-                case "patient_weight": return "weight";
-                case "little_wind_bell": return "wind_bell";
-                case "royal_spike": return "royal_spike";
-                case "worn_voucher": return "voucher";
-                case "oracle_die": return "oracle_die";
-                case "dragons_pardon": return "pardon_scroll";
-                case "abyssal_pearl": return "pearl";
-                case "dawn_scabbard": return "dawn_scabbard";
-                case "dawn_restored_holy_sword": return "dawn_holy_sword";
-                case "dragon_signet": return "dragon_signet";
-                case "iron_collar": return "collar";
-                case "cracked_pouch": return "pouch";
-                case "tax_tally": return "tablet";
-                case "blunt_mallet": return "blunt_mallet";
-                case "ownerless_crystal_ball": return "crystal_ball";
-                case "collectors_hook": return "hook";
-                case "clockwork_gear": return "gear";
-                case "heavy_paperweight": return "paperweight";
-                case "glass_hourglass": return "glass_hourglass";
-                case "blood_syringe": return "syringe";
-                case "gold_coin": return "coin";
-                case "underworld_regular_pass": return "underworld_pass";
-                case "black_smiths_eye": return "eye";
-                case "undertakers_ledger": return "ledger";
-                case "headless_bell": return "bell";
-                case "fate_carving_knife": return "knife";
-                case "sickle_hammer": return "sickle_hammer";
-                case "sacrificial_idol": return "idol";
-                case "unyielding_cornerstone": return "iron_wall";
-                case "mirror_of_transience": return "mirror";
-                case "seal_of_twins": return "twin_seal";
                 case "chained_hourglass": return "chained_hourglass";
-                case "cursed_effigy": return "effigy";
-                case "forbidden_brand": return "brand";
+                case "split_twin_mirror": return "mirror";
+                case "bound_idol": return "idol";
+                case "headless_bell": return "bell";
+                case "collectors_hook": return "hook";
+                case "thorn_weight": return "thorn_weight";
+                case "charcoal_pouch": return "pouch";
+                case "iron_signet": return "forgemaster_ring";
+                case "blunt_mallet": return "blunt_mallet";
+                case "patient_weight": return "weight";
+                case "heavy_paperweight": return "paperweight";
+                case "patched_apron": return "apron";
+                case "cold_teacup": return "teacup";
+                case "bronze_cog": return "gear";
+                case "little_wind_bell": return "wind_bell";
+                case "worn_voucher": return "voucher";
+                case "ember_locket": return "locket";
+                case "cracked_wristwatch": return "watch";
+                case "bell_collar": return "collar";
+                case "glass_hourglass": return "glass_hourglass";
+                case "first_brand": return "brand";
+                case "closed_third_eye": return "eye";
+                case "tax_tally": return "tablet";
+                case "wax_effigy": return "effigy";
+                case "interlocking_weights": return "weights_pair";
+                case "hungry_molar": return "dragon_tooth";
+                case "royal_spike": return "royal_spike";
+                case "unbroken_oath": return "oath";
+                case "kings_empty_cup": return "empty_cup";
+                case "oracle_die": return "oracle_die";
+                case "dragon_signet": return "dragon_signet";
+                case "unyielding_cornerstone": return "iron_wall";
+                case "dawn_scabbard": return "dawn_scabbard";
+                case "ceaseless_driveshaft": return "shaft";
                 case "dragon_heart": return "dragon_heart";
-                case "lifetime_contract": return "contract_pact";
+                case "perfect_mana_core": return "mana_core";
+                case "seal_of_twins": return "twin_seal";
+                case "eternal_seed": return "seed";
+                case "abyssal_pearl": return "pearl";
+                case "undertakers_ledger": return "ledger";
+                case "undying_wick": return "soul_lantern";
+                case "royal_change": return "coin";
+                case "dragons_pardon": return "pardon_scroll";
                 case "wandering_ghosts_ledger": return "ghost_ledger";
-                case "seed_of_glory": return "seed";
-                case "cocoon_of_slumber": return "cocoon";
-                case "clockwork_watch": return "watch";
+                case "sickle_and_hammer": return "sickle_hammer";
+                case "lifetime_contract": return "contract_pact";
+                case "dawn_restored_holy_sword": return "dawn_holy_sword";
+                case "ownerless_crystal_ball": return "crystal_ball";
+                case "chrysalis_on_the_brink": return "cocoon";
+                case "two_faced_altar": return "altar";
+                case "underworld_regular_pass": return "underworld_pass";
+                case "fate_carving_knife": return "knife";
+                case "dopamine_syringe": return "syringe";
                 default: return "worn_whetstone";
             }
         }
@@ -311,6 +310,25 @@ namespace ForgeTax.Workshop
             bounds = new Bounds();
             if (root == null) return false;
             bool any = false;
+            foreach (MeshFilter mf in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                Renderer mr = mf.GetComponent<Renderer>();
+                if (mr != null && !mr.enabled) continue;
+                Bounds lb = mf.sharedMesh.bounds;
+                Matrix4x4 m = mf.transform.localToWorldMatrix;
+                Vector3 c = lb.center;
+                Vector3 e = lb.extents;
+                for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    Vector3 wp = m.MultiplyPoint3x4(c + new Vector3(e.x * sx, e.y * sy, e.z * sz));
+                    if (!any) { bounds = new Bounds(wp, Vector3.zero); any = true; }
+                    else bounds.Encapsulate(wp);
+                }
+            }
+            if (any) return true;
             foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null || !r.enabled) continue;
