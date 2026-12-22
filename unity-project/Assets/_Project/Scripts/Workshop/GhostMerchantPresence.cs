@@ -68,6 +68,8 @@ namespace ForgeTax.Workshop
         /// Editor/Verifier override so WorkshopScreenshotVerifier can still capture the east-wall ghost shot on Day 1.
         /// </summary>
         public bool ForceVisibleForCapture { get; set; }
+        public bool HasNewOfferInteractables { get; private set; }
+        public void ConsumeNewOfferFlag() => HasNewOfferInteractables = false;
 
         public bool IsVisible => _isVisible;
         public bool IsBound => _ghostRoot != null;
@@ -495,8 +497,15 @@ namespace ForgeTax.Workshop
                     GameObject slotGo = new GameObject("GhostOffer3D_" + i);
                     slotGo.transform.SetParent(_floatingOffersRoot.transform, false);
                     slotGo.transform.localPosition = OfferLocalPositions[i];
+                    BoxCollider bc = slotGo.AddComponent<BoxCollider>();
+                    bc.center = new Vector3(0f, 0.14f, 0f);
+                    bc.size = new Vector3(0.42f, 0.48f, 0.42f);
+                    WorkshopInteractable wi = slotGo.AddComponent<WorkshopInteractable>();
+                    wi.kind = InteractableKind.GhostOffer;
+                    wi.slotIndex = i;
                     slotGo.SetActive(false);
                     _offerSlots[i] = slotGo;
+                    HasNewOfferInteractables = true;
                 }
             }
 
@@ -526,6 +535,23 @@ namespace ForgeTax.Workshop
                 }
 
                 slotGo.SetActive(true);
+                WorkshopInteractable offerWi = slotGo.GetComponent<WorkshopInteractable>();
+                if (offerWi != null)
+                {
+                    offerWi.kind = InteractableKind.GhostOffer;
+                    offerWi.slotIndex = i;
+                    offerWi.relicId = itemId;
+                    GhostItemDef def = ForgeData.GetGhostItem(itemId);
+                    if (def != null && engine != null && engine.State != null)
+                    {
+                        long price = ForgeData.GetGhostItemPrice(def, engine.State.Day);
+                        if (engine.State.Relics != null && engine.State.Relics.Contains("underworld_regular_pass"))
+                            price = (long)System.Math.Round(price * 0.65);
+                        int stock = (gm.Stock != null && gm.Stock.TryGetValue(itemId, out int s)) ? s : 0;
+                        offerWi.displayName = def.Name;
+                        offerWi.actionHint = $"{ForgeData.FormatGold(price)} G（余 {stock}）";
+                    }
+                }
                 if (_offerLoadedIds[i] != itemId || slotGo.transform.childCount == 0)
                 {
                     _offerLoadedIds[i] = itemId;

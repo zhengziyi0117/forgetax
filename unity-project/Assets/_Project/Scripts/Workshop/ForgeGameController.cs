@@ -126,6 +126,7 @@ namespace ForgeTax.Workshop
         private void Start()
         {
             DynamicGI.UpdateEnvironment();
+            ForgeQualityProfile.Initialize();
             EnsureEventSystemReady();
             EnsureTrackAComponents();
             CacheInteractables();
@@ -1123,8 +1124,11 @@ namespace ForgeTax.Workshop
                     OnBuyRelicClicked(wi.slotIndex);
                     break;
                 case InteractableKind.GhostMerchant:
-                    if (Engine != null && Engine.State != null && Engine.State.GhostMerchant.Active && minimalHud != null)
-                        minimalHud.ToggleGhostPanel();
+                    if (Engine != null && Engine.State != null && Engine.State.GhostMerchant.Active)
+                        ShowToast("请面向商人周围的悬浮商品，瞄准即可直接购买");
+                    break;
+                case InteractableKind.GhostOffer:
+                    OnBuyGhostItemClicked(wi.slotIndex);
                     break;
                 case InteractableKind.FloorSword:
                     OnPickUpFloorSword(wi.swordId);
@@ -2138,23 +2142,16 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            // Unified 3D/2D flow: if short on sword coins, insert held sword or open 2D vending showcase
+            // Immersive gaze-to-buy flow: insert held sword if holding one, otherwise show crisp toast (no forced popup)
             if (Engine.State.VendingSwordCoins < def.CostSwords)
             {
                 if (SwordLocation == SwordCarryLocation.InPlayerHand)
                 {
                     OnInsertSwordToVendingClicked();
                 }
-                else if (minimalHud != null)
-                {
-                    var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
-                    overlay.Bind(this);
-                    overlay.ShowVendingShowcase();
-                    ShowToast($"剑币不足（需 {def.CostSwords} 币，当前 {Engine.State.VendingSwordCoins} 币），可在面板一键投入闲置剑");
-                }
                 else
                 {
-                    ShowToast($"剑币不足（需 {def.CostSwords} 币，当前 {Engine.State.VendingSwordCoins} 币）");
+                    ShowToast($"剑币不足（需 {def.CostSwords} 币，当前 {Engine.State.VendingSwordCoins} 币）· 请手持剑投入换币");
                 }
                 return;
             }
@@ -2473,7 +2470,15 @@ namespace ForgeTax.Workshop
             if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
             if (vendingMachineStation != null) vendingMachineStation.Refresh(Engine);
             if (starterRelicTable != null) starterRelicTable.Refresh(Engine);
-            if (GhostPresence != null) GhostPresence.SyncOffers(Engine);
+            if (GhostPresence != null)
+            {
+                GhostPresence.SyncOffers(Engine);
+                if (GhostPresence.HasNewOfferInteractables)
+                {
+                    GhostPresence.ConsumeNewOfferFlag();
+                    CacheInteractables();
+                }
+            }
             if (minimalHud != null)
             {
                 minimalHud.Refresh(Engine, cameraRig != null ? cameraRig.CurrentStation : WorkshopStation.AnvilAndProbBoard);

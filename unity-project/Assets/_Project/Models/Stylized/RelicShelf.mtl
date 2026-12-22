@@ -1,0 +1,15 @@
+# ForgeTax Sculpted Materials
+
+newmtl wood
+Kd 0.560 0.380 0.220
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
+
+newmtl pitch
+Kd 0.080 0.070 0.060
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2

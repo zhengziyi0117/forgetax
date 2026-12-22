@@ -1,31 +1,36 @@
-# ForgeTax v25 relic material: dawn_holy_sword
+# ForgeTax Sculpted Materials
+
 newmtl stone
-Kd 0.620 0.580 0.540
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
+Kd 0.580 0.550 0.510
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
 
 newmtl gold
-Kd 1.000 0.820 0.360
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
+Kd 0.980 0.800 0.300
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
 
 newmtl glow
-Kd 1.000 0.620 0.200
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
-
-newmtl brass
-Kd 0.920 0.740 0.340
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
+Kd 1.000 0.560 0.160
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
 
 newmtl leather
-Kd 0.480 0.310 0.190
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
+Kd 0.400 0.240 0.140
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
 
+newmtl brass
+Kd 0.880 0.680 0.280
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2

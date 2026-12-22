@@ -365,6 +365,9 @@ namespace ForgeTax.UI
         private float _offscreenSeconds;
         private Image _cornerStripBg;
         private Button _returnToMenuButton;
+        private Button _qualityToggleButton;
+        private Text _qualityToggleLabel;
+        private float _lastBackPressTime = -10f;
         private Button _relicStripButton;
         private bool _runtimeUiReady;
         private int _codexUnlocked;
@@ -773,34 +776,71 @@ namespace ForgeTax.UI
             if (_returnToMenuButton != null || menuPanel == null) return;
 
             RectTransform panelRt = menuPanel.GetComponent<RectTransform>();
-            if (panelRt != null && panelRt.sizeDelta.y < 360f)
-                panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, 380f);
+            if (panelRt != null && panelRt.sizeDelta.y < 440f)
+                panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, 440f);
 
-            // Shift existing buttons up slightly to make room.
+            // Shift existing buttons up slightly to make room for quality toggle & return-to-menu.
             if (menuRestartButton != null)
             {
                 RectTransform rt = menuRestartButton.GetComponent<RectTransform>();
-                if (rt != null) rt.anchoredPosition = new Vector2(0f, 78f);
+                if (rt != null) rt.anchoredPosition = new Vector2(0f, 112f);
             }
             if (menuAudioToggleButton != null)
             {
                 RectTransform rt = menuAudioToggleButton.GetComponent<RectTransform>();
-                if (rt != null) rt.anchoredPosition = new Vector2(0f, 10f);
+                if (rt != null) rt.anchoredPosition = new Vector2(0f, 48f);
             }
             if (menuCloseButton != null)
             {
                 RectTransform rt = menuCloseButton.GetComponent<RectTransform>();
-                if (rt != null) rt.anchoredPosition = new Vector2(0f, -58f);
+                if (rt != null) rt.anchoredPosition = new Vector2(0f, -144f);
             }
 
             Font font = ForgeFontProvider.GetFont();
+
+            if (_qualityToggleButton == null)
+            {
+                GameObject qgo = new GameObject("MenuQualityToggleBtn", typeof(RectTransform));
+                qgo.transform.SetParent(menuPanel.transform, false);
+                RectTransform qrt = qgo.GetComponent<RectTransform>();
+                qrt.anchorMin = new Vector2(0.5f, 0.5f);
+                qrt.anchorMax = new Vector2(0.5f, 0.5f);
+                qrt.pivot = new Vector2(0.5f, 0.5f);
+                qrt.anchoredPosition = new Vector2(0f, -16f);
+                qrt.sizeDelta = new Vector2(320f, 50f);
+                Image qbg = qgo.AddComponent<Image>();
+                qbg.color = SecondaryForgeFill;
+                Outline qol = qgo.AddComponent<Outline>();
+                qol.effectColor = SecondaryForgeBorder;
+                qol.effectDistance = new Vector2(1.5f, -1.5f);
+                _qualityToggleButton = qgo.AddComponent<Button>();
+                _qualityToggleButton.targetGraphic = qbg;
+                qgo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
+                _qualityToggleButton.onClick.AddListener(OnQualityToggleClicked);
+
+                GameObject qlGo = new GameObject("Label", typeof(RectTransform));
+                qlGo.transform.SetParent(qgo.transform, false);
+                RectTransform qlRt = qlGo.GetComponent<RectTransform>();
+                qlRt.anchorMin = Vector2.zero;
+                qlRt.anchorMax = Vector2.one;
+                qlRt.offsetMin = Vector2.zero;
+                qlRt.offsetMax = Vector2.zero;
+                _qualityToggleLabel = qlGo.AddComponent<Text>();
+                _qualityToggleLabel.font = font;
+                _qualityToggleLabel.fontSize = 20;
+                _qualityToggleLabel.alignment = TextAnchor.MiddleCenter;
+                _qualityToggleLabel.color = SecondaryForgeText;
+                _qualityToggleLabel.raycastTarget = false;
+                RefreshQualityToggleLabel();
+            }
+
             GameObject go = new GameObject("MenuReturnMainBtn", typeof(RectTransform));
             go.transform.SetParent(menuPanel.transform, false);
             RectTransform btnRt = go.GetComponent<RectTransform>();
             btnRt.anchorMin = new Vector2(0.5f, 0.5f);
             btnRt.anchorMax = new Vector2(0.5f, 0.5f);
             btnRt.pivot = new Vector2(0.5f, 0.5f);
-            btnRt.anchoredPosition = new Vector2(0f, -126f);
+            btnRt.anchoredPosition = new Vector2(0f, -80f);
             btnRt.sizeDelta = new Vector2(320f, 50f);
             Image bg = go.AddComponent<Image>();
             bg.color = SecondaryForgeFill;
@@ -830,6 +870,25 @@ namespace ForgeTax.UI
             label.color = SecondaryForgeText;
             label.raycastTarget = false;
             label.text = ForgeUiText.ReturnToMainMenu;
+        }
+
+        private void OnQualityToggleClicked()
+        {
+            ForgeVisualProfile next = ForgeQualityProfile.ToggleProfile();
+            RefreshQualityToggleLabel();
+            ShowToast(next == ForgeVisualProfile.AppHigh
+                ? "已切换：高精 App 材质（60fps · 软阴影）"
+                : "已切换：轻量小游戏材质（45fps · 无阴影）");
+        }
+
+        private void RefreshQualityToggleLabel()
+        {
+            if (_qualityToggleLabel != null)
+            {
+                _qualityToggleLabel.text = ForgeQualityProfile.IsHighQuality
+                    ? "画质材质：高精 App 版"
+                    : "画质材质：轻量小游戏版";
+            }
         }
 
         private void OpenRelicDrawer()
@@ -1619,7 +1678,8 @@ namespace ForgeTax.UI
             switch (aimed.kind)
             {
                 case InteractableKind.StarterRelic:
-                    return needStarter ? "初始遗物 · 点击查看" : string.Empty;
+                    if (!needStarter) return string.Empty;
+                    return BuildStarterRelicHover(aimed);
                 case InteractableKind.SwordRack:
                     if (needStarter) return "剑架 · 先挑初始遗物";
                     return loc == SwordCarryLocation.InPlayerHand ? "剑架 · 放回剑" : "剑架 · 拿起剑";
@@ -1636,7 +1696,9 @@ namespace ForgeTax.UI
                 case InteractableKind.VendingSlot:
                     return BuildVendingSlotHover(aimed, engine);
                 case InteractableKind.GhostMerchant:
-                    return "幽灵商人 · 查看商品";
+                    return "幽灵商人 · 面向周围悬浮商品直接选购";
+                case InteractableKind.GhostOffer:
+                    return BuildGhostOfferHover(aimed, engine);
                 case InteractableKind.DragonAltar:
                     if (loc == SwordCarryLocation.InPlayerHand) return "贡台 · 放上剑";
                     if (loc == SwordCarryLocation.OnDragonAltar) return "贡台 · 敲钟纳贡";
@@ -1688,16 +1750,39 @@ namespace ForgeTax.UI
             return ForgeUiText.FormatEquippedHover(def.Name, rarity, effect, aimed.slotIndex, max);
         }
 
+        private string BuildStarterRelicHover(WorkshopInteractable aimed)
+        {
+            StarterRelicTableStation table = _controller != null && _controller.starterRelicTable != null
+                ? _controller.starterRelicTable
+                : _cachedStarterTable;
+            string id = table != null ? table.GetRelicIdForSlot(aimed.slotIndex) : null;
+            RelicDef def = !string.IsNullOrEmpty(id) ? ForgeData.GetRelic(id) : null;
+            if (def == null) return "初始遗物 · 拿取遗物";
+            string rarity = def.Rarity == RelicRarity.Legendary ? "传说"
+                : def.Rarity == RelicRarity.Rare ? "稀有" : "普通";
+            return $"{def.Name}（{rarity}）· {def.ShortDesc}";
+        }
+
+        private string BuildGhostOfferHover(WorkshopInteractable aimed, ForgeEngine engine)
+        {
+            if (engine?.State?.GhostMerchant == null || aimed == null) return "幽灵商品";
+            var gm = engine.State.GhostMerchant;
+            string id = aimed.relicId;
+            if (string.IsNullOrEmpty(id) && gm.Offers != null && aimed.slotIndex >= 0 && aimed.slotIndex < gm.Offers.Count)
+                id = gm.Offers[aimed.slotIndex];
+            GhostItemDef def = !string.IsNullOrEmpty(id) ? ForgeData.GetGhostItem(id) : null;
+            if (def == null) return "幽灵商品";
+            long price = ForgeData.GetGhostItemPrice(def, engine.State.Day);
+            if (engine.State.Relics != null && engine.State.Relics.Contains("underworld_regular_pass"))
+                price = (long)Math.Round(price * 0.65);
+            int stock = (gm.Stock != null && gm.Stock.TryGetValue(id, out int s)) ? s : 0;
+            return $"{def.Name} · {ForgeData.FormatGold(price)} G（余 {stock}）\n{def.Description}";
+        }
+
         private string ResolveEquippedRelicId(WorkshopInteractable aimed)
         {
             if (aimed == null) return null;
-            // Track A may expose public string relicId on WorkshopInteractable.
-            var field = typeof(WorkshopInteractable).GetField("relicId");
-            if (field != null)
-            {
-                string fromField = field.GetValue(aimed) as string;
-                if (!string.IsNullOrEmpty(fromField)) return fromField;
-            }
+            if (!string.IsNullOrEmpty(aimed.relicId)) return aimed.relicId;
             return _controller != null ? _controller.GetEquippedRelicIdAtSlot(aimed.slotIndex) : null;
         }
 
@@ -1706,6 +1791,11 @@ namespace ForgeTax.UI
             if (Screen.width != _lastScreenW || Screen.height != _lastScreenH)
             {
                 ApplySafeArea();
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                HandleAndroidBackButton();
             }
 
             float udt = Time.unscaledDeltaTime;
@@ -2156,9 +2246,28 @@ namespace ForgeTax.UI
                         break;
 
                     case InteractableKind.GhostMerchant:
-                        SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.ViewGoods, st.GhostMerchant.Active);
-                        SetActionBtn(secondaryActionButton, secondaryActionLabel, ForgeUiText.BrowseAllShelves, true);
+                        SetActionBtn(primaryActionButton, primaryActionLabel, "请瞄准悬浮商品", false);
                         break;
+
+                    case InteractableKind.GhostOffer:
+                    {
+                        var gm = st.GhostMerchant;
+                        string id = _activeContextTarget.relicId;
+                        if (string.IsNullOrEmpty(id) && gm.Offers != null && _activeContextTarget.slotIndex >= 0 && _activeContextTarget.slotIndex < gm.Offers.Count)
+                            id = gm.Offers[_activeContextTarget.slotIndex];
+                        GhostItemDef def = !string.IsNullOrEmpty(id) ? ForgeData.GetGhostItem(id) : null;
+                        if (def != null)
+                        {
+                            long price = ForgeData.GetGhostItemPrice(def, st.Day);
+                            if (st.Relics != null && st.Relics.Contains("underworld_regular_pass"))
+                                price = (long)Math.Round(price * 0.65);
+                            int stock = (gm.Stock != null && gm.Stock.TryGetValue(id, out int rem)) ? rem : 0;
+                            bool canBuy = gm.Active && stock > 0 && st.Gold >= price;
+                            string label = stock > 0 ? $"购买 ({ForgeData.FormatGold(price)} G)" : "已售罄";
+                            SetActionBtn(primaryActionButton, primaryActionLabel, label, canBuy);
+                        }
+                        break;
+                    }
 
                     case InteractableKind.DragonAltar:
                     case InteractableKind.TributeBell:
@@ -2292,7 +2401,7 @@ namespace ForgeTax.UI
             }
             else if (shopDef != null && !canAfford)
             {
-                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.OpenVendingQuickInsert, true);
+                SetActionBtn(primaryActionButton, primaryActionLabel, $"剑币不足 ({st.VendingSwordCoins}/{shopDef.CostSwords})", false);
             }
             else if (aimed != null && aimed.kind == InteractableKind.VendingInsert && holdingSword)
             {
@@ -2300,10 +2409,13 @@ namespace ForgeTax.UI
             }
             else
             {
-                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.OpenVendingQuickInsert, true);
+                SetActionBtn(primaryActionButton, primaryActionLabel, "请先手持剑换币", false);
             }
 
-            SetActionBtn(secondaryActionButton, secondaryActionLabel, ForgeUiText.BrowseAllShelves, true);
+            if (holdingSword && aimed != null && aimed.kind == InteractableKind.VendingSlot)
+            {
+                SetActionBtn(secondaryActionButton, secondaryActionLabel, ForgeUiText.InsertHeldSwordCoin, true);
+            }
             SetActionBtn(tertiaryActionButton, tertiaryActionLabel,
                 ForgeUiText.FormatRefreshContext(rerollCost, freeVoucher),
                 freeVoucher || st.Gold >= rerollCost);
@@ -2339,7 +2451,7 @@ namespace ForgeTax.UI
             switch (_activeContextTarget.kind)
             {
                 case InteractableKind.StarterRelic:
-                    OpenStarterRelicPanel();
+                    _controller.InteractWith(_activeContextTarget);
                     break;
                 case InteractableKind.VendingSlot:
                     OnVendingPrimaryAction();
@@ -2348,11 +2460,12 @@ namespace ForgeTax.UI
                     if (loc == SwordCarryLocation.InPlayerHand)
                         _controller.OnInsertSwordToVendingClicked();
                     else
-                        OpenVendingShowcase();
+                        ShowToast("请先手持剑，再投入换取剑币");
                     break;
                 case InteractableKind.SwordRack:
                 case InteractableKind.Furnace:
                 case InteractableKind.GhostMerchant:
+                case InteractableKind.GhostOffer:
                 case InteractableKind.FloorSword:
                     _controller.InteractWith(_activeContextTarget);
                     break;
@@ -2378,7 +2491,7 @@ namespace ForgeTax.UI
 
             if (st.ShopRelics == null || slotIndex < 0 || slotIndex >= st.ShopRelics.Count)
             {
-                OpenVendingShowcase();
+                ShowToast("请瞄准售卖机展窗内的遗物");
                 return;
             }
 
@@ -2386,7 +2499,7 @@ namespace ForgeTax.UI
             RelicDef def = slot != null && !slot.Bought ? ForgeData.GetRelic(slot.RelicId) : null;
             if (def == null)
             {
-                OpenVendingShowcase();
+                ShowToast("该展窗遗物已售罄");
                 return;
             }
 
@@ -2411,7 +2524,7 @@ namespace ForgeTax.UI
                 return;
             }
 
-            OpenVendingShowcase();
+            ShowToast($"剑币不足（需 {def.CostSwords} 币，当前 {st.VendingSwordCoins} 币）· 请手持剑投入换币");
         }
 
         private void OpenVendingShowcase()
@@ -2456,10 +2569,8 @@ namespace ForgeTax.UI
                     break;
                 case InteractableKind.VendingSlot:
                 case InteractableKind.VendingInsert:
-                    OpenVendingShowcase();
-                    break;
-                case InteractableKind.GhostMerchant:
-                    OpenVendingShowcase();
+                    if (loc == SwordCarryLocation.InPlayerHand)
+                        _controller.OnInsertSwordToVendingClicked();
                     break;
                 case InteractableKind.DragonAltar:
                 case InteractableKind.TributeBell:
@@ -2486,6 +2597,43 @@ namespace ForgeTax.UI
                     _controller.OnForgiveRageWithAdClicked();
                     break;
             }
+        }
+
+        private void HandleAndroidBackButton()
+        {
+            if (_codexOverlay != null && _codexOverlay.IsOpen)
+            {
+                _codexOverlay.Hide();
+                return;
+            }
+            if (_relicPanelOverlay != null && _relicPanelOverlay.IsOpen)
+            {
+                _relicPanelOverlay.Close();
+                return;
+            }
+            if (_ghostModalOpen)
+            {
+                _ghostModalOpen = false;
+                if (_controller != null) _controller.RefreshAll();
+                return;
+            }
+            if (_mainMenuOverlay != null && _mainMenuOverlay.IsOpen)
+            {
+                float now = Time.unscaledTime;
+                if (now - _lastBackPressTime <= 2.0f)
+                {
+#if UNITY_ANDROID || UNITY_STANDALONE
+                    Application.Quit();
+#endif
+                }
+                else
+                {
+                    _lastBackPressTime = now;
+                    ShowToast("再按一次返回键退出游戏");
+                }
+                return;
+            }
+            ToggleMenuPanel();
         }
 
         private void OnEndRunPrimary()

@@ -1,0 +1,60 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Material & Quality Profile"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - AppHigh
+          - WeChatLite
+          - both
+
+jobs:
+  build-android:
+    name: Build Android (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ github.event.inputs.profile == 'both' && fromJSON('["AppHigh","WeChatLite"]') || fromJSON(format('["{0}"]', github.event.inputs.profile)) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: unity-project/Library
+          key: Library-Android-${{ matrix.profile }}-${{ hashFiles('unity-project/Assets/**', 'unity-project/Packages/**', 'unity-project/ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-${{ matrix.profile }}-
+            Library-Android-
+
+      - name: Build Android APK via Unity Builder
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity-project
+          unityVersion: 2022.3.55f1
+          targetPlatform: Android
+          buildMethod: ForgeTax.Editor.ForgeBuildTool.BuildAndroidApkCli
+          buildsPath: builds
+          buildName: ForgeTax_${{ matrix.profile }}
+          customParameters: -forgeProfile ${{ matrix.profile }} -buildFormat apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForgeTax-${{ matrix.profile }}-Android-APK
+          path: builds/Android/*.apk
+          if-no-files-found: error
+          retention-days: 30

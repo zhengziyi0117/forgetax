@@ -36,6 +36,24 @@ namespace ForgeTax.Workshop
         private static Material _sharedIronMat;
         private static Material _sharedWoodMat;
         private static Material _sharedLeatherMat;
+        private static Material _sharedBrassMat;
+        private static bool _highQualityMats;
+
+        public static void ApplyVisualProfile(bool highQuality)
+        {
+            _highQualityMats = highQuality;
+            if (_sharedIronMat != null) ApplyMatProfile(_sharedIronMat, 0.78f, 0.42f, 0.50f, highQuality);
+            if (_sharedWoodMat != null) ApplyMatProfile(_sharedWoodMat, 0.02f, 0.24f, 0.50f, highQuality);
+            if (_sharedLeatherMat != null) ApplyMatProfile(_sharedLeatherMat, 0.04f, 0.28f, 0.50f, highQuality);
+            if (_sharedBrassMat != null) ApplyMatProfile(_sharedBrassMat, 0.86f, 0.50f, 0.40f, highQuality);
+        }
+
+        private static void ApplyMatProfile(Material m, float baseMetal, float baseSmooth, float baseBump, bool highQuality)
+        {
+            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, highQuality ? Mathf.Clamp01(baseMetal + 0.08f) : baseMetal);
+            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, highQuality ? Mathf.Clamp01(baseSmooth + 0.14f) : baseSmooth);
+            if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, highQuality ? Mathf.Clamp(baseBump + 0.22f, 0.1f, 1.3f) : baseBump);
+        }
 
         // 20:9 landscape first-person poses matching ref_01_anvil.jpg (idle) & frame_018.jpg (impact)
         private static readonly Vector3 IdleLocalPos = new Vector3(0.36f, -0.25f, 0.62f);
@@ -345,6 +363,36 @@ namespace ForgeTax.Workshop
             pivot.transform.localScale = Vector3.one;
             _hammerPivot = pivot.transform;
 
+            // Primary path: sculpted multi-material BlacksmithHammer.obj from Resources/Models/Tools/
+            GameObject sculptedPrefab = Resources.Load<GameObject>("Models/Tools/BlacksmithHammer");
+            if (sculptedPrefab != null)
+            {
+                GameObject inst = Instantiate(sculptedPrefab, _hammerPivot, false);
+                inst.name = "BlacksmithHammer3D";
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                inst.transform.localScale = Vector3.one;
+                foreach (Collider col in inst.GetComponentsInChildren<Collider>(true))
+                {
+                    if (Application.isPlaying) Destroy(col);
+                    else DestroyImmediate(col);
+                }
+                foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null) continue;
+                    string key = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
+                    if (key.Contains("brass") || key.Contains("gold")) r.sharedMaterial = _sharedBrassMat;
+                    else if (key.Contains("leather") || key.Contains("wrap")) r.sharedMaterial = _sharedLeatherMat;
+                    else if (key.Contains("wood") || key.Contains("handle")) r.sharedMaterial = _sharedWoodMat;
+                    else r.sharedMaterial = _sharedIronMat;
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
+                _rigRoot.gameObject.SetActive(false);
+                return;
+            }
+
+            // Fallback path: primitive forged hammer
             // 1. Walnut wooden handle (length 0.52m, radius 0.026m)
             CreatePart("Handle", PrimitiveType.Cylinder, _hammerPivot,
                 new Vector3(0f, -0.02f, 0f), Vector3.zero, new Vector3(0.052f, 0.26f, 0.052f), _sharedWoodMat);
@@ -436,6 +484,12 @@ namespace ForgeTax.Workshop
                 _sharedLeatherMat = CreateMat(sh, "Mat_FPHammer_LeatherWrap",
                     new Color(0.55f, 0.23f, 0.17f), 0.04f, 0.28f, "wood");
             }
+            if (_sharedBrassMat == null)
+            {
+                _sharedBrassMat = CreateMat(sh, "Mat_FPHammer_BrassCollar",
+                    new Color(0.86f, 0.66f, 0.26f), 0.86f, 0.50f, "metal");
+            }
+            ApplyVisualProfile(_highQualityMats);
         }
 
         private static Material CreateMat(Shader sh, string name, Color color, float metallic, float smoothness, string texPrefix)

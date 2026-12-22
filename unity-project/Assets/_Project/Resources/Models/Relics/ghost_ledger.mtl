@@ -1,25 +1,29 @@
-# ForgeTax v25 relic material: ghost_ledger
+# ForgeTax Sculpted Materials
+
 newmtl leather
-Kd 0.480 0.310 0.190
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
-
-newmtl glass
-Kd 0.620 0.800 0.920
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
-
-newmtl brass
-Kd 0.920 0.740 0.340
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
+Kd 0.400 0.240 0.140
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
 
 newmtl stone
-Kd 0.620 0.580 0.540
-Ks 0.250 0.250 0.250
-Ns 32.0
-d 1.0
+Kd 0.580 0.550 0.510
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
 
+newmtl brass
+Kd 0.880 0.680 0.280
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
+
+newmtl glass
+Kd 0.580 0.820 0.940
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2

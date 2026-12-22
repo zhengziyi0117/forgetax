@@ -25,6 +25,28 @@ namespace ForgeTax.Workshop
         private static readonly Dictionary<string, GameObject> PrefabCache = new Dictionary<string, GameObject>(80);
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>(32);
         private static readonly Dictionary<string, Texture2D> TextureCache = new Dictionary<string, Texture2D>(8);
+        public static bool HighQualityMaterials { get; private set; }
+
+        public static void ApplyVisualProfile(bool highQuality)
+        {
+            HighQualityMaterials = highQuality;
+            foreach (var kv in MaterialCache)
+            {
+                if (kv.Value == null) continue;
+                if (!Specs.TryGetValue(kv.Key, out MatSpec spec)) spec = Specs["iron"];
+                ApplySpecToMaterial(kv.Value, spec, highQuality);
+            }
+        }
+
+        private static void ApplySpecToMaterial(Material m, MatSpec spec, bool highQuality)
+        {
+            float metallic = highQuality ? Mathf.Clamp01(spec.Metallic + 0.08f) : spec.Metallic;
+            float smooth = highQuality ? Mathf.Clamp01(spec.Smoothness + 0.14f) : spec.Smoothness;
+            float bump = highQuality ? Mathf.Clamp(spec.BumpScale + 0.22f, 0.1f, 1.3f) : spec.BumpScale;
+            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, metallic);
+            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, smooth);
+            if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, bump);
+        }
 
         private struct MatSpec
         {
@@ -118,7 +140,9 @@ namespace ForgeTax.Workshop
                 Renderer r = found[i];
                 if (r == null) continue;
                 r.sharedMaterial = GetMaterialForPart(r);
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.shadowCastingMode = HighQualityMaterials
+                    ? UnityEngine.Rendering.ShadowCastingMode.On
+                    : UnityEngine.Rendering.ShadowCastingMode.Off;
                 foreach (var col in r.GetComponents<Collider>())
                 {
                     col.enabled = false;
@@ -166,8 +190,7 @@ namespace ForgeTax.Workshop
 
             if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, spec.Albedo);
             if (m.HasProperty(ColorId)) m.SetColor(ColorId, spec.Albedo);
-            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, spec.Metallic);
-            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, spec.Smoothness);
+            ApplySpecToMaterial(m, spec, HighQualityMaterials);
 
             Texture2D albedo = LoadRelicTex(spec.TexPrefix + "_albedo");
             if (albedo != null && m.HasProperty(BaseMapId)) m.SetTexture(BaseMapId, albedo);
@@ -175,7 +198,6 @@ namespace ForgeTax.Workshop
             if (normal != null && m.HasProperty(BumpMapId))
             {
                 m.SetTexture(BumpMapId, normal);
-                if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, spec.BumpScale);
             }
 
             if (m.HasProperty(EmissionColorId))

@@ -1,12 +1,15 @@
+# ForgeTax Sculpted Materials
+
 newmtl iron
-Kd 0.300 0.310 0.340
-Ka 0.1 0.1 0.1
-Ks 0.3 0.3 0.3
-Ns 40
+Kd 0.440 0.460 0.500
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
 
 newmtl brass
-Kd 0.850 0.660 0.260
-Ka 0.1 0.1 0.1
-Ks 0.3 0.3 0.3
-Ns 40
-
+Kd 0.880 0.680 0.280
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
