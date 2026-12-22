@@ -365,7 +365,7 @@ namespace ForgeTax.UI
 
         private void BindCard(GameObject card, SwordFormDef form)
         {
-            var record = _getRecord != null ? _getRecord(form.Id) : (false, 0, 0L, 0);
+            (bool unlocked, int bestLv, long bestVal, int count) record = _getRecord != null ? _getRecord(form.Id) : (false, 0, 0L, 0);
             bool unlocked = record.unlocked;
             Image bg = card.GetComponent<Image>();
             Outline outline = card.GetComponent<Outline>();
@@ -451,7 +451,7 @@ namespace ForgeTax.UI
         {
             _selectedFormId = formId;
             SwordFormDef form = SwordForms.Get(formId);
-            var record = _getRecord != null ? _getRecord(formId) : (false, 0, 0L, 0);
+            (bool unlocked, int bestLv, long bestVal, int count) record = _getRecord != null ? _getRecord(formId) : (false, 0, 0L, 0);
             bool unlocked = record.unlocked;
 
             if (_dossierTitle != null)
