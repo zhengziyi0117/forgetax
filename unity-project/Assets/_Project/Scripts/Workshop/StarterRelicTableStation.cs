@@ -704,6 +704,7 @@ namespace ForgeTax.Workshop
                         RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
                         RelicModelLibrary.NormalizeAndSeat(inst, padTopWorldY, ShelfExtentFor(relicId));
                         RelicModelLibrary.ApplyIronCombShelfTint(inst, relicId);
+                        RelicModelLibrary.FaceIronCombToShelfViewer(inst, relicId);
                     }
                 }
 
@@ -766,6 +767,7 @@ namespace ForgeTax.Workshop
             RelicModelLibrary.FaceBroadSideToViewer(inst, transform.TransformDirection(Vector3.forward));
             RelicModelLibrary.NormalizeAndSeat(inst, padTopY, ShelfExtentFor(relicId));
             RelicModelLibrary.ApplyIronCombShelfTint(inst, relicId);
+            RelicModelLibrary.FaceIronCombToShelfViewer(inst, relicId);
         }
 
         private float ResolveStarterPadTopY(int slot, Transform anchor)

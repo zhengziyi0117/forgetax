@@ -547,6 +547,7 @@ namespace ForgeTax.Editor
             RunV24TrackAChecks(ctrl, engine, camRig, anvilVis);
             RunV24UnifiedContractChecks(ctrl, engine, camRig, hud, anvilVis);
             RunV25RelicChecks(ctrl, engine, camRig, hud);
+            RunV25kCombViewChecks(ctrl, camRig);
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
@@ -2130,6 +2131,30 @@ namespace ForgeTax.Editor
             camRig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.66f, 1.35f));
             ctrl.RefreshAll();
             Snap("v25_01_west_shelf_starter_claimed.jpg");
+            // v25 review 70c4646: enlarged crop of the shelf iron_comb from shot 01
+            try
+            {
+                Transform combT = V25kFindComb("StarterRelicTable", true);
+                if (combT != null)
+                {
+                    V25kView cv = V25kScreenOrientation(combT, mainCam);
+                    var src = new Texture2D(2, 2); src.LoadImage(File.ReadAllBytes(Path.Combine(shotDir, "v25_01_west_shelf_starter_claimed.jpg")));
+                    int px0 = Mathf.Clamp(Mathf.FloorToInt(cv.screenRect.xMin * W) - 30, 0, W - 1);
+                    int px1 = Mathf.Clamp(Mathf.CeilToInt(cv.screenRect.xMax * W) + 30, 0, W);
+                    int py0 = Mathf.Clamp(Mathf.FloorToInt(cv.screenRect.yMin * H) - 30, 0, H - 1);
+                    int py1 = Mathf.Clamp(Mathf.CeilToInt(cv.screenRect.yMax * H) + 30, 0, H);
+                    int cw = px1 - px0, ch = py1 - py0, scale = 3;
+                    Color[] cp = src.GetPixels(px0, py0, cw, ch);
+                    var crop = new Texture2D(cw * scale, ch * scale, TextureFormat.RGB24, false);
+                    var outPx = new Color[cw * scale * ch * scale];
+                    for (int y = 0; y < ch * scale; y++) for (int x = 0; x < cw * scale; x++) outPx[y * cw * scale + x] = cp[(y / scale) * cw + (x / scale)];
+                    crop.SetPixels(outPx); crop.Apply();
+                    File.WriteAllBytes(Path.Combine(shotDir, "v25_01_comb_zoom.jpg"), crop.EncodeToJPG(92));
+                    Debug.Log($"[V25Shots] Saved comb zoom {cw}x{ch} -> {cw * scale}x{ch * scale}; rendered view: {cv.desc}");
+                    UnityEngine.Object.DestroyImmediate(src); UnityEngine.Object.DestroyImmediate(crop);
+                }
+            }
+            catch (Exception e) { Debug.LogWarning("[V25Shots] comb zoom failed: " + e.Message); }
 
             // Shot 2: v25_02_west_shelf_8_relics.jpg (8 distinct relics of mixed rarities on 2x4 west shelf + crosshair hover inspect)
             engine.State.Relics.Clear();
@@ -2268,6 +2293,135 @@ namespace ForgeTax.Editor
         }
 
         #endregion
+
+
+        // ---- v25 review 70c4646: rendered (screen-space) orientation of the iron_comb ----
+        private struct V25kView { public int teeth; public int brokenIdx; public float topLeftY; public float topRightY; public Rect screenRect; public string desc; }
+
+        private static V25kView V25kScreenOrientation(Transform root, Camera cam)
+        {
+            var res = new V25kView { teeth = 0, brokenIdx = -1, desc = "no mesh" };
+            MeshFilter mf = root != null ? root.GetComponentInChildren<MeshFilter>(true) : null;
+            if (mf == null || mf.sharedMesh == null || cam == null) return res;
+            Mesh mesh = mf.sharedMesh; Transform mt = mf.transform;
+            var vs = mesh.vertices;
+            var order = new List<Vector3>(vs); order.Sort((a, b) => a.x.CompareTo(b.x));
+            var centres = new List<float>(); float gs = 0f, gp = 0f; bool started = false;
+            foreach (var v in order)
+            {
+                if (v.y >= 0.125f) continue;
+                if (!started) { gs = v.x; started = true; }
+                else if (v.x - gp > 0.012f) { centres.Add((gs + gp) * 0.5f); gs = v.x; }
+                gp = v.x;
+            }
+            if (started) centres.Add((gs + gp) * 0.5f);
+            var tips = new List<Vector3>(); var lens = new List<float>();
+            foreach (float cx in centres)
+            {
+                float lo = float.MaxValue, hi = float.MinValue; Vector3 lp = Vector3.zero;
+                foreach (var v in vs) if (Mathf.Abs(v.x - cx) < 0.012f && v.y < 0.18f) { hi = Mathf.Max(hi, v.y); if (v.y < lo) { lo = v.y; lp = v; } }
+                tips.Add(cam.WorldToViewportPoint(mt.TransformPoint(lp)));
+                lens.Add(hi - lo);
+            }
+            var idx = new List<int>(); for (int i = 0; i < tips.Count; i++) idx.Add(i);
+            idx.Sort((a, b) => tips[a].x.CompareTo(tips[b].x));
+            var sorted = new List<float>(lens); sorted.Sort();
+            float med = sorted.Count > 0 ? sorted[sorted.Count / 2] : 0f;
+            int broken = -1, brokenCount = 0; string d = "";
+            for (int k = 0; k < idx.Count; k++)
+            {
+                int i = idx[k];
+                d += $"#{k + 1}:len={lens[i]:0.000},sx={tips[i].x:0.000} ";
+                if (lens[i] < med * 0.75f) { broken = k + 1; brokenCount++; }
+            }
+            // spine top edge: highest vertex at the mesh's min-x and max-x ends, projected
+            float minX = float.MaxValue, maxX = float.MinValue;
+            foreach (var v in vs) { minX = Mathf.Min(minX, v.x); maxX = Mathf.Max(maxX, v.x); }
+            float topMin = float.MinValue, topMax = float.MinValue; Vector3 pMin = Vector3.zero, pMax = Vector3.zero;
+            foreach (var v in vs) { if (v.x < minX + 0.003f && v.y > topMin) { topMin = v.y; pMin = v; } if (v.x > maxX - 0.003f && v.y > topMax) { topMax = v.y; pMax = v; } }
+            Vector3 sMin = cam.WorldToViewportPoint(mt.TransformPoint(pMin)), sMax = cam.WorldToViewportPoint(mt.TransformPoint(pMax));
+            res.teeth = centres.Count;
+            res.brokenIdx = brokenCount == 1 ? broken : -1;
+            res.topLeftY = sMin.x < sMax.x ? sMin.y : sMax.y;
+            res.topRightY = sMin.x < sMax.x ? sMax.y : sMin.y;
+            // screen rect of the whole mesh (viewport coords)
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var v in vs) { Vector3 sp = cam.WorldToViewportPoint(mt.TransformPoint(v)); x0 = Mathf.Min(x0, sp.x); y0 = Mathf.Min(y0, sp.y); x1 = Mathf.Max(x1, sp.x); y1 = Mathf.Max(y1, sp.y); }
+            res.screenRect = new Rect(x0, y0, x1 - x0, y1 - y0);
+            Vector3 toCam = (cam.transform.position - mt.position).normalized;
+            res.desc = $"teeth={res.teeth}, brokenToothScreenIdxFromLeft={res.brokenIdx}, spineTopScreenLeftY={res.topLeftY:0.000}, spineTopScreenRightY={res.topRightY:0.000}, frontFacesCamera={Vector3.Dot(mt.forward, toCam) > 0f}; {d}";
+            return res;
+        }
+
+        private static Transform V25kFindComb(string pathContains, bool activeOnly)
+        {
+            foreach (Transform t in UnityEngine.Object.FindObjectsOfType<Transform>(true))
+            {
+                if (t.name != "RelicObj_iron_comb") continue;
+                if (activeOnly && !t.gameObject.activeInHierarchy) continue;
+                string path = t.name; Transform p = t.parent; while (p != null) { path = p.name + "/" + path; p = p.parent; }
+                if (path.Contains(pathContains)) return t;
+            }
+            return null;
+        }
+
+        private static void RunV25kCombViewChecks(ForgeGameController ctrl, WorkshopCameraRig rig)
+        {
+            Camera cam = rig.GetComponentInChildren<Camera>(true);
+            // shelf, same camera as shot 01
+            ctrl.OnRestartRunClicked();
+            var engine = ctrl.Engine;
+            if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0) ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            engine.State.Relics.Clear();
+            engine.State.Relics.Add("iron_comb");
+            ctrl.RefreshAll();
+            rig.transform.position = new Vector3(-1.45f, 1.72f, 1.35f);
+            rig.LookAtWorldPointImmediate(new Vector3(-3.72f, 1.66f, 1.35f));
+            Transform shelf = V25kFindComb("StarterRelicTable", true);
+            V25kView sv = V25kScreenOrientation(shelf, cam);
+            Check(shelf != null && sv.teeth == 8 && sv.brokenIdx == 3 && sv.topLeftY > sv.topRightY + 0.002f,
+                $"v25k shelf iron_comb rendered view (shot-01 camera): 8 teeth on screen, broken tooth 3rd from screen left, spine slopes down to screen right ({(shelf != null ? shelf.name : "missing")}; {sv.desc})");
+
+            // vending display, same camera as shot 03
+            engine.State.ShopRelics.Clear();
+            for (int k = 0; k < 3; k++) engine.State.ShopRelics.Add(new ShopRelicSlot { RelicId = "iron_comb", Bought = false });
+            ctrl.RefreshAll();
+            rig.transform.position = new Vector3(-1.68f, 1.42f, -1.15f);
+            rig.LookAtWorldPointImmediate(new Vector3(-1.68f, 1.24f, -3.55f));
+            int vend = 0, vendOk = 0; string vd = "";
+            foreach (Transform t in UnityEngine.Object.FindObjectsOfType<Transform>(true))
+            {
+                if (t.name != "RelicObj_iron_comb" || !t.gameObject.activeInHierarchy) continue;
+                string path = t.name; Transform p = t.parent; while (p != null) { path = p.name + "/" + path; p = p.parent; }
+                if (!path.Contains("VendingShowcase")) continue;
+                V25kView vv = V25kScreenOrientation(t, cam);
+                vend++;
+                if (vv.teeth == 8 && vv.brokenIdx == 3 && vv.topLeftY > vv.topRightY + 0.002f) vendOk++;
+                vd += $"[{t.parent.name}: {vv.desc}] ";
+            }
+            Check(vend >= 1 && vendOk == vend, $"v25k vending display iron_comb rendered view: broken tooth 3rd from screen left, spine slopes down to screen right (bays={vend}, ok={vendOk}) {vd}");
+
+            // card preview thumbnail (the preview camera renders into its own RT)
+            try
+            {
+                RelicPreviewRig.BindPreviewProvider();
+                Texture2D th = RelicPreviewRig.Instance != null ? RelicPreviewRig.Instance.GetRelicPreview("iron_comb") as Texture2D : null;
+                Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to /workspace/forge-fix-round/v25k/preview_thumb.png");
+                if (th != null)
+                {
+                    var prt = RenderTexture.GetTemporary(th.width, th.height, 0);
+                    Graphics.Blit(th, prt);
+                    var pa = RenderTexture.active; RenderTexture.active = prt;
+                    var pt = new Texture2D(th.width, th.height, TextureFormat.RGB24, false);
+                    pt.ReadPixels(new Rect(0, 0, th.width, th.height), 0, 0); pt.Apply();
+                    RenderTexture.active = pa; RenderTexture.ReleaseTemporary(prt);
+                    Directory.CreateDirectory("/workspace/forge-fix-round/v25k");
+                    File.WriteAllBytes("/workspace/forge-fix-round/v25k/preview_thumb.png", pt.EncodeToPNG());
+                    UnityEngine.Object.DestroyImmediate(pt);
+                }
+            }
+            catch (Exception e) { Info("v25k preview thumbnail failed: " + e.Message); }
+        }
 
         private static void Finish()
         {

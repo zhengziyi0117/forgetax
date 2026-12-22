@@ -304,6 +304,9 @@ namespace ForgeTax.Workshop
                 ? RelicModelLibrary.InstantiateGhostItem(id, _pivot, 0.32f)
                 : RelicModelLibrary.InstantiateRelic(id, _pivot, 0.32f);
             if (inst == null) return null;
+            // v25 review 70c4646: the preview camera looks at the iron_comb from its local -Z side (its back),
+            // which shows it left-right mirrored. Turn it so the card preview matches the icon.
+            if (!isGhost) RelicModelLibrary.FaceIronCombToShelfViewer(inst, id);
 
             // Center cleanly inside the preview studio frame
             if (RelicModelLibrary.TryComputeWorldBounds(inst, out Bounds b))
