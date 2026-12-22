@@ -545,6 +545,7 @@ namespace ForgeTax.Editor
 
             RunV23TrackAChecks(ctrl, engine, camRig, anvilVis, rackSt);
             RunV24TrackAChecks(ctrl, engine, camRig, anvilVis);
+            RunV24UnifiedContractChecks(ctrl, engine, camRig, hud, anvilVis);
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
@@ -1359,6 +1360,242 @@ namespace ForgeTax.Editor
                 Debug.Log($"[V24Shots] Saved {outPath} ({jpg.Length / 1024} KB)");
             }
             ctrl.CodexPreview.ReleaseResources();
+
+            mainCam.targetTexture = null;
+            hudCanvas.renderMode = origMode;
+            hudCanvas.worldCamera = origCam;
+            hudCanvas.planeDistance = origPlane;
+            UnityEngine.Object.DestroyImmediate(rt);
+        }
+
+        #endregion
+
+
+        #region v24 Unified Track A + Track B Contract Checks & Screenshots
+
+        private static void RunV24UnifiedContractChecks(
+            ForgeGameController ctrl,
+            ForgeEngine engine,
+            WorkshopCameraRig camRig,
+            MinimalHudController hud,
+            AnvilSwordVisual anvilVis)
+        {
+            Log.AppendLine("\n--- v24 Unified Track A + Track B Contract Checks ---");
+            ctrl.EnsureTrackAComponents();
+            ctrl.RefreshAll(); // wires Track B contracts
+
+            // 1. Track B menu/codex contract directly wired (no reflection)
+            Check(ctrl.IsTrackBMenuContractWired, "v24U Track B main-menu/codex contract events wired on MinimalHudController");
+            Check(!ctrl.IsMainMenuOrCodexOpen, "v24U main menu / codex closed during gameplay probe");
+
+            bool opened = ctrl.OpenMainMenuOverlay();
+            MainMenuOverlay menu = hud.GetComponent<MainMenuOverlay>();
+            Check(opened && menu != null && menu.IsOpen, "v24U OpenMainMenuOverlay shows Track B MainMenuOverlay");
+            Check(hud.IsMainMenuOrCodexOpen && ctrl.IsMainMenuOrCodexOpen && ctrl.HasBlockingModalOpen(),
+                "v24U main menu open => HUD + controller report modal open (world input locked)");
+            Check(camRig.IsTitleOrbitMode, "v24U SetTitleOrbitMode(true) active while main menu shown");
+
+            SwordCodexOverlay codex = hud.GetComponent<SwordCodexOverlay>();
+            Check(codex != null, "v24U SwordCodexOverlay instance created (codex callbacks bound)");
+            if (codex != null)
+            {
+                ctrl.CodexStore.RecordFormDirect("worn_sword", 2, 320, 1, saveImmediately: true);
+                hud.RefreshCodexProgress(ctrl.CodexStore.UnlockedCount, ctrl.CodexStore.TotalCount);
+                codex.Show(ctrl.CodexStore.UnlockedCount, ctrl.CodexStore.TotalCount);
+                Texture previewTex = ctrl.CodexPreview.PreviewTexture;
+                Check(codex.IsOpen && hud.IsMainMenuOrCodexOpen, "v24U SwordCodexOverlay opens and counts as blocking overlay");
+                Check(previewTex != null && previewTex.width == 512 && previewTex.height == 512 && ctrl.CodexPreview.IsActive,
+                    "v24U Codex shows live 512x512 SwordCodexPreviewRig RenderTexture");
+            }
+
+            ctrl.ContinueGameFromMainMenu();
+            Check(!hud.IsMainMenuOrCodexOpen && !ctrl.IsMainMenuOrCodexOpen && (menu == null || !menu.IsOpen) && (codex == null || !codex.IsOpen),
+                "v24U ContinueGameFromMainMenu closes main menu + codex");
+            Check(!camRig.IsTitleOrbitMode, "v24U SetTitleOrbitMode(false) restored after continue");
+            Check(!ctrl.CodexPreview.IsActive, "v24U codex preview camera disabled after closing menu");
+
+            // 2. Return to main menu keeps codex progress
+            int unlockedBefore = ctrl.CodexStore.UnlockedCount;
+            ctrl.ReturnToMainMenu();
+            Check(hud.IsMainMenuOrCodexOpen && camRig.IsTitleOrbitMode, "v24U ReturnToMainMenu reopens title screen + orbit");
+            ctrl.ContinueGameFromMainMenu();
+            Check(ctrl.CodexStore.UnlockedCount >= unlockedBefore && !camRig.IsTitleOrbitMode, "v24U return/continue keeps codex progress and orbit off");
+
+            // 3. FloorSword contextual pickup end-to-end (Track B bottom button -> controller)
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
+            ctrl.OnPickUpSwordFromRack(0);
+            Sword fs = engine.GetSelectedSword();
+            int fsId = fs != null ? fs.Id : -1;
+            ctrl.OnDropSwordToFloorClicked(new Vector3(-0.8f, 0f, -0.55f));
+            WorkshopInteractable fwi = ctrl.FloorSwords.GetInteractable(fsId);
+            Check(fwi != null && fwi.kind == InteractableKind.FloorSword, "v24U floor sword placed for contextual pickup");
+            ctrl.SetContextualTargetsForTest(fwi, fwi);
+            Check(hud.primaryActionButton != null && hud.primaryActionButton.gameObject.activeInHierarchy
+                  && hud.primaryActionLabel != null && hud.primaryActionLabel.text.Contains(ForgeUiText.PickUpFloorSword),
+                $"v24U Track B bottom contextual button shows 捡起剑 (label='{hud.primaryActionLabel?.text}')");
+            if (hud.primaryActionButton != null) hud.primaryActionButton.onClick.Invoke();
+            Check(ctrl.FloorSwords.Count == 0 && ctrl.SwordLocation == SwordCarryLocation.InPlayerHand,
+                "v24U pressing contextual 捡起剑 picks the floor sword into hand end-to-end");
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
+        }
+
+        [MenuItem("ForgeTax/Verify/Capture v24 Unified Shots")]
+        public static void CaptureV24UnifiedShots()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            const int W = 1600;
+            const int H = 720;
+            const string shotDir = "/workspace/forge-fix-round/v24_unified_shots";
+            Directory.CreateDirectory(shotDir);
+
+            Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
+            ForgeGameController ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>(true);
+            MinimalHudController hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>(true);
+            WorkshopCameraRig camRig = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true);
+            AnvilSwordVisual anvilVis = UnityEngine.Object.FindObjectOfType<AnvilSwordVisual>(true);
+            Camera mainCam = Camera.main ?? UnityEngine.Object.FindObjectOfType<Camera>();
+            if (hudCanvas == null || ctrl == null || hud == null || camRig == null || anvilVis == null || mainCam == null)
+                throw new Exception("[V24Unified] Missing core scene components");
+
+            var origMode = hudCanvas.renderMode;
+            var origCam = hudCanvas.worldCamera;
+            var origPlane = hudCanvas.planeDistance;
+
+            RenderTexture rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            rt.antiAliasing = 4;
+            mainCam.targetTexture = rt;
+            mainCam.aspect = (float)W / H;
+            hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+            hudCanvas.worldCamera = mainCam;
+            hudCanvas.planeDistance = 0.45f;
+
+            void Snap(string fileName)
+            {
+                Canvas.ForceUpdateCanvases();
+                mainCam.Render();
+                RenderTexture prev = RenderTexture.active;
+                RenderTexture.active = rt;
+                Texture2D tex = new Texture2D(W, H, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
+                tex.Apply();
+                RenderTexture.active = prev;
+                byte[] jpg = tex.EncodeToJPG(84);
+                UnityEngine.Object.DestroyImmediate(tex);
+                string outPath = Path.Combine(shotDir, fileName);
+                File.WriteAllBytes(outPath, jpg);
+                Debug.Log($"[V24Unified] Saved {outPath} ({jpg.Length / 1024} KB)");
+            }
+
+            var engine = new ForgeEngine(new SystemRng(42));
+            hud.Bind(ctrl);
+            hud.ApplySafeArea();
+            ctrl.InitializeForProbe(engine);
+            ctrl.RefreshAll();
+
+            // Shot 1: Main menu over 3D workshop orbit
+            ctrl.OpenMainMenuOverlay();
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            Snap("01_main_menu_3d_orbit.jpg");
+
+            // Shot 2: 78-sword codex with live 512x512 3D preview
+            foreach (var f in SwordForms.All)
+            {
+                if (f != null) ctrl.CodexStore.RecordFormDirect(f.Id, Mathf.Max(1, f.GradeMin + 2), 1200 + f.GradeMin * 350, 3, false);
+            }
+            ctrl.CodexStore.FlushSave();
+            hud.RefreshCodexProgress(ctrl.CodexStore.UnlockedCount, ctrl.CodexStore.TotalCount);
+            SwordCodexOverlay codex = SwordCodexOverlay.EnsureOn(hud);
+            hud.GetComponent<MainMenuOverlay>()?.Hide();
+            codex.Show(ctrl.CodexStore.UnlockedCount, ctrl.CodexStore.TotalCount);
+            Snap("02_codex_78_3d_preview.jpg");
+            codex.Hide();
+            ctrl.ContinueGameFromMainMenu();
+
+            // Shot 3: Redesigned relic panel (equipped 8-slot drawer)
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            camRig.ResetToSpawn(0f, 6f);
+            RelicPanelOverlay relic = RelicPanelOverlay.EnsureOn(hud);
+            relic.Bind(ctrl);
+            relic.OpenEquippedDrawer();
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("03_relic_panel_8slots.jpg");
+            relic.Close();
+
+            // Shot 4: FP hammer impact with 6-digit gold top bar + clean menu button + forge button
+            ctrl.OnPickUpSwordFromRack(0);
+            Sword anvilSw = engine.GetSelectedSword();
+            if (anvilSw != null) { anvilSw.Level = 10; anvilSw.PeakLevel = 10; }
+            ctrl.OnPlaceSwordOnAnvil();
+            engine.State.Gold = 122413;
+            ctrl.RefreshAll();
+            camRig.transform.position = new Vector3(-0.74f, 1.56f, 1.15f);
+            camRig.SetYawPitchImmediate(0f, 24.5f);
+            ctrl.UpdateFirstPersonHammerEquipState(immediate: true);
+            ctrl.FirstPersonHammer.SetPoseForScreenshot(true, 1f);
+            anvilVis.SetStaticHammerVisible(false);
+            WorkshopInteractable anvilWi = null;
+            foreach (var wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>(true))
+            {
+                if (wi != null && wi.kind == InteractableKind.Anvil) { anvilWi = wi; break; }
+            }
+            ctrl.SetContextualTargetsForTest(anvilWi, anvilWi);
+            hud.SetContextualTarget(anvilWi, anvilWi, engine);
+            hud.Refresh(engine, camRig.CurrentStation);
+            GameObject tempVfxGo = null;
+            if (ForgeVfxManager.Instance == null)
+            {
+                tempVfxGo = new GameObject("TempForgeVfxForV24UnifiedShot");
+                tempVfxGo.AddComponent<ForgeVfxManager>();
+            }
+            if (ForgeVfxManager.Instance != null)
+            {
+                ForgeVfxManager.Instance.PlayHammerStrike(ForgeVfxManager.Instance.DefaultHitPosition, StrikeOutcome.GreatSuccess, 12);
+                foreach (var ps in ForgeVfxManager.Instance.GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    ps.Simulate(0.065f, true, true);
+                }
+            }
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Snap("04_fp_hammer_strike_hud.jpg");
+            if (tempVfxGo != null) UnityEngine.Object.DestroyImmediate(tempVfxGo);
+            ctrl.FirstPersonHammer.SetPoseForScreenshot(false, 0f);
+            anvilVis.SetStaticHammerVisible(true);
+
+            // Shot 5: Floor swords aimed from steep pitch with hover highlight + contextual 捡起剑 button
+            ctrl.OnRestartRunClicked();
+            ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
+            if (hud.fadeOverlayImage != null) hud.fadeOverlayImage.gameObject.SetActive(false);
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
+            Vector3[] spots = { new Vector3(-0.80f, 0f, -0.55f), new Vector3(-0.22f, 0f, -0.78f), new Vector3(-1.35f, 0f, -0.88f) };
+            int[] lvs = { 0, 6, 15 };
+            int firstFloorId = -1;
+            for (int i = 0; i < spots.Length; i++)
+            {
+                ctrl.OnPickUpSwordFromRack(0);
+                Sword s = engine.GetSelectedSword();
+                if (s != null)
+                {
+                    s.Level = lvs[i];
+                    s.PeakLevel = lvs[i];
+                    if (firstFloorId < 0) firstFloorId = s.Id;
+                }
+                ctrl.OnDropSwordToFloorClicked(spots[i]);
+            }
+            camRig.transform.position = new Vector3(-0.72f, 1.66f, 0.35f);
+            camRig.LookAtWorldPointImmediate(new Vector3(-0.80f, 0.42f, -0.55f));
+            WorkshopInteractable aimedFloor = ctrl.FloorSwords.GetInteractable(firstFloorId);
+            ctrl.SetContextualTargetsForTest(aimedFloor, aimedFloor);
+            hud.Refresh(engine, camRig.CurrentStation);
+            hud.SetContextualTarget(aimedFloor, aimedFloor, engine);
+            if (hud.toastText != null) hud.toastText.gameObject.SetActive(false);
+            Debug.Log($"[V24Unified] shot5 pitch={camRig.Pitch:F1} primary='{hud.primaryActionLabel?.text}' active={hud.primaryActionButton?.gameObject.activeInHierarchy}");
+            Snap("05_floor_sword_pickup_hud.jpg");
+            ctrl.FloorSwords.ClearAll(clearPrefs: true);
 
             mainCam.targetTexture = null;
             hudCanvas.renderMode = origMode;
