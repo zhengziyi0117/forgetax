@@ -131,7 +131,8 @@ namespace ForgeTax.Editor
                 scenes = new[] { MainScenePath },
                 locationPathName = outputPath,
                 target = BuildTarget.Android,
-                options = BuildOptions.None
+                options = BuildOptions.None,
+                extraScriptingDefines = new[] { highProfile ? "FORGETAX_APP_HIGH" : "FORGETAX_FORCE_WECHAT_LITE" }
             };
 
             Debug.Log($"[ForgeBuildTool] Starting Android build: profile={(highProfile ? "AppHigh" : "WeChatLite")}, aab={buildAppBundle}, out={outputPath}");
@@ -176,9 +177,6 @@ namespace ForgeTax.Editor
             PlayerSettings.SetAdditionalIl2CppArgs("--linker-flags=\"-Wl,-z,max-page-size=16384\"");
             PlayerSettings.stripEngineCode = true;
             PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Low);
-
-            string defines = highProfile ? "FORGETAX_APP_HIGH" : "FORGETAX_FORCE_WECHAT_LITE";
-            PlayerSettings.SetScriptingDefineSymbolsForGroup(BuildTargetGroup.Android, defines);
 
             EnsureUrpRendererAndPipelines(highProfile);
 
