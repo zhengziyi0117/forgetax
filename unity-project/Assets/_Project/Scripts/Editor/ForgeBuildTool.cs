@@ -1,11 +1,13 @@
 using System;
 using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
 using ForgeTax.UI;
 using ForgeTax.Workshop;
 
@@ -157,10 +159,8 @@ namespace ForgeTax.Editor
             PlayerSettings.companyName = "ForgeTax";
             PlayerSettings.productName = "铁匠造剑铺";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidPackageId);
-            PlayerSettings.bundleVersion = "0.27.2";
-            PlayerSettings.Android.bundleVersionCode = 3;
-            PlayerSettings.bundleVersion = "0.27.1";
-            PlayerSettings.Android.bundleVersionCode = 2;
+            PlayerSettings.bundleVersion = "0.27.3";
+            PlayerSettings.Android.bundleVersionCode = 4;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -283,6 +283,53 @@ namespace ForgeTax.Editor
                 }
             }
             return fallback;
+        }
+    }
+
+    /// <summary>
+    /// Strips WeChat Mini Game runtime-only components (e.g. WXTouchInputOverride) and any
+    /// broken/missing-script behaviours from exported scenes on non-WebGL player builds.
+    /// Does NOT modify WorkshopMain.unity on disk and does NOT affect WebGL/WeChat builds.
+    /// </summary>
+    public sealed class AndroidSceneStripper : IProcessSceneWithReport
+    {
+        public int callbackOrder => 0;
+
+        public void OnProcessScene(Scene scene, BuildReport report)
+        {
+            if (report == null || report.summary.platform == BuildTarget.WebGL)
+            {
+                return;
+            }
+
+            int removedWx = 0;
+            int removedMissing = 0;
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int r = 0; r < roots.Length; r++)
+            {
+                Transform[] all = roots[r].GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    GameObject go = all[i].gameObject;
+                    removedMissing += GameObjectUtility.RemoveMonoBehavioursWithMissingScript(go);
+
+                    Component[] comps = go.GetComponents<Component>();
+                    for (int c = comps.Length - 1; c >= 0; c--)
+                    {
+                        Component comp = comps[c];
+                        if (comp == null) continue;
+                        Type t = comp.GetType();
+                        string ns = t.Namespace ?? string.Empty;
+                        if (t.Name == "WXTouchInputOverride" || ns.StartsWith("WeChatWASM", StringComparison.Ordinal))
+                        {
+                            UnityEngine.Object.DestroyImmediate(comp);
+                            removedWx++;
+                        }
+                    }
+                }
+            }
+
+            Debug.Log($"[AndroidSceneStripper] Processed '{scene.name}' for {report.summary.platform}: removedWx={removedWx}, removedMissing={removedMissing}");
         }
     }
 }
