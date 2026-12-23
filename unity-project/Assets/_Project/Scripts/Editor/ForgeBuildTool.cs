@@ -107,16 +107,6 @@ namespace ForgeTax.Editor
                 return BuildResult.Failed;
             }
 
-            // Hard pre-build gate: ensure core MonoBehaviours are attached in WorkshopMain.unity (no broken script GUIDs)
-            EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
-            if (UnityEngine.Object.FindObjectOfType<ForgeGameController>(true) == null
-                || UnityEngine.Object.FindObjectOfType<MinimalHudController>(true) == null
-                || UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true) == null)
-            {
-                Debug.LogError("[ForgeBuildTool] Pre-build gate FAILED: missing core script(s) in " + MainScenePath);
-                return BuildResult.Failed;
-            }
-
             EditorUserBuildSettings.buildAppBundle = buildAppBundle;
             EditorUserBuildSettings.androidBuildSystem = AndroidBuildSystem.Gradle;
 
@@ -303,6 +293,9 @@ namespace ForgeTax.Editor
             int removedWx = 0;
             int removedMissing = 0;
             int reboundFeedback = 0;
+            bool hasGameController = false;
+            bool hasHud = false;
+            bool hasCameraRig = false;
             GameObject[] roots = scene.GetRootGameObjects();
             for (int r = 0; r < roots.Length; r++)
             {
@@ -317,6 +310,9 @@ namespace ForgeTax.Editor
                     {
                         Component comp = comps[c];
                         if (comp == null) continue;
+                        if (comp is ForgeGameController) { hasGameController = true; continue; }
+                        if (comp is MinimalHudController) { hasHud = true; continue; }
+                        if (comp is WorkshopCameraRig) { hasCameraRig = true; continue; }
                         if (comp is ButtonPressFeedback oldFeedback)
                         {
                             float scale = oldFeedback.pressedScale > 0f ? oldFeedback.pressedScale : 0.94f;
@@ -336,6 +332,16 @@ namespace ForgeTax.Editor
                             removedWx++;
                         }
                     }
+                }
+            }
+
+            if (scene.path == "Assets/_Project/Scenes/WorkshopMain.unity" || scene.name == "WorkshopMain")
+            {
+                if (!hasGameController || !hasHud || !hasCameraRig)
+                {
+                    throw new BuildFailedException(
+                        $"[AndroidSceneStripper] Pre-build gate FAILED: missing core script(s) in {scene.path} " +
+                        $"(ForgeGameController={hasGameController}, MinimalHudController={hasHud}, WorkshopCameraRig={hasCameraRig})");
                 }
             }
 
