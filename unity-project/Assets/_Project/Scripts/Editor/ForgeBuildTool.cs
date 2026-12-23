@@ -159,8 +159,8 @@ namespace ForgeTax.Editor
             PlayerSettings.companyName = "ForgeTax";
             PlayerSettings.productName = "铁匠造剑铺";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidPackageId);
-            PlayerSettings.bundleVersion = "0.27.3";
-            PlayerSettings.Android.bundleVersionCode = 4;
+            PlayerSettings.bundleVersion = "0.27.4";
+            PlayerSettings.Android.bundleVersionCode = 5;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -304,6 +304,7 @@ namespace ForgeTax.Editor
 
             int removedWx = 0;
             int removedMissing = 0;
+            int reboundFeedback = 0;
             GameObject[] roots = scene.GetRootGameObjects();
             for (int r = 0; r < roots.Length; r++)
             {
@@ -318,6 +319,17 @@ namespace ForgeTax.Editor
                     {
                         Component comp = comps[c];
                         if (comp == null) continue;
+                        if (comp is ButtonPressFeedback oldFeedback)
+                        {
+                            float scale = oldFeedback.pressedScale > 0f ? oldFeedback.pressedScale : 0.94f;
+                            bool wasEnabled = oldFeedback.enabled;
+                            UnityEngine.Object.DestroyImmediate(oldFeedback);
+                            ButtonPressFeedback fresh = go.AddComponent<ButtonPressFeedback>();
+                            fresh.pressedScale = scale;
+                            fresh.enabled = wasEnabled;
+                            reboundFeedback++;
+                            continue;
+                        }
                         Type t = comp.GetType();
                         string ns = t.Namespace ?? string.Empty;
                         if (t.Name == "WXTouchInputOverride" || ns.StartsWith("WeChatWASM", StringComparison.Ordinal))
@@ -329,7 +341,7 @@ namespace ForgeTax.Editor
                 }
             }
 
-            Debug.Log($"[AndroidSceneStripper] Processed '{scene.name}' for {report.summary.platform}: removedWx={removedWx}, removedMissing={removedMissing}");
+            Debug.Log($"[AndroidSceneStripper] Processed '{scene.name}' for {report.summary.platform}: removedWx={removedWx}, removedMissing={removedMissing}, reboundFeedback={reboundFeedback}");
         }
     }
 }

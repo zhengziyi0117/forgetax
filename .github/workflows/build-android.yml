@@ -93,6 +93,124 @@ jobs:
           print("All native .so libraries are 16 KB aligned (>= 0x4000)!")
           PY
 
+      - name: Verify level0 scene serialization integrity
+        run: |
+          python3 - <<'PY'
+          import glob, struct, sys, zipfile
+          from collections import defaultdict
+
+          apks = sorted(glob.glob("builds/Android/*.apk"))
+          assert apks, "No APK found in builds/Android/"
+
+          def read_aligned_str(buf, off, e="<"):
+              n = struct.unpack_from(e + "I", buf, off)[0]; off += 4
+              s = buf[off:off+n].decode("utf-8", "replace"); off += n
+              if n % 4 != 0: off += (4 - (n % 4))
+              return s, off
+
+          def parse_sf(data):
+              endian = data[16]
+              e = "<" if endian == 0 else ">"
+              meta_sz, file_sz, data_off, unk = struct.unpack_from(">IQQQ", data, 20)
+              pos = 48
+              end_str = data.index(b"\x00", pos)
+              pos = end_str + 1 + 4 + 1
+              type_count = struct.unpack_from(e + "I", data, pos)[0]; pos += 4
+              types = []
+              for i in range(type_count):
+                  cid = struct.unpack_from(e + "i", data, pos)[0]; pos += 4
+                  is_stripped = data[pos]; pos += 1
+                  sidx = struct.unpack_from(e + "h", data, pos)[0]; pos += 2
+                  if cid == 114 or sidx >= 0:
+                      pos += 16
+                  pos += 16
+                  types.append((i, cid, is_stripped, sidx))
+              obj_count = struct.unpack_from(e + "I", data, pos)[0]; pos += 4
+              objs = []
+              for i in range(obj_count):
+                  if pos % 4 != 0:
+                      pos += (4 - (pos % 4))
+                  pid, bstart, bsz, tid = struct.unpack_from(e + "qQIi", data, pos); pos += 24
+                  objs.append((pid, bstart, bsz, tid))
+              script_count = struct.unpack_from(e + "I", data, pos)[0]; pos += 4
+              scripts = []
+              for i in range(script_count):
+                  fi = struct.unpack_from(e + "i", data, pos)[0]; pos += 4
+                  if pos % 4 != 0:
+                      pos += (4 - (pos % 4))
+                  li = struct.unpack_from(e + "q", data, pos)[0]; pos += 8
+                  scripts.append((fi, li))
+              ext_count = struct.unpack_from(e + "I", data, pos)[0]; pos += 4
+              exts = []
+              for i in range(ext_count):
+                  pos = data.index(b"\x00", pos) + 1 + 16 + 4
+                  end_e = data.index(b"\x00", pos)
+                  exts.append(data[pos:end_e].decode("utf-8", "replace"))
+                  pos = end_e + 1
+              return data_off, types, objs, scripts, exts, e
+
+          errors = []
+          for apk in apks:
+              with zipfile.ZipFile(apk) as z:
+                  lvl = z.read("assets/bin/Data/level0")
+                  ggm_splits = sorted(
+                      [n for n in z.namelist() if n.startswith("assets/bin/Data/globalgamemanagers.assets.split")],
+                      key=lambda s: int(s.rsplit(".split", 1)[1]),
+                  )
+                  ggm_raw = b"".join(z.read(s) for s in ggm_splits) if ggm_splits else z.read("assets/bin/Data/globalgamemanagers.assets")
+
+              ggm_doff, ggm_types, ggm_objs, _, _, ggm_e = parse_sf(ggm_raw)
+              monoscripts = {}
+              for pid, bstart, bsz, tid in ggm_objs:
+                  if ggm_types[tid][1] == 115:
+                      off = ggm_doff + bstart
+                      _, off = read_aligned_str(ggm_raw, off, ggm_e)
+                      off += 4 + 16
+                      cls_name, off = read_aligned_str(ggm_raw, off, ggm_e)
+                      ns_name, off = read_aligned_str(ggm_raw, off, ggm_e)
+                      asm_name, off = read_aligned_str(ggm_raw, off, ggm_e)
+                      monoscripts[pid] = f"{asm_name}::{ns_name}.{cls_name}" if ns_name else f"{asm_name}::{cls_name}"
+
+              data_off, types, objs, scripts, exts, e = parse_sf(lvl)
+              print(f"{apk} :: level0 obj_count={len(objs)} script_count={len(scripts)}")
+
+              for idx, (fi, li) in enumerate(scripts):
+                  if fi == 0:
+                      errors.append(f"{apk}: local embedded MonoScript in level0 script[{idx}] pathID={li}")
+
+              by_type = defaultdict(list)
+              for pid, bstart, bsz, tid in objs:
+                  _, cid, _, sidx = types[tid]
+                  if cid == 114:
+                      off = data_off + bstart
+                      sc_fid, sc_pid = struct.unpack_from(e + "iq", lvl, off + 16)
+                      if sc_fid == 0 and sc_pid == 0:
+                          errors.append(f"{apk}: NULL m_Script on level0 pid={pid}")
+                      if not (0 <= sidx < len(scripts)):
+                          errors.append(f"{apk}: invalid script_type_idx={sidx} on level0 pid={pid}")
+                      else:
+                          exp_fid, exp_pid = scripts[sidx]
+                          if (sc_fid, sc_pid) != (exp_fid, exp_pid):
+                              errors.append(f"{apk}: m_Script mismatch on pid={pid}: actual=({sc_fid},{sc_pid}) expected=({exp_fid},{exp_pid})")
+                      by_type[(tid, sidx)].append(bsz)
+
+              for (tid, sidx), sizes in sorted(by_type.items()):
+                  sname = "UNKNOWN"
+                  if 0 <= sidx < len(scripts):
+                      fi, li = scripts[sidx]
+                      sname = monoscripts.get(li, f"({fi},{li})")
+                  print(f"  type={tid:2d} s_idx={sidx:2d} count={len(sizes):3d} sizes={min(sizes)}..{max(sizes)} -> {sname}")
+                  if "ButtonPressFeedback" in sname and min(sizes) < 36:
+                      errors.append(f"{apk}: truncated ButtonPressFeedback size min={min(sizes)} < 36")
+
+          if errors:
+              print("ERROR: level0 serialization integrity check FAILED:", file=sys.stderr)
+              for err in errors:
+                  print("  -", err, file=sys.stderr)
+              sys.exit(1)
+          print("level0 scene serialization integrity check PASSED!")
+          PY
+
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
