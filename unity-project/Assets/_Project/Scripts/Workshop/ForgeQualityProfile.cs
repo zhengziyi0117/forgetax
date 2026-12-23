@@ -60,7 +60,7 @@ namespace ForgeTax.Workshop
             }
             _initialized = true;
 
-            _litePipeline = QualitySettings.renderPipeline;
+            _litePipeline = QualitySettings.renderPipeline != null ? QualitySettings.renderPipeline : GraphicsSettings.defaultRenderPipeline;
             _highPipeline = Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh");
 
             ForgeVisualProfile target = GetPlatformDefaultProfile();
@@ -90,7 +90,7 @@ namespace ForgeTax.Workshop
             if (!_initialized)
             {
                 _initialized = true;
-                _litePipeline = QualitySettings.renderPipeline;
+                _litePipeline = QualitySettings.renderPipeline != null ? QualitySettings.renderPipeline : GraphicsSettings.defaultRenderPipeline;
                 _highPipeline = Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh");
             }
 

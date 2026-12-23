@@ -5,6 +5,9 @@ using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using ForgeTax.UI;
+using ForgeTax.Workshop;
 
 namespace ForgeTax.Editor
 {
@@ -19,6 +22,7 @@ namespace ForgeTax.Editor
         private const string AppIconPath = "Assets/_Project/Textures/UI/AppIcon_512.png";
         private const string HighUrpPath = "Assets/_Project/Resources/Settings/ForgeTax_URP_AppHigh.asset";
         private const string LiteUrpPath = "Assets/_Project/Settings/ForgeTax_URP_Asset.asset";
+        private const string RendererDataPath = "Assets/_Project/Settings/ForgeTax_URP_Renderer.asset";
         private const string AndroidPackageId = "com.forgetax.blacksmith";
 
         [MenuItem("ForgeTax/Build/Sync Android & Build Settings")]
@@ -85,6 +89,24 @@ namespace ForgeTax.Editor
             }
 
             ApplyCommonAndroidSettings(highProfile);
+
+            // Hard pre-build gate: ensure URP Default Renderer is valid (prevents instant post-splash crash)
+            if (!(GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset activeUrp) || activeUrp.scriptableRendererData == null)
+            {
+                Debug.LogError("[ForgeBuildTool] Pre-build gate FAILED: active URP asset or its scriptableRendererData is null.");
+                return BuildResult.Failed;
+            }
+
+            // Hard pre-build gate: ensure core MonoBehaviours are attached in WorkshopMain.unity (no broken script GUIDs)
+            EditorSceneManager.OpenScene(MainScenePath, OpenSceneMode.Single);
+            if (UnityEngine.Object.FindObjectOfType<ForgeGameController>(true) == null
+                || UnityEngine.Object.FindObjectOfType<MinimalHudController>(true) == null
+                || UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true) == null)
+            {
+                Debug.LogError("[ForgeBuildTool] Pre-build gate FAILED: missing core script(s) in " + MainScenePath);
+                return BuildResult.Failed;
+            }
+
             EditorUserBuildSettings.buildAppBundle = buildAppBundle;
             EditorUserBuildSettings.androidBuildSystem = AndroidBuildSystem.Gradle;
 
@@ -127,6 +149,8 @@ namespace ForgeTax.Editor
             PlayerSettings.companyName = "ForgeTax";
             PlayerSettings.productName = "铁匠造剑铺";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidPackageId);
+            PlayerSettings.bundleVersion = "0.27.2";
+            PlayerSettings.Android.bundleVersionCode = 3;
             PlayerSettings.bundleVersion = "0.27.1";
             PlayerSettings.Android.bundleVersionCode = 2;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
@@ -140,7 +164,7 @@ namespace ForgeTax.Editor
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
-            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3, GraphicsDeviceType.Vulkan });
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.SetAdditionalIl2CppArgs("--linker-flags=\"-Wl,-z,max-page-size=16384\"");
             PlayerSettings.stripEngineCode = true;
             PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Low);
@@ -148,12 +172,7 @@ namespace ForgeTax.Editor
             string defines = highProfile ? "FORGETAX_APP_HIGH" : "FORGETAX_FORCE_WECHAT_LITE";
             PlayerSettings.SetScriptingDefineSymbolsForGroup(BuildTargetGroup.Android, defines);
 
-            RenderPipelineAsset urp = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(highProfile ? HighUrpPath : LiteUrpPath);
-            if (urp != null)
-            {
-                GraphicsSettings.defaultRenderPipeline = urp;
-                QualitySettings.renderPipeline = urp;
-            }
+            EnsureUrpRendererAndPipelines(highProfile);
 
             Texture2D icon = AssetDatabase.LoadAssetAtPath<Texture2D>(AppIconPath);
             if (icon != null)
@@ -168,6 +187,81 @@ namespace ForgeTax.Editor
             }
 
             AssetDatabase.SaveAssets();
+        }
+
+        private static void EnsureUrpRendererAndPipelines(bool highProfile)
+        {
+            const string urpPkgPath = "Packages/com.unity.render-pipelines.universal";
+
+            UniversalRendererData rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(RendererDataPath);
+            if (rendererData == null)
+            {
+                string dir = Path.GetDirectoryName(RendererDataPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
+                rendererData.name = "ForgeTax_URP_Renderer";
+                ResourceReloader.TryReloadAllNullIn(rendererData, urpPkgPath);
+                AssetDatabase.CreateAsset(rendererData, RendererDataPath);
+                Debug.Log("[ForgeBuildTool] Created missing UniversalRendererData: " + RendererDataPath);
+            }
+            else
+            {
+                ResourceReloader.TryReloadAllNullIn(rendererData, urpPkgPath);
+                EditorUtility.SetDirty(rendererData);
+            }
+
+            UniversalRenderPipelineAsset liteUrp = RepairUrpPipelineAsset(LiteUrpPath, rendererData, urpPkgPath);
+            UniversalRenderPipelineAsset highUrp = RepairUrpPipelineAsset(HighUrpPath, rendererData, urpPkgPath);
+            UniversalRenderPipelineAsset chosen = highProfile ? (highUrp ?? liteUrp) : (liteUrp ?? highUrp);
+
+            if (chosen != null)
+            {
+                GraphicsSettings.defaultRenderPipeline = chosen;
+                int prevLevel = QualitySettings.GetQualityLevel();
+                int count = QualitySettings.names != null ? QualitySettings.names.Length : 0;
+                for (int i = 0; i < count; i++)
+                {
+                    QualitySettings.SetQualityLevel(i, applyExpensiveChanges: false);
+                    QualitySettings.renderPipeline = chosen;
+                }
+                if (count > 0 && prevLevel >= 0 && prevLevel < count)
+                {
+                    QualitySettings.SetQualityLevel(prevLevel, applyExpensiveChanges: false);
+                }
+                QualitySettings.renderPipeline = chosen;
+            }
+        }
+
+        private static UniversalRenderPipelineAsset RepairUrpPipelineAsset(
+            string assetPath,
+            UniversalRendererData rendererData,
+            string urpPkgPath)
+        {
+            UniversalRenderPipelineAsset urp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(assetPath);
+            if (urp == null)
+            {
+                Debug.LogWarning("[ForgeBuildTool] URP asset not found at: " + assetPath);
+                return null;
+            }
+
+            var so = new SerializedObject(urp);
+            SerializedProperty listProp = so.FindProperty("m_RendererDataList");
+            if (listProp != null)
+            {
+                if (listProp.arraySize == 0) listProp.arraySize = 1;
+                SerializedProperty elem0 = listProp.GetArrayElementAtIndex(0);
+                if (elem0 != null && elem0.objectReferenceValue == null)
+                {
+                    elem0.objectReferenceValue = rendererData;
+                }
+            }
+            SerializedProperty defIdx = so.FindProperty("m_DefaultRendererIndex");
+            if (defIdx != null) defIdx.intValue = 0;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            ResourceReloader.TryReloadAllNullIn(urp, urpPkgPath);
+            EditorUtility.SetDirty(urp);
+            return urp;
         }
 
         private static string GetArg(string flag, string fallback)
