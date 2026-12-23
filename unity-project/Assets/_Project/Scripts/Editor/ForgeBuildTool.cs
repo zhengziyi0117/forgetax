@@ -91,9 +91,17 @@ namespace ForgeTax.Editor
             ApplyCommonAndroidSettings(highProfile);
 
             // Hard pre-build gate: ensure URP Default Renderer is valid (prevents instant post-splash crash)
-            if (!(GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset activeUrp) || activeUrp.scriptableRendererData == null)
+            if (!(GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset activeUrp))
             {
-                Debug.LogError("[ForgeBuildTool] Pre-build gate FAILED: active URP asset or its scriptableRendererData is null.");
+                Debug.LogError("[ForgeBuildTool] Pre-build gate FAILED: active URP asset is null.");
+                return BuildResult.Failed;
+            }
+            var activeUrpSo = new SerializedObject(activeUrp);
+            SerializedProperty activeRendererList = activeUrpSo.FindProperty("m_RendererDataList");
+            if (activeRendererList == null || activeRendererList.arraySize == 0
+                || activeRendererList.GetArrayElementAtIndex(0).objectReferenceValue == null)
+            {
+                Debug.LogError("[ForgeBuildTool] Pre-build gate FAILED: active URP asset m_RendererDataList[0] is null.");
                 return BuildResult.Failed;
             }
 
