@@ -1036,7 +1036,7 @@ namespace ForgeTax.Core
 
         public StrikeResult StrikeSword(int? forcedRoll = null, bool skipRescuePrompt = false, double? forcedTwinRoll = null, double? forcedOathRoll = null)
         {
-            if (State.StarterRelicChoices.Count > 0 || State.PendingShatter != null || State.GameOver || State.Boss.Active)
+            if (State.PendingShatter != null || State.GameOver || State.Boss.Active)
             {
                 return new StrikeResult { Ok = false, Reason = "当前有待处理事件" };
             }
@@ -1743,7 +1743,7 @@ namespace ForgeTax.Core
 
         public BellSettlementResult RingTributeBell()
         {
-            if (State.PendingShatter != null || State.StarterRelicChoices.Count > 0 || State.GameOver || State.Boss.Active)
+            if (State.PendingShatter != null || State.GameOver || State.Boss.Active)
             {
                 return new BellSettlementResult { Ok = false, Reason = "当前无法敲钟" };
             }

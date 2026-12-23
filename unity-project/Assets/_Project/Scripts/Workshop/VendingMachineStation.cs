@@ -74,8 +74,8 @@ namespace ForgeTax.Workshop
             }
         }
 
-        private void OnEnable() { Canvas.willRenderCanvases += RepositionVendingHoverPill; }
-        private void OnDisable() { Canvas.willRenderCanvases -= RepositionVendingHoverPill; }
+        private void OnEnable() { }
+        private void OnDisable() { }
 
         private void Awake()
         {
@@ -236,43 +236,32 @@ namespace ForgeTax.Workshop
             Renderer rr = ring.GetComponent<Renderer>();
             rr.sharedMaterial = RelicModelLibrary.GetSharedPartMaterial("brass");
             TintRenderer(rr, new Color(0.72f, 0.56f, 0.26f, 1f));
+            // Create dedicated clickable hit volume over the red refresh button so players can tap it directly.
+            Transform oldRerollHit = root.Find("VendingReroll_InteractHit");
+            if (oldRerollHit != null)
+            {
+                if (Application.isPlaying) Destroy(oldRerollHit.gameObject);
+                else DestroyImmediate(oldRerollHit.gameObject);
+            }
+            GameObject rerollHit = new GameObject("VendingReroll_InteractHit");
+            rerollHit.transform.SetParent(root, false);
+            rerollHit.transform.localPosition = new Vector3(-0.66f, 0.62f, 0.58f);
+            BoxCollider rbc = rerollHit.AddComponent<BoxCollider>();
+            rbc.size = new Vector3(0.48f, 0.48f, 0.36f);
+            WorkshopInteractable rwi = rerollHit.AddComponent<WorkshopInteractable>();
+            rwi.kind = InteractableKind.VendingReroll;
+            rwi.displayName = "刷新遗物";
+            rwi.actionHint = "点击红色按钮刷新橱窗";
         }
 
         public void RepositionVendingHoverPill()
         {
-            GameObject pill = GameObject.Find("AimPromptPill");
-            if (pill == null)
-            {
-                if (_hoverPillRect == null || !_hoverPillMoved) return;
-            }
-            if (_hoverPillRect == null && pill != null)
-            {
-                _hoverPillRect = pill.GetComponent<RectTransform>();
-                if (_hoverPillRect != null) _hoverPillBasePos = _hoverPillRect.anchoredPosition;
-            }
-            if (_hoverPillRect == null) return;
-            bool vendingHover = false;
-            if (_hoverPillRect.gameObject.activeInHierarchy)
-            {
-                ForgeGameController ctrl = FindObjectOfType<ForgeGameController>();
-                WorkshopInteractable aimed = ctrl != null ? ctrl.CurrentAimedInteractable : null;
-                vendingHover = aimed != null && (aimed.kind == InteractableKind.VendingSlot || aimed.kind == InteractableKind.VendingInsert);
-            }
-            if (vendingHover)
-            {
-                _hoverPillRect.anchoredPosition = new Vector2(_hoverPillBasePos.x, 260f); // above the display windows, clear of name/price plaques
-                _hoverPillMoved = true;
-            }
-            else if (_hoverPillMoved)
-            {
-                _hoverPillRect.anchoredPosition = _hoverPillBasePos;
-                _hoverPillMoved = false;
-            }
+            // v28: disabled — AimPromptPill placement is owned exclusively by MinimalHudController.
+            return;
         }
 
         private void Update()
         {
-            RepositionVendingHoverPill();
             if (!Application.isPlaying || !_showcaseBuilt) return;
             float deltaYaw = 18f * Time.deltaTime;
             for (int i = 0; i < PhysicalBayCount; i++)
@@ -363,13 +352,13 @@ namespace ForgeTax.Workshop
                 }
             }
 
-            // Enlarge the sword-insert hit volume slightly so mobile taps/crosshair aim feel effortless
+            // Align sword-insert hit volume strictly onto the LEFT visual sword slot (x=+0.62, matching BuildInsertGraphic).
             Transform insertHit = _vendingMachineRoot.Find("VendingInsert_InteractHit");
             if (insertHit != null)
             {
-                insertHit.localPosition = new Vector3(-0.56f, 0.64f, 0.56f);
+                insertHit.localPosition = new Vector3(0.62f, 0.60f, 0.58f);
                 BoxCollider ibc = insertHit.GetComponent<BoxCollider>();
-                if (ibc != null) ibc.size = new Vector3(0.56f, 0.42f, 0.38f);
+                if (ibc != null) ibc.size = new Vector3(0.76f, 0.62f, 0.36f);
             }
 
             // Lower-panel aligned 00 sword-coin counter (center) & refresh price (right under red button)
@@ -476,7 +465,7 @@ namespace ForgeTax.Workshop
             {
                 bool stocked = i < count;
                 SetActiveSafe(bayRoots, i, stocked);
-                SetActiveSafe(shopSlotHitVolumes, i, stocked);
+                SetActiveSafe(shopSlotHitVolumes, i, stocked && i < PhysicalBayCount);
 
                 if (i < PhysicalBayCount)
                 {

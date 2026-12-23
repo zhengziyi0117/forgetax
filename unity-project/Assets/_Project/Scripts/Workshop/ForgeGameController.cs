@@ -269,7 +269,11 @@ namespace ForgeTax.Workshop
             int total = CodexStore != null ? CodexStore.TotalCount : SwordForms.All.Length;
 
             _titleMenuActiveInternal = true;
-            if (cameraRig != null) cameraRig.SetTitleOrbitMode(true);
+            if (cameraRig != null)
+            {
+                cameraRig.ExitStationFocus();
+                cameraRig.SetTitleOrbitMode(true);
+            }
             UpdateFirstPersonHammerEquipState(immediate: true);
 
             _v24MenuWiredHud.ShowMainMenu(hasSave, day, gold, relics, unlocked, total);
@@ -355,30 +359,15 @@ namespace ForgeTax.Workshop
             if (CodexPreview == null)
                 CodexPreview = GetComponent<SwordCodexPreviewRig>() ?? gameObject.AddComponent<SwordCodexPreviewRig>();
             EnsureFirstPersonHammerRig();
-            Camera.onPreRender -= DriveModalAndHoverPolish;
-            Camera.onPreRender += DriveModalAndHoverPolish;
-            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= DriveModalAndHoverPolishSRP;
-            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += DriveModalAndHoverPolishSRP;
-            Canvas.willRenderCanvases -= DriveHoverPillPlacement;
-            Canvas.willRenderCanvases += DriveHoverPillPlacement;
         }
 
-        private void DriveHoverPillPlacement()
-        {
-            var vs = FindObjectOfType<VendingMachineStation>();
-            if (vs != null) vs.RepositionVendingHoverPill();
-            if (GhostPresence != null) GhostPresence.RepositionGhostHoverPill();
-        }
+        private static readonly Vector3 AnvilFocusPos = new Vector3(-0.74f, 1.72f, 0.95f);
 
-        private void DriveModalAndHoverPolishSRP(UnityEngine.Rendering.ScriptableRenderContext ctx, Camera c) { DriveModalAndHoverPolish(c); }
-
-        private void DriveModalAndHoverPolish(Camera c)
+        public void ExitAnvilFocusLeavingSword()
         {
-            var guard = GetComponent<ModalHudOcclusionGuard>();
-            if (guard != null) guard.ApplyNow();
-            var vs = FindObjectOfType<VendingMachineStation>();
-            if (vs != null) vs.RepositionVendingHoverPill();
-            if (GhostPresence != null) GhostPresence.RepositionGhostHoverPill();
+            StopHammering();
+            if (cameraRig != null) cameraRig.ExitStationFocus();
+            RefreshAll();
         }
 
         public FirstPersonHammerRig EnsureFirstPersonHammerRig()
@@ -409,23 +398,28 @@ namespace ForgeTax.Workshop
                 && Engine != null && Engine.GetSelectedSword() != null
                 && !IsInputLocked && !HasBlockingModalOpen())
             {
+                bool focused = cameraRig != null && cameraRig.IsStationFocused;
                 bool aimingAnvil = CurrentAimedInteractable != null && CurrentAimedInteractable.kind == InteractableKind.Anvil;
-                bool nearAnvil = false;
+                bool nearAndFacingAnvil = false;
                 if (cameraRig != null)
                 {
                     Vector3 anvilPos = _anvilHitTransform != null ? _anvilHitTransform.position : new Vector3(-0.74f, 1.0f, 2.48f);
                     Vector2 camXZ = new Vector2(cameraRig.transform.position.x, cameraRig.transform.position.z);
                     Vector2 anvilXZ = new Vector2(anvilPos.x, anvilPos.z);
-                    float dist = Vector2.Distance(camXZ, anvilXZ);
-                    float threshold = (fpHammer != null && fpHammer.IsEquipped) ? 3.2f : 3.0f;
-                    nearAnvil = dist <= threshold;
+                    Vector2 toAnvil = anvilXZ - camXZ;
+                    float dist = toAnvil.magnitude;
+                    float threshold = (fpHammer != null && fpHammer.IsEquipped) ? 2.45f : 2.25f;
+                    float yawRad = cameraRig.Yaw * Mathf.Deg2Rad;
+                    Vector2 lookXZ = new Vector2(Mathf.Sin(yawRad), Mathf.Cos(yawRad));
+                    float dot = dist > 0.01f ? Vector2.Dot(lookXZ, toAnvil / dist) : 1f;
+                    nearAndFacingAnvil = dist <= threshold && dot >= 0.65f;
                 }
                 else
                 {
-                    nearAnvil = true;
+                    nearAndFacingAnvil = true;
                 }
 
-                shouldEquip = nearAnvil || aimingAnvil;
+                shouldEquip = focused || nearAndFacingAnvil || aimingAnvil;
             }
 
             if (fpHammer != null)
@@ -515,6 +509,17 @@ namespace ForgeTax.Workshop
 
             GameObject bell = GameObject.Find("TributeBell");
             _tributeBellTransform = bell != null ? bell.transform : null;
+            if (bell != null)
+            {
+                BoxCollider bbc = bell.GetComponent<BoxCollider>();
+                if (bbc != null)
+                {
+                    bbc.size = new Vector3(
+                        Mathf.Max(bbc.size.x, 0.62f),
+                        Mathf.Max(bbc.size.y, 0.50f),
+                        Mathf.Max(bbc.size.z, 0.62f));
+                }
+            }
 
             _swordHeatVfx = FindObjectOfType<SwordHeatVfx>(true);
             _tributeVfx = FindObjectOfType<TributeVfxController>(true);
@@ -822,7 +827,10 @@ namespace ForgeTax.Workshop
         {
             if (cameraRig == null) return null;
             Vector3 playerPos = cameraRig.transform.position;
-            float bestEffectiveDist = proximityInteractRadius;
+            float yawRad = cameraRig.Yaw * Mathf.Deg2Rad;
+            Vector2 lookXZ = new Vector2(Mathf.Sin(yawRad), Mathf.Cos(yawRad));
+            const float coneMaxDist = 2.15f;
+            float bestScore = float.MaxValue;
             WorkshopInteractable best = null;
 
             for (int i = 0; i < _allInteractables.Count; i++)
@@ -835,15 +843,19 @@ namespace ForgeTax.Workshop
                 float dx = p.x - playerPos.x;
                 float dz = p.z - playerPos.z;
                 float dist = Mathf.Sqrt(dx * dx + dz * dz);
-                if (dist > proximityInteractRadius) continue;
+                if (dist > coneMaxDist) continue;
 
-                // v24 #1: Give nearby floor swords (<= 1.85m) a 0.35m proximity priority advantage
-                float effectiveDist = (wi.kind == InteractableKind.FloorSword && dist <= 1.85f)
-                    ? Mathf.Max(0f, dist - 0.35f)
-                    : dist;
-                if (effectiveDist < bestEffectiveDist)
+                float dot = dist > 0.01f ? Vector2.Dot(lookXZ, new Vector2(dx / dist, dz / dist)) : 1f;
+                if (dot < 0.48f) continue; // Only targets inside forward ~±61° cone
+
+                float score = dist - dot * 0.6f;
+                if (wi.kind == InteractableKind.FloorSword && dist <= 1.85f)
                 {
-                    bestEffectiveDist = effectiveDist;
+                    score -= 0.35f;
+                }
+                if (score < bestScore)
+                {
+                    bestScore = score;
                     best = wi;
                 }
             }
@@ -944,10 +956,10 @@ namespace ForgeTax.Workshop
                     break;
                 default: return null;
             }
-            WorkshopInteractable[] all = FindObjectsOfType<WorkshopInteractable>();
-            for (int i = 0; i < all.Length; i++)
+            for (int i = 0; i < _allInteractables.Count; i++)
             {
-                if (all[i] != null && all[i].kind == want) return all[i];
+                WorkshopInteractable wi = _allInteractables[i];
+                if (wi != null && wi.kind == want) return wi;
             }
             return null;
         }
@@ -995,6 +1007,7 @@ namespace ForgeTax.Workshop
         {
             if (IsInputLocked) return false;
             if (!CanHammerHere() || Camera.main == null) return false;
+            if (cameraRig != null && cameraRig.IsStationFocused) return true;
             Ray ray = Camera.main.ScreenPointToRay(screenPos);
             if (Physics.Raycast(ray, out RaycastHit hit, 8f))
             {
@@ -1010,6 +1023,13 @@ namespace ForgeTax.Workshop
         {
             if (IsInputLocked) return;
             if (HasBlockingModalOpen() || Camera.main == null) return;
+
+            // In Anvil focus mode, tapping anywhere on screen strikes the sword directly.
+            if (cameraRig != null && cameraRig.IsStationFocused && SwordLocation == SwordCarryLocation.OnAnvil)
+            {
+                ExecuteSingleForgeStrike();
+                return;
+            }
 
             Ray ray = Camera.main.ScreenPointToRay(screenPos);
             bool hasDirectHit = Physics.Raycast(ray, out RaycastHit hit, 12f);
@@ -1069,17 +1089,7 @@ namespace ForgeTax.Workshop
                     return;
                 }
                 if (hitName.Contains("VendingInsert")) { OnInsertSwordToVendingClicked(); return; }
-                if (hitName.Contains("GhostCorner") || hitName.Contains("GhostMerchant"))
-                {
-                    if (Engine != null && Engine.State != null && Engine.State.GhostMerchant.Active && minimalHud != null)
-                        minimalHud.ToggleGhostPanel();
-                    return;
-                }
-                if (hitName.Contains("Floor") && SwordLocation == SwordCarryLocation.InPlayerHand)
-                {
-                    OnDropSwordToFloorClicked(hit.point);
-                    return;
-                }
+                // v28: Ghost Merchant is pure 3D gaze-to-buy (floating offers around the figure); never pop a 2D modal.
             }
         }
 
@@ -1120,6 +1130,9 @@ namespace ForgeTax.Workshop
                 case InteractableKind.VendingInsert:
                     OnInsertSwordToVendingClicked();
                     break;
+                case InteractableKind.VendingReroll:
+                    OnRerollRelicsClicked();
+                    break;
                 case InteractableKind.VendingSlot:
                     OnBuyRelicClicked(wi.slotIndex);
                     break;
@@ -1134,12 +1147,7 @@ namespace ForgeTax.Workshop
                     OnPickUpFloorSword(wi.swordId);
                     break;
                 case InteractableKind.EquippedRelicSlot:
-                    if (minimalHud != null)
-                    {
-                        var overlay = RelicPanelOverlay.EnsureOn(minimalHud);
-                        overlay.Bind(this);
-                        overlay.OpenEquippedDrawer(wi.relicId);
-                    }
+                    // v28: inspect via center AimPromptPill only — never pop the full-screen RelicPanelOverlay drawer.
                     break;
             }
         }
@@ -1156,7 +1164,6 @@ namespace ForgeTax.Workshop
         public bool CanHammerHere()
         {
             return !HasBlockingModalOpen()
-                && !NeedsStarterRelicChoice()
                 && SwordLocation == SwordCarryLocation.OnAnvil;
         }
 
@@ -1309,18 +1316,12 @@ namespace ForgeTax.Workshop
         public void OnPickUpSwordFromRack(int slotIndex = -1)
         {
             if (IsInputLocked) return;
-            if (NeedsStarterRelicChoice())
-            {
-                ShowToast("请先前往西墙遗物架选择 1 件免费初始遗物！");
-                return;
-            }
             EnsureFreshSwordAvailable();
 
             if (SwordLocation == SwordCarryLocation.InPlayerHand)
             {
                 SwordLocation = SwordCarryLocation.OnSwordRack;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
-                ShowToast("已将剑放回"+ForgeUiText.WestSwordRack);
                 RefreshAll();
                 return;
             }
@@ -1430,11 +1431,6 @@ namespace ForgeTax.Workshop
         public void OnPlaceSwordOnAnvil()
         {
             if (IsInputLocked) return;
-            if (NeedsStarterRelicChoice())
-            {
-                ShowToast("请先前往西墙遗物架选择 1 件免费初始遗物！");
-                return;
-            }
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
             {
                 ShowToast("请先前往"+ForgeUiText.WestSwordRack+"拿起剑");
@@ -1445,7 +1441,10 @@ namespace ForgeTax.Workshop
 
             SwordLocation = SwordCarryLocation.OnAnvil;
             if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
-            ShowToast($"已将 +{sw.Level} 剑放上铁砧，点击挥锤锻造");
+            if (cameraRig != null)
+            {
+                cameraRig.EnterStationFocus(AnvilFocusPos, 0f, 2f, 62f);
+            }
             RefreshAll();
         }
 
@@ -1459,11 +1458,8 @@ namespace ForgeTax.Workshop
             }
             StopHammering();
             SwordLocation = SwordCarryLocation.InPlayerHand;
+            if (cameraRig != null) cameraRig.ExitStationFocus();
             if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
-            var sw = Engine.GetSelectedSword();
-            ShowToast(sw != null
-                ? $"已拿起 +{sw.Level} 剑，可前往熔炉、"+ForgeUiText.Shop+"或"+ForgeUiText.AltarSouth
-                : "已拿起剑");
             RefreshAll();
         }
 
@@ -1549,11 +1545,6 @@ namespace ForgeTax.Workshop
         private void ExecuteForgeStrikeInternal(bool isHoldRepeat)
         {
             if (IsInputLocked) return;
-            if (NeedsStarterRelicChoice())
-            {
-                ShowToast("请先前往西墙遗物架选择免费初始遗物！");
-                return;
-            }
             if (SwordLocation != SwordCarryLocation.OnAnvil)
             {
                 ShowToast(SwordLocation == SwordCarryLocation.InPlayerHand
@@ -1705,6 +1696,7 @@ namespace ForgeTax.Workshop
             if (res.Ok)
             {
                 StopHammering();
+                if (cameraRig != null) cameraRig.ExitStationFocus();
                 if (anvilSwordVisual != null) anvilSwordVisual.PlayShatterBurst(oldFormId);
                 EnsureFreshSwordAvailable();
                 SwordLocation = SwordCarryLocation.OnSwordRack;
@@ -2487,7 +2479,7 @@ namespace ForgeTax.Workshop
             WireTrackBContracts();
             if (minimalHud != null)
             {
-                minimalHud.SetDropButtonVisible(CanDropHeldSword);
+                minimalHud.SetDropButtonVisible(false);
             }
             if (CodexStore != null && Engine != null)
             {

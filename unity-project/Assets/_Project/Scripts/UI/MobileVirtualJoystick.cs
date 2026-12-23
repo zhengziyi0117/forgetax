@@ -13,7 +13,7 @@ namespace ForgeTax.UI
     /// Mobile virtual joystick supporting both UGUI EventSystem pointer events (Path A)
     /// and direct WeChatTouchBridge driving (Path B) with per-pointerId multi-touch isolation.
     /// </summary>
-    public sealed class MobileVirtualJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public sealed class MobileVirtualJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler, ICancelHandler
     {
         public RectTransform background;
         public RectTransform handle;
@@ -21,8 +21,8 @@ namespace ForgeTax.UI
         public float deadZone = 0.08f;
         public Image backgroundImage;
         public Image handleImage;
-        [Range(0.15f, 1f)] public float idleAlpha = 0.34f;
-        [Range(0.35f, 1f)] public float activeAlpha = 0.80f;
+        [Range(0.15f, 1f)] public float idleAlpha = 0.24f;
+        [Range(0.35f, 1f)] public float activeAlpha = 0.65f;
 
         [Header("Left-Half Dynamic Floating Touch")]
         [Tooltip("Transparent capture zone (left ~40% of screen). When assigned, ContainsScreenPoint also reports points inside it.")]
@@ -53,10 +53,52 @@ namespace ForgeTax.UI
             ResetStick();
         }
 
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) ResetStick();
+        }
+
+        private void OnApplicationPause(bool pauseStatus)
+        {
+            if (pauseStatus) ResetStick();
+        }
+
+        private void Update()
+        {
+            if (_activePointerId == int.MinValue) return;
+            if (!IsPointerStillDown(_activePointerId) && !WeChatTouchBridge.HasActiveDirectTouch)
+            {
+                ResetStick();
+            }
+        }
+
+        private static bool IsPointerStillDown(int pointerId)
+        {
+            if (pointerId >= 0)
+            {
+                int count = Input.touchCount;
+                for (int i = 0; i < count; i++)
+                {
+                    Touch t = Input.GetTouch(i);
+                    if (t.fingerId == pointerId)
+                    {
+                        return t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled;
+                    }
+                }
+                return false;
+            }
+            return Input.GetMouseButton(0);
+        }
+
         public void OnPointerDown(PointerEventData eventData)
         {
             LastUguiFrame = Time.frameCount;
-            BeginStick(eventData.pointerId, eventData.position, eventData.pressEventCamera);
+            BeginFloating(eventData.pointerId, eventData.position, eventData.pressEventCamera);
+        }
+
+        public void OnCancel(BaseEventData eventData)
+        {
+            ResetStick();
         }
 
         public void OnDrag(PointerEventData eventData)

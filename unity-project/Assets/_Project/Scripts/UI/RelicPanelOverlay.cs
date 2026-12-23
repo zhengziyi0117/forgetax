@@ -536,7 +536,7 @@ namespace ForgeTax.UI
             _replaceHeader.resizeTextMaxSize = 20;
 
             Button close = CreateBtn(_replaceRoot.transform, "CloseBtn", ForgeUiText.Close, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-56f, -28f), new Vector2(88f, 34f), CharcoalPlate);
-            close.onClick.AddListener(() => ShowVendingShowcase());
+            close.onClick.AddListener(Close);
 
             GameObject gridHost = CreateRect("ReplaceGrid", _replaceRoot.transform, new Vector2(0.5f, 0.48f), new Vector2(0.5f, 0.48f), Vector2.zero, new Vector2(900f, 340f), new Vector2(0.5f, 0.5f));
             GridLayoutGroup grid = gridHost.AddComponent<GridLayoutGroup>();
@@ -572,7 +572,7 @@ namespace ForgeTax.UI
             _replaceConfirmBtn.onClick.AddListener(OnConfirmReplace);
 
             Button cancel = CreateBtn(_replaceRoot.transform, "CancelReplaceBtn", ForgeUiText.Cancel, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(160f, 28f), new Vector2(160f, 44f), CharcoalPlate);
-            cancel.onClick.AddListener(() => ShowVendingShowcase());
+            cancel.onClick.AddListener(Close);
         }
 
         private void BuildGhostView()

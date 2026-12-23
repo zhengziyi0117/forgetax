@@ -19,7 +19,7 @@ namespace ForgeTax.UI
     ///   (e.g. Restart, Menu, EndRun) can NEVER be intercepted on WeChat.
     /// Supports both UGUI EventSystem (Path A) and direct WeChatTouchBridge fallback (Path B).
     /// </summary>
-    public sealed class TouchLookPad : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public sealed class TouchLookPad : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler, ICancelHandler
     {
         [Tooltip("Camera look rotation only starts once the pointer travels at least this far from the touch-down point.")]
         public float dragDeadzonePx = 12f;
@@ -49,6 +49,18 @@ namespace ForgeTax.UI
 
         public int LastUguiFrame { get; private set; } = -10;
         public bool RaycastEnabled => _raycastEnabled;
+
+        private float GetEffectiveDragDeadzonePx()
+        {
+            float dpi = Screen.dpi > 40f ? Screen.dpi : 160f;
+            return Mathf.Clamp(dpi / 25.4f * 2.2f, Mathf.Max(12f, dragDeadzonePx), 44f);
+        }
+
+        private float GetEffectiveTapMaxDragPx()
+        {
+            float dpi = Screen.dpi > 40f ? Screen.dpi : 160f;
+            return Mathf.Clamp(dpi / 25.4f * 3.8f, Mathf.Max(18f, tapMaxDragPixels), 68f);
+        }
 
         private void Awake()
         {
@@ -87,6 +99,11 @@ namespace ForgeTax.UI
             ReleaseLook(eventData.pointerId, eventData.position);
         }
 
+        public void OnCancel(BaseEventData eventData)
+        {
+            EndPointer();
+        }
+
         public void ExternalPointerDown(int pointerId, Vector2 screenPos)
         {
             if (!_raycastEnabled) return;
@@ -121,9 +138,10 @@ namespace ForgeTax.UI
             _lastPos = pos;
             _totalDrag = Mathf.Max(_totalDrag, (pos - _downPos).magnitude);
 
-            if (!_draggingLook && _totalDrag >= Mathf.Max(1f, dragDeadzonePx))
+            if (!_draggingLook && _totalDrag >= GetEffectiveDragDeadzonePx())
             {
                 _draggingLook = true;
+                delta = Vector2.zero; // Eliminate start-of-drag jump
                 if (_holdingWorld)
                 {
                     _holdingWorld = false;
@@ -143,7 +161,7 @@ namespace ForgeTax.UI
             _totalDrag = Mathf.Max(_totalDrag, (pos - _downPos).magnitude);
             bool isShortTap = _raycastEnabled
                 && !_holdingWorld
-                && _totalDrag < tapMaxDragPixels
+                && _totalDrag < GetEffectiveTapMaxDragPx()
                 && (Time.unscaledTime - _downTime) <= tapMaxDuration;
             EndPointer();
 
@@ -157,9 +175,8 @@ namespace ForgeTax.UI
         {
             if (_activePointerId == int.MinValue) return;
 
-            // Per-frame watchdog: if WeChat dropped OnPointerUp/OnTouchEnd, release immediately.
-            bool hardwareDown = Input.GetMouseButton(0)
-                || Input.touchCount > 0
+            // Per-pointer watchdog: accurately verify THIS pointerId is still down even during multi-touch.
+            bool hardwareDown = IsPointerStillDown(_activePointerId)
                 || WeChatTouchBridge.HasActiveDirectTouch
                 || TestSimulateHardwarePress;
             if (!hardwareDown && (Time.unscaledTime - _downTime) > 0.05f)
@@ -176,6 +193,24 @@ namespace ForgeTax.UI
                     OnWorldHoldStart?.Invoke();
                 }
             }
+        }
+
+        private static bool IsPointerStillDown(int pointerId)
+        {
+            if (pointerId >= 0)
+            {
+                int count = Input.touchCount;
+                for (int i = 0; i < count; i++)
+                {
+                    Touch t = Input.GetTouch(i);
+                    if (t.fingerId == pointerId)
+                    {
+                        return t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled;
+                    }
+                }
+                return false;
+            }
+            return Input.GetMouseButton(0);
         }
 
         public void ForceEndPointer() => EndPointer();

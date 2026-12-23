@@ -571,45 +571,12 @@ namespace ForgeTax.Workshop
         private bool _ghostPillMoved;
         private ForgeGameController _cachedCtrl;
 
-        private void OnEnable() { Canvas.willRenderCanvases += RepositionGhostHoverPill; }
+        private void OnEnable() { }
 
-        // Move the ghost merchant's hover prompt below the figure so it never crosses the torso.
+        // v28: disabled — AimPromptPill placement is owned exclusively by MinimalHudController.
         public void RepositionGhostHoverPill()
         {
-            if (_ghostPillRect == null)
-            {
-                GameObject pill = GameObject.Find("AimPromptPill");
-                if (pill == null)
-                {
-                    foreach (RectTransform rt in Resources.FindObjectsOfTypeAll<RectTransform>())
-                        if (rt.name == "AimPromptPill" && rt.gameObject.scene.IsValid()) { pill = rt.gameObject; break; }
-                }
-                if (pill == null) return;
-                _ghostPillRect = pill.GetComponent<RectTransform>();
-                if (_ghostPillRect == null) return;
-                _ghostPillBase = _ghostPillRect.anchoredPosition;
-            }
-            bool ghostHover = false;
-            if (_ghostPillRect.gameObject.activeInHierarchy)
-            {
-                if (_cachedCtrl == null) _cachedCtrl = FindObjectOfType<ForgeGameController>();
-                WorkshopInteractable aimed = _cachedCtrl != null ? _cachedCtrl.CurrentAimedInteractable : null;
-                ghostHover = aimed != null && aimed.kind == InteractableKind.GhostMerchant;
-            }
-            if (ghostHover)
-            {
-                Vector2 targetPos = new Vector2(_ghostPillBase.x, -300f);
-                if (!_ghostPillMoved || (_ghostPillRect.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
-                {
-                    _ghostPillRect.anchoredPosition = targetPos;
-                    _ghostPillMoved = true;
-                }
-            }
-            else if (_ghostPillMoved)
-            {
-                _ghostPillRect.anchoredPosition = _ghostPillBase;
-                _ghostPillMoved = false;
-            }
+            return;
         }
 
         private void Update()

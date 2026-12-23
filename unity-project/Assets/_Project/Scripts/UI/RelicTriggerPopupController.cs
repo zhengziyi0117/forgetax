@@ -24,7 +24,7 @@ namespace ForgeTax.UI
         [SerializeField] private float _displayDuration = 2.4f;
         [SerializeField] private float _fadeDuration = 0.85f;
         [SerializeField] private float _floatRisePixels = 20f;
-        [SerializeField] private float _rowSpacing = 84f;
+        [SerializeField] private float _rowSpacing = 52f;
 
         private readonly float[] _slotRemaining = new float[MaxSlots];
         private readonly Color[] _slotAccent = new Color[MaxSlots];
@@ -41,6 +41,7 @@ namespace ForgeTax.UI
         private void Awake()
         {
             ForgeFontProvider.ApplyFontToHierarchy(gameObject, true);
+            RelocateToTopRightCorner();
             if (badgeBackgrounds != null)
             {
                 for (int i = 0; i < badgeBackgrounds.Length; i++)
@@ -49,6 +50,31 @@ namespace ForgeTax.UI
                 }
             }
             ClearAll();
+        }
+
+        private void RelocateToTopRightCorner()
+        {
+            RectTransform rt = transform as RectTransform;
+            if (rt != null)
+            {
+                rt.anchorMin = new Vector2(1f, 1f);
+                rt.anchorMax = new Vector2(1f, 1f);
+                rt.pivot = new Vector2(1f, 1f);
+                rt.anchoredPosition = new Vector2(-24f, -64f);
+                rt.sizeDelta = new Vector2(290f, 220f);
+            }
+            if (rowRoots != null)
+            {
+                for (int i = 0; i < rowRoots.Length; i++)
+                {
+                    RectTransform row = rowRoots[i];
+                    if (row == null) continue;
+                    row.anchorMin = new Vector2(1f, 1f);
+                    row.anchorMax = new Vector2(1f, 1f);
+                    row.pivot = new Vector2(1f, 1f);
+                    row.sizeDelta = new Vector2(280f, 44f);
+                }
+            }
         }
 
         public void ClearAll()
@@ -190,7 +216,7 @@ namespace ForgeTax.UI
 
         private float GetBaseRowY(int slot)
         {
-            return 126f - slot * _rowSpacing;
+            return -slot * _rowSpacing;
         }
 
         private void Update()

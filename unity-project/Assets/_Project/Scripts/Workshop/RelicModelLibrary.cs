@@ -747,7 +747,6 @@ namespace ForgeTax.Workshop
             if (_ctrl == null) _ctrl = FindObjectOfType<ForgeGameController>(true);
             bool open = _panel != null && _panel.IsOpen;
             FixSlotBadge();
-            PlaceEquippedRelicHover();
             if (open)
             {
                 if (_hud != null)
@@ -766,7 +765,13 @@ namespace ForgeTax.Workshop
             }
             else if (_wasOpen)
             {
-                foreach (GameObject go in _hidden) if (go != null) go.SetActive(true);
+                foreach (GameObject go in _hidden)
+                {
+                    if (go == null) continue;
+                    // Never resurrect the legacy starter banner after closing a modal.
+                    if (_hud != null && go == _hud.starterHintBanner) continue;
+                    go.SetActive(true);
+                }
                 _hidden.Clear();
             }
             _wasOpen = open;
@@ -866,91 +871,8 @@ namespace ForgeTax.Workshop
         /// </summary>
         private void PlaceEquippedRelicHover()
         {
-            if (_pillRect == null)
-            {
-                GameObject pill = GameObject.Find("AimPromptPill");
-                if (pill == null) return;
-                CachePillRefs(pill);
-                if (_pillRect == null) return;
-            }
-            ForgeGameController ctrl = _ctrl;
-            WorkshopInteractable aimed = ctrl != null ? ctrl.CurrentAimedInteractable : null;
-            bool relicHover = _pillRect.gameObject.activeInHierarchy && aimed != null && aimed.kind == InteractableKind.EquippedRelicSlot;
-            if (!relicHover)
-            {
-                if (_pillMoved)
-                {
-                    _pillRect.anchoredPosition = _pillBasePos;
-                    _pillRect.sizeDelta = _pillBaseSize;
-                    _pillMoved = false;
-                }
-                return;
-            }
-
-            RectTransform parent = _pillRect.parent as RectTransform;
-            Camera cam = FindViewCamera();
-            StarterRelicTableStation table = ctrl.starterRelicTable;
-            if (parent == null || cam == null || table == null) return;
-            float pw = parent.rect.width, ph = parent.rect.height;
-            Camera uiCam = _cachedPillUiCam;
-
-            float minY = float.MaxValue, maxX = float.MinValue;
-            bool any = false;
-            for (int i = 0; i < 9; i++)
-            {
-                GameObject slot = table.GetEquippedSlotRoot(i);
-                if (slot == null || !slot.activeInHierarchy) continue;
-                foreach (Renderer r in slot.GetComponentsInChildren<Renderer>(false))
-                {
-                    if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
-                    Bounds b = r.bounds;
-                    for (int c = 0; c < 8; c++)
-                    {
-                        Vector3 corner = b.center + Vector3.Scale(b.extents, new Vector3((c & 1) == 0 ? -1 : 1, (c & 2) == 0 ? -1 : 1, (c & 4) == 0 ? -1 : 1));
-                        Vector3 sp = cam.WorldToScreenPoint(corner);
-                        if (sp.z <= 0f) continue;
-                        Vector2 lp;
-                        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, sp, uiCam, out lp)) continue;
-                        any = true;
-                        if (lp.y < minY) minY = lp.y;
-                        if (lp.x > maxX) maxX = lp.x;
-                    }
-                }
-            }
-            if (!any) return;
-
-            if (_pillText != null)
-            {
-                float need = _pillText.preferredWidth + 30f;
-                _pillRect.sizeDelta = new Vector2(Mathf.Max(_pillBaseSize.x, need), _pillBaseSize.y);
-            }
-            float halfH = _pillRect.sizeDelta.y * 0.5f;
-            float halfW = _pillRect.sizeDelta.x * 0.5f;
-            float bottom = -ph * 0.5f;
-            float targetY = minY - 14f - halfH;
-            Vector2 pos;
-            if (targetY - halfH >= bottom + 6f)
-            {
-                pos = new Vector2(0f, targetY);
-            }
-            else
-            {
-                // not enough room below the shelf: park on the empty wall to the right of the shelf
-                float x = maxX + 18f + halfW;
-                float right = pw * 0.5f - 8f;
-                // v26: when the right-thumb action column is up, keep the pill left of slot D
-                // (20:9 design: right edge <= 1088 => ~ halfW - 272 from center origin).
-                var hud = ForgeTax.UI.MinimalHudController.Instance;
-                if (hud != null && hud.bottomActionBarRect != null && hud.bottomActionBarRect.gameObject.activeSelf)
-                {
-                    float thumbClear = 48f + 240f + 24f; // rightInset baseline + D width offset + gap
-                    right = Mathf.Min(right, pw * 0.5f - thumbClear);
-                }
-                if (x + halfW > right) x = right - halfW;
-                pos = new Vector2(x, 0f);
-            }
-            _pillMoved = true;
-            _pillRect.anchoredPosition = pos;
+            // v28: disabled — AimPromptPill placement is owned exclusively by MinimalHudController.
+            return;
         }
 
 

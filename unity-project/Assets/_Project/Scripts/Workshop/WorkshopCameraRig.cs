@@ -31,14 +31,14 @@ namespace ForgeTax.Workshop
         [SerializeField] private float _maxPitch = 68f;
 
         [Header("Workshop Walkable Bounds")]
-        [SerializeField] private float _minX = -2.45f;
-        [SerializeField] private float _maxX = 2.35f;
-        [SerializeField] private float _minZ = -1.70f;
-        [SerializeField] private float _maxZ = 1.60f;
+        [SerializeField] private float _minX = -2.65f;
+        [SerializeField] private float _maxX = 2.55f;
+        [SerializeField] private float _minZ = -2.40f;
+        [SerializeField] private float _maxZ = 1.85f;
 
         [Header("FOV & Feel")]
-        [SerializeField] private float _baseFov = 54f;
-        [SerializeField] private float _frenzyFov = 58f;
+        [SerializeField] private float _baseFov = 62f;
+        [SerializeField] private float _frenzyFov = 66f;
         [SerializeField] private float _fovSmoothSpeed = 7f;
 
         // Station anchor points in world XZ (1:1 Steam ForgeTax room topology)
@@ -73,6 +73,20 @@ namespace ForgeTax.Workshop
         private float _savedPreOrbitYaw;
         private float _savedPreOrbitPitch;
 
+        // v28: normalized smooth look + inertial movement + station focus framing (Steam ForgeTax style)
+        private float _targetSmoothYaw;
+        private float _targetSmoothPitch;
+        private Vector3 _moveVelocity;
+        private float _bobPhase;
+        private bool _stationFocused;
+        private Vector3 _focusTargetPos;
+        private float _focusTargetYaw;
+        private float _focusTargetPitch;
+        private float _focusTargetFov = 62f;
+        private Vector3 _preFocusPos;
+        private float _preFocusYaw;
+        private float _preFocusPitch;
+
         // Optional smooth turn target (canceled immediately if player drags camera)
         private bool _hasLookTarget;
         private float _targetYaw;
@@ -86,6 +100,7 @@ namespace ForgeTax.Workshop
         private const float MinSupportedMaxPitch = 68f;
         public float MaxPitch => Mathf.Max(_maxPitch, MinSupportedMaxPitch);
         public bool IsTitleOrbitMode => _titleOrbitMode;
+        public bool IsStationFocused => _stationFocused;
         public float MoveInputMagnitude => _moveInput.magnitude;
         public Action<WorkshopStation> OnStationChanged;
 
@@ -93,11 +108,48 @@ namespace ForgeTax.Workshop
         {
             _cam = GetComponentInChildren<Camera>();
             if (_cam == null) _cam = Camera.main;
+            EnforceRuntimeComfortOverrides();
             ResetToSpawn(_spawnYaw, _spawnPitch);
+        }
+
+        private void EnforceRuntimeComfortOverrides()
+        {
+            _baseFov = Mathf.Max(_baseFov, 62f);
+            _frenzyFov = Mathf.Max(_frenzyFov, 66f);
+            _minX = Mathf.Min(_minX, -2.65f);
+            _maxX = Mathf.Max(_maxX, 2.55f);
+            _minZ = Mathf.Min(_minZ, -2.40f);
+            _maxZ = Mathf.Max(_maxZ, 1.85f);
+        }
+
+        public void EnterStationFocus(Vector3 focusPos, float focusYaw, float focusPitch, float focusFov = 62f)
+        {
+            if (!_stationFocused)
+            {
+                _preFocusPos = transform.position;
+                _preFocusYaw = _yaw;
+                _preFocusPitch = _pitch;
+            }
+            _stationFocused = true;
+            _hasLookTarget = false;
+            _focusTargetPos = focusPos;
+            _focusTargetYaw = Mathf.Repeat(focusYaw, 360f);
+            _focusTargetPitch = Mathf.Clamp(focusPitch, _minPitch, MaxPitch);
+            _focusTargetFov = Mathf.Clamp(focusFov, 50f, 75f);
+            _moveVelocity = Vector3.zero;
+        }
+
+        public void ExitStationFocus()
+        {
+            if (!_stationFocused) return;
+            _stationFocused = false;
+            _targetSmoothYaw = _yaw;
+            _targetSmoothPitch = _pitch;
         }
 
         public void ResetToSpawn(float? overrideYaw = null, float? overridePitch = null)
         {
+            EnforceRuntimeComfortOverrides();
             if (_cam == null)
             {
                 _cam = GetComponentInChildren<Camera>();
@@ -108,7 +160,12 @@ namespace ForgeTax.Workshop
             _yaw = Mathf.Repeat(overrideYaw ?? _spawnYaw, 360f);
             _maxPitch = Mathf.Max(_maxPitch, MinSupportedMaxPitch);
             _pitch = Mathf.Clamp(overridePitch ?? _spawnPitch, _minPitch, MaxPitch);
+            _targetSmoothYaw = _yaw;
+            _targetSmoothPitch = _pitch;
             _moveInput = Vector2.zero;
+            _moveVelocity = Vector3.zero;
+            _bobPhase = 0f;
+            _stationFocused = false;
             _hasLookTarget = false;
             _shakeTimeLeft = 0f;
             _shakeMagnitude = 0f;
@@ -146,6 +203,8 @@ namespace ForgeTax.Workshop
         {
             _yaw = Mathf.Repeat(yaw, 360f);
             _pitch = Mathf.Clamp(pitch, _minPitch, MaxPitch);
+            _targetSmoothYaw = _yaw;
+            _targetSmoothPitch = _pitch;
             _hasLookTarget = false;
             transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
             UpdateCurrentStation(InferContextualStation());
@@ -195,9 +254,13 @@ namespace ForgeTax.Workshop
 
         public void AddLookDelta(Vector2 pixelDelta)
         {
+            if (_stationFocused) return;
             _hasLookTarget = false;
-            _yaw = Mathf.Repeat(_yaw + pixelDelta.x * _lookSensitivity, 360f);
-            _pitch = Mathf.Clamp(_pitch - pixelDelta.y * _lookSensitivity, _minPitch, MaxPitch);
+            float scale = 145f / Mathf.Max(360f, Screen.height);
+            float dYaw = Mathf.Clamp(pixelDelta.x * scale, -35f, 35f);
+            float dPitch = Mathf.Clamp(pixelDelta.y * scale, -35f, 35f);
+            _targetSmoothYaw = Mathf.Repeat(_targetSmoothYaw + dYaw, 360f);
+            _targetSmoothPitch = Mathf.Clamp(_targetSmoothPitch - dPitch, _minPitch, MaxPitch);
         }
 
         public void SetStation(WorkshopStation station)
@@ -330,28 +393,60 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            // Optional smooth turn when SetStation / LookAtWorldPointSmooth was invoked
-            if (_hasLookTarget)
+            if (_stationFocused)
             {
-                float speed = Mathf.Max(1f, _lookTargetSpeed);
-                _yaw = Mathf.LerpAngle(_yaw, _targetYaw, dt * speed);
-                _pitch = Mathf.Lerp(_pitch, _targetPitch, dt * speed);
-                if (Mathf.Abs(Mathf.DeltaAngle(_yaw, _targetYaw)) < 0.8f && Mathf.Abs(_pitch - _targetPitch) < 0.5f)
+                if (_moveInput.magnitude > 0.35f)
                 {
-                    _hasLookTarget = false;
+                    ExitStationFocus();
+                }
+                else
+                {
+                    float tPos = 1f - Mathf.Exp(-10f * dt);
+                    transform.position = Vector3.Lerp(transform.position, _focusTargetPos, tPos);
+                    _yaw = Mathf.LerpAngle(_yaw, _focusTargetYaw, tPos);
+                    _pitch = Mathf.Lerp(_pitch, _focusTargetPitch, tPos);
+                    _targetSmoothYaw = _yaw;
+                    _targetSmoothPitch = _pitch;
                 }
             }
-
-            // XZ movement relative to current camera yaw
-            if (_moveInput.sqrMagnitude > 0.0001f)
+            else
             {
+                // Optional smooth turn when SetStation / LookAtWorldPointSmooth was invoked
+                if (_hasLookTarget)
+                {
+                    float speed = Mathf.Max(1f, _lookTargetSpeed);
+                    _yaw = Mathf.LerpAngle(_yaw, _targetYaw, dt * speed);
+                    _pitch = Mathf.Lerp(_pitch, _targetPitch, dt * speed);
+                    _targetSmoothYaw = _yaw;
+                    _targetSmoothPitch = _pitch;
+                    if (Mathf.Abs(Mathf.DeltaAngle(_yaw, _targetYaw)) < 0.8f && Mathf.Abs(_pitch - _targetPitch) < 0.5f)
+                    {
+                        _hasLookTarget = false;
+                    }
+                }
+                else
+                {
+                    float lookT = 1f - Mathf.Exp(-26f * dt);
+                    _yaw = Mathf.LerpAngle(_yaw, _targetSmoothYaw, lookT);
+                    _pitch = Mathf.Lerp(_pitch, _targetSmoothPitch, lookT);
+                }
+
+                // Smooth XZ movement with subtle natural head-bob
                 float yawRad = _yaw * Mathf.Deg2Rad;
                 Vector3 forwardXZ = new Vector3(Mathf.Sin(yawRad), 0f, Mathf.Cos(yawRad));
                 Vector3 rightXZ = new Vector3(Mathf.Cos(yawRad), 0f, -Mathf.Sin(yawRad));
-                Vector3 move = (forwardXZ * _moveInput.y + rightXZ * _moveInput.x) * (_moveSpeed * dt);
+                Vector3 desiredVel = (forwardXZ * _moveInput.y + rightXZ * _moveInput.x) * _moveSpeed;
+                _moveVelocity = Vector3.Lerp(_moveVelocity, desiredVel, 1f - Mathf.Exp(-14f * dt));
 
-                Vector3 pos = transform.position + move;
-                pos.y = _spawnPosition.y;
+                Vector3 pos = transform.position + _moveVelocity * dt;
+                float speedMag = new Vector2(_moveVelocity.x, _moveVelocity.z).magnitude;
+                float bobY = 0f;
+                if (speedMag > 0.15f)
+                {
+                    _bobPhase += dt * (4.5f + speedMag * 1.9f);
+                    bobY = Mathf.Sin(_bobPhase) * 0.016f * Mathf.Clamp01(speedMag / _moveSpeed);
+                }
+                pos.y = _spawnPosition.y + bobY;
                 pos = ClampToWorkshop(pos);
                 transform.position = pos;
             }
@@ -393,10 +488,11 @@ namespace ForgeTax.Workshop
                 transform.rotation = baseRot;
             }
 
-            // Smooth FOV for frenzy
+            // Smooth FOV for frenzy / station focus
             if (_cam != null)
             {
-                float targetFov = (_frenzyActive ? _frenzyFov : _baseFov) + _impactFovPulse;
+                float desiredBase = _stationFocused ? _focusTargetFov : _baseFov;
+                float targetFov = (_frenzyActive ? _frenzyFov : desiredBase) + _impactFovPulse;
                 _cam.fieldOfView = Mathf.Lerp(_cam.fieldOfView, targetFov, dt * _fovSmoothSpeed);
             }
 
@@ -414,7 +510,7 @@ namespace ForgeTax.Workshop
             pos.z = Mathf.Clamp(pos.z, _minZ, _maxZ);
 
             // Soft push-out from Anvil footprint on North Wall (-0.74, 2.48)
-            pos = PushOutFromBox(pos, new Vector2(-0.74f, 2.48f), new Vector2(1.00f, 0.65f));
+            pos = PushOutFromBox(pos, new Vector2(-0.74f, 2.48f), new Vector2(0.95f, 0.72f));
             return pos;
         }
 

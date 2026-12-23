@@ -15,7 +15,8 @@ namespace ForgeTax.Workshop
         GhostMerchant = 8,
         FloorSword = 9,
         EquippedRelicSlot = 10,
-        GhostOffer = 12
+        GhostOffer = 12,
+        VendingReroll = 13
     }
 
     /// <summary>

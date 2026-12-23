@@ -11,7 +11,7 @@ namespace ForgeTax.UI
     /// center to the touch point; releasing returns it to its resting thumb-zone position.
     /// Disables raycastTarget while any blocking modal is open so modal buttons are never blocked.
     /// </summary>
-    public sealed class FloatingJoystickZone : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public sealed class FloatingJoystickZone : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler, ICancelHandler
     {
         public MobileVirtualJoystick joystick;
         private Image _zoneImage;
@@ -58,9 +58,59 @@ namespace ForgeTax.UI
             joystick.ExternalPointerUp(e.pointerId);
         }
 
+        public void OnCancel(BaseEventData e)
+        {
+            ReleaseActivePointer();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) ReleaseActivePointer();
+        }
+
+        private void OnApplicationPause(bool pauseStatus)
+        {
+            if (pauseStatus) ReleaseActivePointer();
+        }
+
+        private void Update()
+        {
+            if (_pointerId == int.MinValue) return;
+            bool down = false;
+            if (_pointerId >= 0)
+            {
+                int count = Input.touchCount;
+                for (int i = 0; i < count; i++)
+                {
+                    Touch t = Input.GetTouch(i);
+                    if (t.fingerId == _pointerId)
+                    {
+                        down = t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                down = Input.GetMouseButton(0);
+            }
+            if (!down && !WeChatTouchBridge.HasActiveDirectTouch)
+            {
+                ReleaseActivePointer();
+            }
+        }
+
+        private void ReleaseActivePointer()
+        {
+            if (_pointerId == int.MinValue) return;
+            int prev = _pointerId;
+            _pointerId = int.MinValue;
+            if (joystick != null) joystick.ExternalPointerUp(prev);
+        }
+
         private void OnDisable()
         {
-            _pointerId = int.MinValue;
+            ReleaseActivePointer();
         }
     }
 }

@@ -98,6 +98,19 @@ namespace ForgeTax.Workshop
         private static Transform ResolveHighlightRoot(WorkshopInteractable target)
         {
             if (target == null) return null;
+            if (target.kind == InteractableKind.VendingSlot)
+            {
+                VendingMachineStation vms = target.transform.parent != null
+                    ? target.transform.parent.GetComponent<VendingMachineStation>()
+                    : target.GetComponentInParent<VendingMachineStation>();
+                GameObject bayModel = vms != null ? vms.GetBayModelRoot(target.slotIndex) : null;
+                return bayModel != null ? bayModel.transform : null;
+            }
+            if (target.kind == InteractableKind.VendingReroll)
+            {
+                Transform btn = target.transform.parent != null ? target.transform.parent.Find("VendingRefreshButton_v25") : null;
+                return btn != null ? btn : null;
+            }
             if (target.gameObject.name.EndsWith("_InteractHit") && target.transform.parent != null)
             {
                 return target.transform.parent;

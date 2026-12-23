@@ -38,13 +38,13 @@ namespace ForgeTax.UI
 
         public static SwordInfoOverlay Instance { get; private set; }
 
-        private const float AimedCardWidth = 360f;
-        private const float AimedCardHeight = 96f;
-        /// <summary>Top edge of aim card sits below AimPromptPill (~[-57,-23]) and reticle.</summary>
+        private const float AimedCardWidth = 280f;
+        private const float AimedCardHeight = 68f;
+        /// <summary>Top edge of aim card sits below AimPromptPill and reticle.</summary>
         private const float AimedCardOffsetY = -66f;
         private const float FadeOutDuration = 0.1f;
         private const float PhoneAspectThreshold = 1.9f;
-        private const int MinBodyFontSize = 22;
+        private const int MinBodyFontSize = 15;
 
         private Canvas _canvas;
         private RectTransform _canvasRt;
@@ -106,11 +106,28 @@ namespace ForgeTax.UI
                 return;
             }
 
-            SwordOverlayInfo? aimedInfo = ResolveAimed(_controller, aimed);
-            if (aimedInfo.HasValue)
-                ShowAimed(aimedInfo.Value);
-            else
+            // Never leak sword cards over blocking modals, main menu, or codex.
+            MinimalHudController hud = MinimalHudController.Instance;
+            if (_controller.HasBlockingModalOpen() || (hud != null && hud.IsMainMenuOrCodexOpen))
+            {
+                HideAimedImmediate();
+                SetHeldVisible(false);
+                return;
+            }
+
+            // On the Anvil, the diegetic 3D WallProbBoard already displays all stats.
+            if (aimed != null && aimed.kind == InteractableKind.Anvil)
+            {
                 BeginAimedFadeOut();
+            }
+            else
+            {
+                SwordOverlayInfo? aimedInfo = ResolveAimed(_controller, aimed);
+                if (aimedInfo.HasValue)
+                    ShowAimed(aimedInfo.Value);
+                else
+                    BeginAimedFadeOut();
+            }
 
             SwordOverlayInfo? heldInfo = ResolveHeld(_controller);
             if (heldInfo.HasValue)
@@ -215,26 +232,26 @@ namespace ForgeTax.UI
             aimedBg.raycastTarget = false;
 
             _aimedLine1Left = CreateLabel(_aimedRoot.transform, "NameLeft", font, bodySize, TextAnchor.MiddleLeft,
-                new Color(0.98f, 0.94f, 0.86f), new Vector2(-8f, 28f), new Vector2(240f, 28f));
+                new Color(0.98f, 0.94f, 0.86f), new Vector2(-24f, 20f), new Vector2(204f, 22f));
             _aimedLine1Right = CreateLabel(_aimedRoot.transform, "LevelRight", font, bodySize, TextAnchor.MiddleRight,
-                new Color(1f, 0.82f, 0.36f), new Vector2(8f, 28f), new Vector2(100f, 28f));
+                new Color(1f, 0.82f, 0.36f), new Vector2(96f, 20f), new Vector2(68f, 22f));
             _aimedLine2 = CreateLabel(_aimedRoot.transform, "ValueLine", font, valueSize, TextAnchor.MiddleLeft,
-                new Color(1f, 0.90f, 0.55f), new Vector2(-8f, 2f), new Vector2(340f, 32f));
+                new Color(1f, 0.90f, 0.55f), new Vector2(0f, 0f), new Vector2(256f, 24f));
             _aimedLine2.fontStyle = FontStyle.Bold;
             _aimedLine3 = CreateLabel(_aimedRoot.transform, "MetaLine", font, metaSize, TextAnchor.MiddleLeft,
-                new Color(0.82f, 0.78f, 0.70f), new Vector2(-8f, -28f), new Vector2(340f, 26f));
+                new Color(0.82f, 0.78f, 0.70f), new Vector2(0f, -20f), new Vector2(256f, 20f));
             _aimedRoot.SetActive(false);
             _aimedAlpha = 0f;
 
-            // Persistent held-sword card (top-left under status / clear of joystick)
-            _heldRoot = CreatePanel("HeldSwordCard", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(24f, -96f), new Vector2(340f, 44f), new Vector2(0f, 1f));
+            // Compact top-center held-sword pill (clear of top-left menu/status and bottom controls)
+            _heldRoot = CreatePanel("HeldSwordCard", parent, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -16f), new Vector2(260f, 32f), new Vector2(0.5f, 1f));
             _heldRt = _heldRoot.GetComponent<RectTransform>();
             Image heldBg = _heldRoot.AddComponent<Image>();
-            heldBg.color = new Color(0.10f, 0.08f, 0.06f, 0.78f);
+            heldBg.color = new Color(0.08f, 0.06f, 0.04f, 0.62f);
             heldBg.raycastTarget = false;
-            _heldText = CreateLabel(_heldRoot.transform, "HeldText", font, metaSize, TextAnchor.MiddleLeft,
-                new Color(0.98f, 0.93f, 0.82f), Vector2.zero, new Vector2(320f, 36f));
+            _heldText = CreateLabel(_heldRoot.transform, "HeldText", font, metaSize, TextAnchor.MiddleCenter,
+                new Color(0.98f, 0.93f, 0.82f), Vector2.zero, new Vector2(244f, 26f));
             _heldRoot.SetActive(false);
 
             // Direction hint (edge arrow + label) — arrows use glyphs present in ForgeChinese.otf
@@ -286,8 +303,11 @@ namespace ForgeTax.UI
             text.fontSize = size;
             text.alignment = anchor;
             text.color = color;
-            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
             text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 11;
+            text.resizeTextMaxSize = size;
             text.raycastTarget = false;
             return text;
         }
@@ -570,18 +590,16 @@ namespace ForgeTax.UI
         private void LayoutHeldCard()
         {
             if (_heldRt == null) return;
-
-            float left = 24f;
-            float top = -96f;
-            MinimalHudController hud = MinimalHudController.Instance;
-            if (hud != null && hud.topCornerStripRect != null)
+            _heldRt.anchorMin = new Vector2(0.5f, 1f);
+            _heldRt.anchorMax = new Vector2(0.5f, 1f);
+            _heldRt.pivot = new Vector2(0.5f, 1f);
+            float topInset = 0f;
+            if (Screen.height > 0)
             {
-                // Sit cleanly under the top-left status strip, clear of the joystick.
-                RectTransform strip = hud.topCornerStripRect;
-                top = strip.anchoredPosition.y - 56f;
-                left = Mathf.Max(18f, strip.anchoredPosition.x);
+                Rect sa = Screen.safeArea;
+                topInset = Mathf.Max(0f, (Screen.height - sa.yMax) / Screen.height * 720f);
             }
-            Vector2 targetPos = new Vector2(left, top);
+            Vector2 targetPos = new Vector2(0f, -(16f + topInset));
             if ((_heldRt.anchoredPosition - targetPos).sqrMagnitude > 0.01f)
                 _heldRt.anchoredPosition = targetPos;
         }
