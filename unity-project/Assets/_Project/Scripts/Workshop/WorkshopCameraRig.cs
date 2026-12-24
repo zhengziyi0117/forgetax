@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using ForgeTax.Core;
+using ForgeTax.Platform;
 
 namespace ForgeTax.Workshop
 {
@@ -112,10 +113,27 @@ namespace ForgeTax.Workshop
             ResetToSpawn(_spawnYaw, _spawnPitch);
         }
 
+        private void OnEnable()
+        {
+            ForgeSettingsStore.OnSettingsChanged += ApplyUserSettings;
+            ApplyUserSettings();
+        }
+
+        private void OnDisable()
+        {
+            ForgeSettingsStore.OnSettingsChanged -= ApplyUserSettings;
+        }
+
+        private void ApplyUserSettings()
+        {
+            _baseFov = ForgeSettingsStore.FieldOfView;
+            _frenzyFov = Mathf.Clamp(_baseFov + 4f, 59f, 82f);
+        }
+
         private void EnforceRuntimeComfortOverrides()
         {
-            _baseFov = Mathf.Max(_baseFov, 62f);
-            _frenzyFov = Mathf.Max(_frenzyFov, 66f);
+            _baseFov = ForgeSettingsStore.FieldOfView;
+            _frenzyFov = Mathf.Clamp(_baseFov + 4f, 59f, 82f);
             _minX = Mathf.Min(_minX, -2.65f);
             _maxX = Mathf.Max(_maxX, 2.55f);
             _minZ = Mathf.Min(_minZ, -2.40f);
@@ -256,11 +274,12 @@ namespace ForgeTax.Workshop
         {
             if (_stationFocused) return;
             _hasLookTarget = false;
-            float scale = 145f / Mathf.Max(360f, Screen.height);
+            float scale = (145f * ForgeSettingsStore.LookSensitivity) / Mathf.Max(360f, Screen.height);
             float dYaw = Mathf.Clamp(pixelDelta.x * scale, -35f, 35f);
             float dPitch = Mathf.Clamp(pixelDelta.y * scale, -35f, 35f);
+            float pitchSign = ForgeSettingsStore.InvertLookY ? 1f : -1f;
             _targetSmoothYaw = Mathf.Repeat(_targetSmoothYaw + dYaw, 360f);
-            _targetSmoothPitch = Mathf.Clamp(_targetSmoothPitch - dPitch, _minPitch, MaxPitch);
+            _targetSmoothPitch = Mathf.Clamp(_targetSmoothPitch + dPitch * pitchSign, _minPitch, MaxPitch);
         }
 
         public void SetStation(WorkshopStation station)
@@ -441,7 +460,7 @@ namespace ForgeTax.Workshop
                 Vector3 pos = transform.position + _moveVelocity * dt;
                 float speedMag = new Vector2(_moveVelocity.x, _moveVelocity.z).magnitude;
                 float bobY = 0f;
-                if (speedMag > 0.15f)
+                if (speedMag > 0.15f && ForgeSettingsStore.HeadBobEnabled)
                 {
                     _bobPhase += dt * (4.5f + speedMag * 1.9f);
                     bobY = Mathf.Sin(_bobPhase) * 0.016f * Mathf.Clamp01(speedMag / _moveSpeed);

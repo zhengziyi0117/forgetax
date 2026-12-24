@@ -52,6 +52,8 @@ namespace ForgeTax.UI
         public const string CodexTitle = "打造剑图鉴";
         public const string RelicCodex = "遗物图鉴";
         public const string RelicCodexTitle = "遗物与商货图鉴";
+        public const string Settings = "工坊设置";
+        public const string SettingsTitle = "工坊设置";
         public const string CodexBack = "返回";
         public const string CodexDragHint = "拖动旋转 3D 模型";
         public const string PickUpFloorSword = "捡起剑";

@@ -4,6 +4,9 @@ using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
+#if UNITY_ANDROID
+using UnityEditor.Android;
+#endif
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -150,8 +153,8 @@ namespace ForgeTax.Editor
             PlayerSettings.companyName = "ForgeTax";
             PlayerSettings.productName = "铁匠造剑铺";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidPackageId);
-            PlayerSettings.bundleVersion = "0.30.0";
-            PlayerSettings.Android.bundleVersionCode = 9;
+            PlayerSettings.bundleVersion = "0.31.0";
+            PlayerSettings.Android.bundleVersionCode = 10;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -348,4 +351,139 @@ namespace ForgeTax.Editor
             Debug.Log($"[AndroidSceneStripper] Processed '{scene.name}' for {report.summary.platform}: removedWx={removedWx}, removedMissing={removedMissing}, reboundFeedback={reboundFeedback}");
         }
     }
+
+#if UNITY_ANDROID
+    /// <summary>
+    /// Injects zero-dependency ForgeTaxApkProvider (ContentProvider) and REQUEST_INSTALL_PACKAGES
+    /// into the generated Android Gradle library so AppUpdateManager can launch the system installer safely.
+    /// </summary>
+    internal sealed class AndroidUpdaterPostProcessor : IPostGenerateGradleAndroidProject
+    {
+        public int callbackOrder => 100;
+
+        public void OnPostGenerateGradleAndroidProject(string unityLibraryPath)
+        {
+            try
+            {
+                string javaDir = Path.Combine(unityLibraryPath, "src", "main", "java", "com", "forgetax", "blacksmith");
+                Directory.CreateDirectory(javaDir);
+                string javaPath = Path.Combine(javaDir, "ForgeTaxApkProvider.java");
+                File.WriteAllText(javaPath, @"package com.forgetax.blacksmith;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class ForgeTaxApkProvider extends ContentProvider {
+    @Override
+    public boolean onCreate() {
+        return true;
+    }
+
+    @Override
+    public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        Context ctx = getContext();
+        if (ctx == null || uri == null) throw new FileNotFoundException(""Invalid context or uri"");
+        String fileName = uri.getLastPathSegment();
+        if (fileName == null || fileName.isEmpty() || fileName.contains("".."") || fileName.contains(""/"")) {
+            throw new FileNotFoundException(""Invalid filename"");
+        }
+        File extDir = ctx.getExternalFilesDir(null);
+        if (extDir != null) {
+            File extTarget = resolveSafe(new File(extDir, ""updates""), fileName);
+            if (extTarget != null && extTarget.exists()) {
+                return ParcelFileDescriptor.open(extTarget, ParcelFileDescriptor.MODE_READ_ONLY);
+            }
+        }
+        File intTarget = resolveSafe(new File(ctx.getFilesDir(), ""updates""), fileName);
+        if (intTarget != null && intTarget.exists()) {
+            return ParcelFileDescriptor.open(intTarget, ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+        throw new FileNotFoundException(""APK not found: "" + fileName);
+    }
+
+    private static File resolveSafe(File dir, String fileName) {
+        try {
+            File canonDir = dir.getCanonicalFile();
+            File target = new File(canonDir, fileName).getCanonicalFile();
+            if (!target.getPath().startsWith(canonDir.getPath() + File.separator)) return null;
+            return target;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    @Override
+    public String getType(Uri uri) {
+        return ""application/vnd.android.package-archive"";
+    }
+
+    @Override
+    public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+        return null;
+    }
+
+    @Override
+    public Uri insert(Uri uri, ContentValues values) {
+        return null;
+    }
+
+    @Override
+    public int delete(Uri uri, String selection, String[] selectionArgs) {
+        return 0;
+    }
+
+    @Override
+    public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+        return 0;
+    }
+}
+");
+
+                string manifestPath = Path.Combine(unityLibraryPath, "src", "main", "AndroidManifest.xml");
+                if (File.Exists(manifestPath))
+                {
+                    string xml = File.ReadAllText(manifestPath);
+                    bool changed = false;
+
+                    if (!xml.Contains("android.permission.INTERNET"))
+                    {
+                        xml = xml.Replace("<application", "  <uses-permission android:name=\"android.permission.INTERNET\" />\n  <application");
+                        changed = true;
+                    }
+                    if (!xml.Contains("android.permission.REQUEST_INSTALL_PACKAGES"))
+                    {
+                        xml = xml.Replace("<application", "  <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />\n  <application");
+                        changed = true;
+                    }
+                    if (!xml.Contains("com.forgetax.blacksmith.apkprovider"))
+                    {
+                        string providerXml = "    <provider android:name=\"com.forgetax.blacksmith.ForgeTaxApkProvider\" android:authorities=\"com.forgetax.blacksmith.apkprovider\" android:exported=\"false\" android:grantUriPermissions=\"true\" />\n  </application>";
+                        int appClose = xml.LastIndexOf("</application>", StringComparison.Ordinal);
+                        if (appClose >= 0)
+                        {
+                            xml = xml.Substring(0, appClose) + providerXml + xml.Substring(appClose + "</application>".Length);
+                            changed = true;
+                        }
+                    }
+
+                    if (changed) File.WriteAllText(manifestPath, xml);
+                }
+
+                Debug.Log("[AndroidUpdaterPostProcessor] Injected ForgeTaxApkProvider and REQUEST_INSTALL_PACKAGES into AndroidManifest.xml");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[AndroidUpdaterPostProcessor] Failed: " + ex);
+                throw;
+            }
+        }
+    }
+#endif
 }

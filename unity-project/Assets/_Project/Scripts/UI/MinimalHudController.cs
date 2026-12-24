@@ -237,7 +237,8 @@ namespace ForgeTax.UI
         public bool IsMainMenuOrCodexOpen =>
             (_mainMenuOverlay != null && _mainMenuOverlay.IsOpen)
             || (_codexOverlay != null && _codexOverlay.IsOpen)
-            || (_relicCodexOverlay != null && _relicCodexOverlay.IsOpen);
+            || (_relicCodexOverlay != null && _relicCodexOverlay.IsOpen)
+            || (_settingsOverlay != null && _settingsOverlay.IsOpen);
         public bool IsCrosshairHoverActive => _crosshairHoverActive;
         public string CurrentHoverPromptText => aimPromptRoot != null && aimPromptRoot.activeSelf && aimPromptText != null ? aimPromptText.text : string.Empty;
 
@@ -273,7 +274,11 @@ namespace ForgeTax.UI
         private MainMenuOverlay _mainMenuOverlay;
         private SwordCodexOverlay _codexOverlay;
         private RelicCodexOverlay _relicCodexOverlay;
+        private SettingsOverlay _settingsOverlay;
         private RelicPanelOverlay _relicPanelOverlay;
+        private GameObject _menuUpdateDot;
+        private bool _notifiedUpdateToast;
+        private bool _subscribedUpdateMgr;
         private Button _dropButton;
         private Text _dropButtonLabel;
         private RectTransform _dropButtonRect;
@@ -321,7 +326,33 @@ namespace ForgeTax.UI
 
         private void OnDestroy()
         {
+            if (_subscribedUpdateMgr && ForgeTax.Platform.AppUpdateManager.Instance != null)
+            {
+                ForgeTax.Platform.AppUpdateManager.Instance.OnStateChanged -= OnAppUpdateStateChanged;
+                _subscribedUpdateMgr = false;
+            }
             if (Instance == this) Instance = null;
+        }
+
+        private void EnsureUpdateSubscription()
+        {
+            if (_subscribedUpdateMgr || ForgeTax.Platform.AppUpdateManager.Instance == null) return;
+            ForgeTax.Platform.AppUpdateManager.Instance.OnStateChanged += OnAppUpdateStateChanged;
+            _subscribedUpdateMgr = true;
+            OnAppUpdateStateChanged();
+        }
+
+        private void OnAppUpdateStateChanged()
+        {
+            var mgr = ForgeTax.Platform.AppUpdateManager.Instance;
+            bool hasUpd = mgr != null && mgr.HasUpdateAvailable;
+            if (_menuUpdateDot != null) _menuUpdateDot.SetActive(hasUpd);
+            if (_mainMenuOverlay != null) _mainMenuOverlay.RefreshUpdateBadge(hasUpd, mgr?.LatestInfo?.TagName);
+            if (hasUpd && !_notifiedUpdateToast && mgr.LatestInfo != null)
+            {
+                _notifiedUpdateToast = true;
+                ShowToast($"发现新版本 {mgr.LatestInfo.TagName}，可在「工坊设置 → 版本与更新」一键更新");
+            }
         }
 
         private void Start()
@@ -357,6 +388,7 @@ namespace ForgeTax.UI
             _relicPanelOverlay?.CloseSilent();
             _codexOverlay?.Hide();
             _relicCodexOverlay?.Hide();
+            _settingsOverlay?.Hide();
             _codexUnlocked = Mathf.Max(0, codexUnlocked);
             _codexTotal = Mathf.Max(1, codexTotal);
             if (_mainMenuOverlay == null) _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
@@ -464,6 +496,7 @@ namespace ForgeTax.UI
             _mainMenuOverlay?.Hide();
             _codexOverlay?.Hide();
             _relicCodexOverlay?.Hide();
+            _settingsOverlay?.Hide();
             ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
         }
@@ -505,6 +538,17 @@ namespace ForgeTax.UI
             };
             _mainMenuOverlay.OnOpenCodex = OpenCodexFromMenu;
             _mainMenuOverlay.OnOpenRelicCodex = OpenRelicCodexFromMenu;
+            _mainMenuOverlay.OnOpenSettings = () => OpenSettingsOverlay(0);
+        }
+
+        public void OpenSettingsOverlay(int initialTab = 0)
+        {
+            EnsureRuntimeUi();
+            if (_settingsOverlay == null) _settingsOverlay = SettingsOverlay.EnsureOn(this);
+            _settingsOverlay.OnClosed = OnCodexOverlayClosed;
+            _settingsOverlay.Show(initialTab);
+            ApplyTitleScreenHudVisibility();
+            if (_controller != null) _controller.RefreshAll();
         }
 
         private void OpenCodexFromMenu()
@@ -987,40 +1031,43 @@ namespace ForgeTax.UI
                 rtxt.font = font; rtxt.fontSize = 18; rtxt.alignment = TextAnchor.MiddleCenter; rtxt.color = SecondaryForgeText; rtxt.text = ForgeUiText.RelicCodex; rtxt.raycastTarget = false;
             }
 
-            if (_qualityToggleButton == null)
+            if (modalParent.Find("MenuSettingsBtn_v31") == null)
             {
-                GameObject qgo = new GameObject("MenuQualityToggleBtn", typeof(RectTransform));
-                qgo.transform.SetParent(modalParent, false);
-                RectTransform qrt = qgo.GetComponent<RectTransform>();
-                qrt.anchorMin = new Vector2(0.5f, 0.5f);
-                qrt.anchorMax = new Vector2(0.5f, 0.5f);
-                qrt.pivot = new Vector2(0.5f, 0.5f);
-                qrt.anchoredPosition = new Vector2(0f, -26f);
-                qrt.sizeDelta = new Vector2(320f, 46f);
-                Image qbg = qgo.AddComponent<Image>();
-                qbg.color = SecondaryForgeFill;
-                Outline qol = qgo.AddComponent<Outline>();
-                qol.effectColor = SecondaryForgeBorder;
-                qol.effectDistance = new Vector2(1.5f, -1.5f);
-                _qualityToggleButton = qgo.AddComponent<Button>();
-                _qualityToggleButton.targetGraphic = qbg;
-                qgo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
-                _qualityToggleButton.onClick.AddListener(OnQualityToggleClicked);
-
-                GameObject qlGo = new GameObject("Label", typeof(RectTransform));
-                qlGo.transform.SetParent(qgo.transform, false);
-                RectTransform qlRt = qlGo.GetComponent<RectTransform>();
-                qlRt.anchorMin = Vector2.zero;
-                qlRt.anchorMax = Vector2.one;
-                qlRt.offsetMin = Vector2.zero;
-                qlRt.offsetMax = Vector2.zero;
-                _qualityToggleLabel = qlGo.AddComponent<Text>();
-                _qualityToggleLabel.font = font;
-                _qualityToggleLabel.fontSize = 20;
-                _qualityToggleLabel.alignment = TextAnchor.MiddleCenter;
-                _qualityToggleLabel.color = SecondaryForgeText;
-                _qualityToggleLabel.raycastTarget = false;
-                RefreshQualityToggleLabel();
+                GameObject setGo = new GameObject("MenuSettingsBtn_v31", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
+                setGo.transform.SetParent(modalParent, false);
+                RectTransform stRt = setGo.GetComponent<RectTransform>();
+                stRt.anchorMin = stRt.anchorMax = stRt.pivot = new Vector2(0.5f, 0.5f);
+                stRt.anchoredPosition = new Vector2(0f, -26f);
+                stRt.sizeDelta = new Vector2(320f, 46f);
+                setGo.GetComponent<Image>().color = new Color(0.28f, 0.20f, 0.12f, 0.96f);
+                setGo.GetComponent<Outline>().effectColor = PrimaryForgeHighlight;
+                setGo.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
+                setGo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
+                setGo.GetComponent<Button>().onClick.AddListener(() => { CloseMenuPanel(); OpenSettingsOverlay(0); });
+                GameObject sl = new GameObject("Label", typeof(RectTransform), typeof(Text));
+                sl.transform.SetParent(setGo.transform, false);
+                RectTransform slrt = sl.GetComponent<RectTransform>();
+                slrt.anchorMin = Vector2.zero; slrt.anchorMax = Vector2.one; slrt.offsetMin = Vector2.zero; slrt.offsetMax = Vector2.zero;
+                Text stxt = sl.GetComponent<Text>();
+                stxt.font = font; stxt.fontSize = 19; stxt.fontStyle = FontStyle.Bold; stxt.alignment = TextAnchor.MiddleCenter; stxt.color = PrimaryForgeText; stxt.text = ForgeUiText.Settings; stxt.raycastTarget = false;
+            }
+            if (_qualityToggleButton != null)
+            {
+                _qualityToggleButton.gameObject.SetActive(false);
+            }
+            if (menuButton != null && _menuUpdateDot == null)
+            {
+                _menuUpdateDot = new GameObject("MenuUpdateDot", typeof(RectTransform), typeof(Image));
+                _menuUpdateDot.transform.SetParent(menuButton.transform, false);
+                RectTransform drt = _menuUpdateDot.GetComponent<RectTransform>();
+                drt.anchorMin = drt.anchorMax = new Vector2(1f, 1f);
+                drt.pivot = new Vector2(0.5f, 0.5f);
+                drt.anchoredPosition = new Vector2(-4f, -4f);
+                drt.sizeDelta = new Vector2(12f, 12f);
+                Image dimg = _menuUpdateDot.GetComponent<Image>();
+                dimg.color = new Color(1.0f, 0.72f, 0.22f, 1f);
+                dimg.raycastTarget = false;
+                _menuUpdateDot.SetActive(false);
             }
 
             GameObject go = new GameObject("MenuReturnMainBtn", typeof(RectTransform));
@@ -1448,9 +1495,9 @@ namespace ForgeTax.UI
             if (_controller != null) _controller.OnRestartRunClicked();
         }
 
-        private void OnMenuAudioToggleClicked()
+        public void SetAudioMuted(bool muted)
         {
-            AudioMuted = !AudioMuted;
+            AudioMuted = muted;
             try
             {
                 PlayerPrefs.SetInt(AudioMutedPrefsKey, AudioMuted ? 1 : 0);
@@ -1460,6 +1507,11 @@ namespace ForgeTax.UI
             RefreshMenuAudioLabel();
             OnAudioMutedChanged?.Invoke(AudioMuted);
             ShowToast(AudioMuted ? "已静音音乐与音效" : "已开启音乐与音效");
+        }
+
+        private void OnMenuAudioToggleClicked()
+        {
+            SetAudioMuted(!AudioMuted);
         }
 
         private void RefreshMenuAudioLabel()
@@ -1996,6 +2048,7 @@ namespace ForgeTax.UI
             }
 
             // v26: idle fallback banner + approach-hint lifetime.
+            EnsureUpdateSubscription();
             TickOnboardingIdle(udt);
             TickApproachHint();
             UpdateFrenzyCountdownStrip();
@@ -2807,6 +2860,11 @@ namespace ForgeTax.UI
             if (_relicCodexOverlay != null && _relicCodexOverlay.IsOpen)
             {
                 _relicCodexOverlay.Hide();
+                return;
+            }
+            if (_settingsOverlay != null && _settingsOverlay.IsOpen)
+            {
+                _settingsOverlay.Hide();
                 return;
             }
             if (_relicPanelOverlay != null && _relicPanelOverlay.IsOpen)

@@ -25,6 +25,7 @@ namespace ForgeTax.UI
         private GameObject _confirmRoot;
         private Text _codexBadge;
         private Text _relicCodexBadge;
+        private Text _settingsBadge;
         private bool _hasSave;
         private int _codexUnlocked;
         private int _codexTotal = 78;
@@ -33,6 +34,7 @@ namespace ForgeTax.UI
         public Action OnNewGame;
         public Action OnOpenCodex;
         public Action OnOpenRelicCodex;
+        public Action OnOpenSettings;
 
         public bool IsOpen => _root != null && _root.activeSelf;
 
@@ -69,6 +71,8 @@ namespace ForgeTax.UI
             }
             RefreshCodexBadge(_codexUnlocked, _codexTotal);
             RefreshRelicCodexBadge(RelicCodexOverlay.GetDiscoveredCount(), RelicCodexOverlay.TotalRelicCount);
+            var upd = ForgeTax.Platform.AppUpdateManager.Instance;
+            RefreshUpdateBadge(upd != null && upd.HasUpdateAvailable, upd?.LatestInfo?.TagName);
             HideConfirm();
             _root.SetActive(true);
             _root.transform.SetAsLastSibling();
@@ -93,6 +97,15 @@ namespace ForgeTax.UI
         {
             if (_relicCodexBadge != null)
                 _relicCodexBadge.text = $"{Mathf.Max(0, unlocked)} / {Mathf.Max(1, total)}";
+        }
+
+        public void RefreshUpdateBadge(bool hasUpdate, string latestTag)
+        {
+            if (_settingsBadge == null) return;
+            _settingsBadge.supportRichText = true;
+            _settingsBadge.text = hasUpdate && !string.IsNullOrEmpty(latestTag)
+                ? $"<color=#fbbf24>新版本 {latestTag}</color>"
+                : $"v{Application.version}";
         }
 
         private void Awake()
@@ -183,6 +196,13 @@ namespace ForgeTax.UI
             _relicCodexBadge.fontSize = 16;
             _relicCodexBadge.color = Brass;
             relicCodexBtn.onClick.AddListener(() => OnOpenRelicCodex?.Invoke());
+
+            Button settingsBtn = CreateMenuButton(col.transform, "SettingsBtn", ForgeUiText.Settings, font, SecondaryFill, out _, out Text settingsSub);
+            _settingsBadge = settingsSub;
+            _settingsBadge.fontSize = 15;
+            _settingsBadge.color = new Color(0.86f, 0.78f, 0.58f, 0.92f);
+            _settingsBadge.text = "v" + Application.version;
+            settingsBtn.onClick.AddListener(() => OnOpenSettings?.Invoke());
 
             BuildConfirmDialog(font);
             _root.SetActive(false);

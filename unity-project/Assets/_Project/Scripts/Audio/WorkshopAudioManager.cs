@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using ForgeTax.Core;
+using ForgeTax.Platform;
 using ForgeTax.UI;
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
 using WeChatWASM;
@@ -95,10 +96,16 @@ namespace ForgeTax.Audio
             ApplyMuteState();
         }
 
+        private float EffectiveBgmVol => BgmTargetVolume * ForgeSettingsStore.BgmVolume;
+        private float EffectiveAmbientVol => FurnaceTargetVolume * ForgeSettingsStore.BgmVolume;
+        private float EffectiveSfxScale => ForgeSettingsStore.SfxVolume;
+
         private void OnEnable()
         {
             if (Instance != this) return;
             BindMenuMuteToggle();
+            ForgeSettingsStore.OnSettingsChanged -= ApplyVolumeSettings;
+            ForgeSettingsStore.OnSettingsChanged += ApplyVolumeSettings;
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
             RegisterWxShow();
 #endif
@@ -117,6 +124,7 @@ namespace ForgeTax.Audio
         {
             if (Instance != this) return;
             MinimalHudController.OnAudioMutedChanged -= HandleHudMuteChanged;
+            ForgeSettingsStore.OnSettingsChanged -= ApplyVolumeSettings;
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
             UnregisterWxShow();
 #endif
@@ -126,6 +134,7 @@ namespace ForgeTax.Audio
         {
             if (Instance != this) return;
             MinimalHudController.OnAudioMutedChanged -= HandleHudMuteChanged;
+            ForgeSettingsStore.OnSettingsChanged -= ApplyVolumeSettings;
 #if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
             UnregisterWxShow();
 #endif
@@ -597,6 +606,14 @@ namespace ForgeTax.Audio
             _fadeRoutine = StartCoroutine(FadeInLoops());
         }
 
+        private void ApplyVolumeSettings()
+        {
+            if (_muted) return;
+            if (_fadeRoutine != null) return;
+            if (_bgmSource != null) _bgmSource.volume = EffectiveBgmVol;
+            if (_ambientSource != null) _ambientSource.volume = EffectiveAmbientVol;
+        }
+
         private IEnumerator FadeInLoops()
         {
             float t = 0f;
@@ -609,12 +626,12 @@ namespace ForgeTax.Audio
                 float u = Mathf.Clamp01(t / FadeInSeconds);
                 // Smoothstep
                 u = u * u * (3f - 2f * u);
-                if (_bgmSource != null) _bgmSource.volume = Mathf.Lerp(bgm0, BgmTargetVolume, u);
-                if (_ambientSource != null) _ambientSource.volume = Mathf.Lerp(amb0, FurnaceTargetVolume, u);
+                if (_bgmSource != null) _bgmSource.volume = Mathf.Lerp(bgm0, EffectiveBgmVol, u);
+                if (_ambientSource != null) _ambientSource.volume = Mathf.Lerp(amb0, EffectiveAmbientVol, u);
                 yield return null;
             }
-            if (_bgmSource != null) _bgmSource.volume = BgmTargetVolume;
-            if (_ambientSource != null) _ambientSource.volume = FurnaceTargetVolume;
+            if (_bgmSource != null) _bgmSource.volume = EffectiveBgmVol;
+            if (_ambientSource != null) _ambientSource.volume = EffectiveAmbientVol;
             _fadeRoutine = null;
         }
 
@@ -649,8 +666,16 @@ namespace ForgeTax.Audio
                 }
                 if (_unlocked)
                 {
-                    if (_bgmSource != null) _bgmSource.UnPause();
-                    if (_ambientSource != null) _ambientSource.UnPause();
+                    if (_bgmSource != null)
+                    {
+                        _bgmSource.UnPause();
+                        _bgmSource.volume = EffectiveBgmVol;
+                    }
+                    if (_ambientSource != null)
+                    {
+                        _ambientSource.UnPause();
+                        _ambientSource.volume = EffectiveAmbientVol;
+                    }
                 }
             }
         }
@@ -672,18 +697,22 @@ namespace ForgeTax.Audio
         private void PlayOneShot(AudioClip clip, float volume)
         {
             if (!CanPlaySfx() || clip == null || _sfxSource == null) return;
+            float scaled = Mathf.Clamp01(volume * EffectiveSfxScale);
+            if (scaled <= 0.0005f) return;
             // Belt-and-suspenders: never let a mute/unmute path leave the SFX bus at 0.
             if (_sfxSource.volume < 0.99f) _sfxSource.volume = SfxVolume;
             _sfxSource.pitch = 1f;
-            _sfxSource.PlayOneShot(clip, Mathf.Clamp01(volume));
+            _sfxSource.PlayOneShot(clip, scaled);
         }
 
         private void PlayPitchedOneShot(AudioClip clip, float volume, float pitch)
         {
             if (!CanPlaySfx() || clip == null || _fxPitchedSource == null) return;
+            float scaled = Mathf.Clamp01(volume * EffectiveSfxScale);
+            if (scaled <= 0.0005f) return;
             if (_fxPitchedSource.volume < 0.99f) _fxPitchedSource.volume = SfxVolume;
             _fxPitchedSource.pitch = Mathf.Clamp(pitch, 0.5f, 2.0f);
-            _fxPitchedSource.PlayOneShot(clip, Mathf.Clamp01(volume));
+            _fxPitchedSource.PlayOneShot(clip, scaled);
         }
     }
 }
