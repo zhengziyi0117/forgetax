@@ -746,6 +746,8 @@ namespace ForgeTax.Workshop
                 {
                     if (_activeModelObj != null)
                     {
+                        _activeModelObj.SetActive(false);
+                        _activeModelObj.transform.SetParent(null, false);
                         if (Application.isPlaying) Destroy(_activeModelObj);
                         else DestroyImmediate(_activeModelObj);
                     }

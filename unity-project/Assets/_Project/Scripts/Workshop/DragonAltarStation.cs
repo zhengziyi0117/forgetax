@@ -43,6 +43,8 @@ namespace ForgeTax.Workshop
         private readonly List<Sword> _altarSwordsScratch = new List<Sword>(4);
         private string[] _altarFormIds;
         private GameObject[] _altarDynamicModels;
+        private Renderer[][] _altarDynamicRenderers;
+        private MaterialPropertyBlock _altarSwordMpb;
 
         private Vector3 _mountRestPos;
         private Vector3 _mountRestScale = Vector3.one;
@@ -493,6 +495,7 @@ namespace ForgeTax.Workshop
             {
                 _altarFormIds = new string[altarSwordObjects.Length];
                 _altarDynamicModels = new GameObject[altarSwordObjects.Length];
+                _altarDynamicRenderers = new Renderer[altarSwordObjects.Length][];
             }
 
             int count = Mathf.Min(altarSwords.Count, altarSwordObjects.Length);
@@ -501,25 +504,37 @@ namespace ForgeTax.Workshop
                 GameObject holder = altarSwordObjects[i];
                 if (holder == null) continue;
                 string formId = SwordModelLibrary.ResolveFormId(altarSwords[i]);
-                if (_altarFormIds[i] == formId && _altarDynamicModels[i] != null) continue;
-
-                GameObject next = SwordModelLibrary.InstantiateSwordModel(formId, holder.transform, out _);
-                if (next == null) continue;
-
-                // Hide default static Sword.obj mesh children inside holder while keeping holder transform for Dragon Claw cutscene
-                for (int c = 0; c < holder.transform.childCount; c++)
+                if (_altarFormIds[i] != formId || _altarDynamicModels[i] == null)
                 {
-                    Transform ch = holder.transform.GetChild(c);
-                    if (ch.gameObject == next || ch.gameObject == _altarDynamicModels[i]) continue;
-                    ch.gameObject.SetActive(false);
+                    GameObject next = SwordModelLibrary.InstantiateSwordModel(formId, holder.transform, out Renderer[] nextRenderers);
+                    if (next == null) continue;
+
+                    // Hide default static Sword.obj mesh children inside holder while keeping holder transform for Dragon Claw cutscene
+                    for (int c = 0; c < holder.transform.childCount; c++)
+                    {
+                        Transform ch = holder.transform.GetChild(c);
+                        if (ch.gameObject == next || ch.gameObject == _altarDynamicModels[i]) continue;
+                        ch.gameObject.SetActive(false);
+                    }
+                    if (_altarDynamicModels[i] != null)
+                    {
+                        _altarDynamicModels[i].SetActive(false);
+                        _altarDynamicModels[i].transform.SetParent(null, false);
+                        if (Application.isPlaying) Destroy(_altarDynamicModels[i]);
+                        else DestroyImmediate(_altarDynamicModels[i]);
+                    }
+                    _altarDynamicModels[i] = next;
+                    _altarDynamicRenderers[i] = nextRenderers;
+                    _altarFormIds[i] = formId;
                 }
-                if (_altarDynamicModels[i] != null)
+
+                if (_altarDynamicRenderers[i] != null && _altarDynamicRenderers[i].Length > 0)
                 {
-                    if (Application.isPlaying) Destroy(_altarDynamicModels[i]);
-                    else DestroyImmediate(_altarDynamicModels[i]);
+                    if (_altarSwordMpb == null) _altarSwordMpb = new MaterialPropertyBlock();
+                    SwordModelLibrary.ApplyForgeState(
+                        _altarDynamicRenderers[i], altarSwords[i], false, false, 0f,
+                        _altarSwordMpb, out _, out _);
                 }
-                _altarDynamicModels[i] = next;
-                _altarFormIds[i] = formId;
             }
         }
     }

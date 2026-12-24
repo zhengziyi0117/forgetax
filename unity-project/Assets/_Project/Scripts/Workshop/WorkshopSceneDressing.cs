@@ -50,6 +50,7 @@ namespace ForgeTax.Workshop
             BuildUpgradedNwChain();
             BuildDragonStrikeBackingBlocks();
             BuildCounterCornerMoldings();
+            ApplyRuntimeLightingLift();
         }
 
         private void OnDestroy()
@@ -90,12 +91,12 @@ namespace ForgeTax.Workshop
 
         private void CreateSharedMaterials()
         {
-            _ironMat = MakeLitMaterial("Dress_Iron", new Color(0.14f, 0.14f, 0.16f, 1f), 0.78f, 0.36f);
-            _darkTimberMat = MakeLitMaterial("Dress_DarkTimber", new Color(0.24f, 0.16f, 0.11f, 1f), 0.04f, 0.18f);
-            _stoneTrimMat = MakeLitMaterial("Dress_StoneTrim", new Color(0.28f, 0.25f, 0.23f, 1f), 0.0f, 0.14f);
-            _lampGlowMat = MakeLitMaterial("Dress_LampGlow", new Color(1.0f, 0.80f, 0.45f, 1f), 0.0f, 0.5f, new Color(1.0f, 0.73f, 0.40f) * 2.2f);
-            _waterMat = MakeLitMaterial("Dress_QuenchWater", new Color(0.05f, 0.09f, 0.12f, 1f), 0.15f, 0.88f);
-            _steelIngotMat = MakeLitMaterial("Dress_SteelIngot", new Color(0.26f, 0.27f, 0.30f, 1f), 0.85f, 0.48f);
+            _ironMat = MakeLitMaterial("Dress_Iron", new Color(0.22f, 0.22f, 0.25f, 1f), 0.78f, 0.40f);
+            _darkTimberMat = MakeLitMaterial("Dress_DarkTimber", new Color(0.32f, 0.22f, 0.15f, 1f), 0.04f, 0.20f);
+            _stoneTrimMat = MakeLitMaterial("Dress_StoneTrim", new Color(0.36f, 0.33f, 0.30f, 1f), 0.0f, 0.15f);
+            _lampGlowMat = MakeLitMaterial("Dress_LampGlow", new Color(1.0f, 0.84f, 0.50f, 1f), 0.0f, 0.5f, new Color(1.0f, 0.78f, 0.45f) * 2.4f);
+            _waterMat = MakeLitMaterial("Dress_QuenchWater", new Color(0.08f, 0.14f, 0.19f, 1f), 0.15f, 0.88f);
+            _steelIngotMat = MakeLitMaterial("Dress_SteelIngot", new Color(0.38f, 0.40f, 0.45f, 1f), 0.86f, 0.52f);
         }
 
         private GameObject AddPrim(PrimitiveType type, Transform parent, string name, Vector3 localPos, Vector3 localScale, Vector3 localEuler, Material mat)
@@ -154,6 +155,50 @@ namespace ForgeTax.Workshop
                     AddPrim(PrimitiveType.Cylinder, lamp.transform, "Cage_" + b, bp, new Vector3(0.016f, 0.11f, 0.016f), Vector3.zero, _ironMat);
                 }
                 AddPrim(PrimitiveType.Cylinder, lamp.transform, "CageBottom", new Vector3(0f, -1.07f, 0f), new Vector3(0.22f, 0.018f, 0.22f), Vector3.zero, _ironMat);
+
+                var lampLightGo = new GameObject("LampLight");
+                lampLightGo.transform.SetParent(lamp.transform, false);
+                lampLightGo.transform.localPosition = new Vector3(0f, -1.12f, 0f);
+                Light lampLight = lampLightGo.AddComponent<Light>();
+                lampLight.type = LightType.Point;
+                lampLight.color = new Color(1.0f, 0.87f, 0.68f, 1f);
+                lampLight.intensity = i == 0 ? 7.5f : 6.5f;
+                lampLight.range = 10.5f;
+                lampLight.shadows = LightShadows.None;
+            }
+        }
+
+        private static void ApplyRuntimeLightingLift()
+        {
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.48f, 0.42f, 0.35f, 1f);
+            RenderSettings.ambientEquatorColor = new Color(0.36f, 0.31f, 0.26f, 1f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.18f, 0.15f, 1f);
+            RenderSettings.ambientIntensity = 1.0f;
+
+            RetuneSceneLight("Workshop_MainFillLight", 1.35f, new Color(1.0f, 0.90f, 0.78f, 1f), -1f, disableShadows: true);
+            RetuneSceneLight("Anvil_HeroSpotLight", 13.5f, new Color(1.0f, 0.89f, 0.72f, 1f), 10.5f);
+            RetuneSceneLight("Anvil_RimSpotLight", 14.0f, new Color(1.0f, 0.86f, 0.66f, 1f), 12.5f);
+            RetuneSceneLight("SwordRack_WarmKeyLight", 7.5f, new Color(1.0f, 0.88f, 0.70f, 1f), 8.5f);
+            RetuneSceneLight("RelicShelf_WarmKeyLight", 8.0f, new Color(1.0f, 0.88f, 0.70f, 1f), 8.5f);
+            RetuneSceneLight("Vending_WarmShowcaseLight", 9.5f, new Color(1.0f, 0.92f, 0.75f, 1f), 8.0f);
+            RetuneSceneLight("Dragon_CounterFillLight", 7.5f, new Color(1.0f, 0.86f, 0.68f, 1f), 8.0f);
+            RetuneSceneLight("NorthWall_ForgeGlow", 7.0f, new Color(1.0f, 0.80f, 0.56f, 1f), 10.5f);
+        }
+
+        private static void RetuneSceneLight(string name, float intensity, Color color, float range, bool disableShadows = false)
+        {
+            GameObject go = GameObject.Find(name);
+            if (go == null) return;
+            Light l = go.GetComponent<Light>();
+            if (l == null) return;
+            l.intensity = intensity;
+            l.color = color;
+            if (range > 0f && l.type != LightType.Directional) l.range = range;
+            if (disableShadows)
+            {
+                l.shadows = LightShadows.None;
+                l.shadowStrength = 0f;
             }
         }
 

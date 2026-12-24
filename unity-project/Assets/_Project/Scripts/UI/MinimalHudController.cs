@@ -307,6 +307,10 @@ namespace ForgeTax.UI
         private Image _frenzyStripBorder;
         private Image _frenzyStripFill;
         private Text _frenzyStripText;
+        private GameObject _replaceStripRoot;
+        private Text _replaceStripText;
+        private string _pendingDiscardRelicId;
+        private float _pendingDiscardUntil;
 
         private void Awake()
         {
@@ -385,7 +389,9 @@ namespace ForgeTax.UI
         {
             EnsureRuntimeUi();
             CloseMenuPanel();
-            _relicPanelOverlay?.CloseSilent();
+            if (_relicPanelOverlay != null) _relicPanelOverlay.CloseSilent();
+            _pendingDiscardRelicId = null;
+            if (_replaceStripRoot != null) _replaceStripRoot.SetActive(false);
             _codexOverlay?.Hide();
             _relicCodexOverlay?.Hide();
             _settingsOverlay?.Hide();
@@ -634,6 +640,128 @@ namespace ForgeTax.UI
             ForgeFontProvider.ApplyFontToHierarchy(root, true);
             root.SetActive(false);
             _frenzyStripRoot = root;
+        }
+
+        private void EnsureReplaceStrip()
+        {
+            if (_replaceStripRoot != null) return;
+            Font font = ForgeFontProvider.GetFont();
+            GameObject root = new GameObject("PendingRelicReplaceStrip", typeof(RectTransform), typeof(Image), typeof(Outline));
+            root.transform.SetParent(transform, false);
+            RectTransform rt = root.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -58f);
+            rt.sizeDelta = new Vector2(540f, 38f);
+            Image bg = root.GetComponent<Image>();
+            bg.color = new Color(0.14f, 0.10f, 0.05f, 0.90f);
+            bg.raycastTarget = true;
+            Outline ol = root.GetComponent<Outline>();
+            ol.effectColor = new Color(0.98f, 0.72f, 0.24f, 0.95f);
+            ol.effectDistance = new Vector2(1.4f, -1.4f);
+
+            GameObject textGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            textGo.transform.SetParent(root.transform, false);
+            RectTransform trt = textGo.GetComponent<RectTransform>();
+            trt.anchorMin = new Vector2(0f, 0f);
+            trt.anchorMax = new Vector2(1f, 1f);
+            trt.offsetMin = new Vector2(14f, 2f);
+            trt.offsetMax = new Vector2(-88f, -2f);
+            Text txt = textGo.GetComponent<Text>();
+            txt.font = font;
+            txt.fontSize = 15;
+            txt.fontStyle = FontStyle.Bold;
+            txt.alignment = TextAnchor.MiddleLeft;
+            txt.color = new Color(1.0f, 0.90f, 0.62f, 1f);
+            txt.raycastTarget = false;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = 11;
+            txt.resizeTextMaxSize = 16;
+            _replaceStripText = txt;
+
+            GameObject cancelGo = new GameObject("CancelBtn", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
+            cancelGo.transform.SetParent(root.transform, false);
+            RectTransform crt = cancelGo.GetComponent<RectTransform>();
+            crt.anchorMin = new Vector2(1f, 0.5f);
+            crt.anchorMax = new Vector2(1f, 0.5f);
+            crt.pivot = new Vector2(1f, 0.5f);
+            crt.anchoredPosition = new Vector2(-8f, 0f);
+            crt.sizeDelta = new Vector2(72f, 26f);
+            Image cbg = cancelGo.GetComponent<Image>();
+            cbg.color = new Color(0.32f, 0.16f, 0.12f, 0.96f);
+            Outline col = cancelGo.GetComponent<Outline>();
+            col.effectColor = new Color(0.95f, 0.62f, 0.34f, 0.90f);
+            col.effectDistance = new Vector2(1f, -1f);
+            cancelGo.GetComponent<Button>().onClick.AddListener(() => _controller?.CancelPendingRelicReplace(true));
+
+            GameObject clGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            clGo.transform.SetParent(cancelGo.transform, false);
+            RectTransform clrt = clGo.GetComponent<RectTransform>();
+            clrt.anchorMin = Vector2.zero; clrt.anchorMax = Vector2.one;
+            clrt.offsetMin = Vector2.zero; clrt.offsetMax = Vector2.zero;
+            Text cl = clGo.GetComponent<Text>();
+            cl.font = font;
+            cl.fontSize = 13;
+            cl.fontStyle = FontStyle.Bold;
+            cl.alignment = TextAnchor.MiddleCenter;
+            cl.color = new Color(1.0f, 0.92f, 0.80f, 1f);
+            cl.text = "取消";
+            cl.raycastTarget = false;
+
+            ForgeFontProvider.ApplyFontToHierarchy(root, true);
+            root.SetActive(false);
+            _replaceStripRoot = root;
+        }
+
+        private void UpdateReplaceStrip()
+        {
+            RelicDef pendingDef = _controller != null ? _controller.GetPendingReplaceRelicDef() : null;
+            bool show = pendingDef != null
+                && !IsMainMenuOrCodexOpen
+                && (_controller == null || !_controller.HasBlockingModalOpen());
+
+            if (!show)
+            {
+                if (_replaceStripRoot != null && _replaceStripRoot.activeSelf)
+                    _replaceStripRoot.SetActive(false);
+                return;
+            }
+
+            EnsureReplaceStrip();
+            if (_replaceStripRoot == null) return;
+            if (!_replaceStripRoot.activeSelf) _replaceStripRoot.SetActive(true);
+            if (_replaceStripText != null)
+            {
+                _replaceStripText.text = $"待购入「{pendingDef.Name}」· 请面向西墙遗物架点选要替换的旧遗物";
+            }
+            if (_replaceStripRoot.TryGetComponent<RectTransform>(out RectTransform rt))
+            {
+                float topInset = _lastSafeArea.height > 0 && Screen.height > 0
+                    ? Mathf.Max(0f, (Screen.height - _lastSafeArea.yMax) / Screen.height * 720f)
+                    : 0f;
+                rt.anchoredPosition = new Vector2(0f, -(58f + topInset));
+            }
+        }
+
+        private void ClearPendingDiscardIfNeeded(WorkshopInteractable aimed)
+        {
+            if (string.IsNullOrEmpty(_pendingDiscardRelicId)) return;
+            if (Time.unscaledTime > _pendingDiscardUntil)
+            {
+                _pendingDiscardRelicId = null;
+                return;
+            }
+            if (aimed == null || aimed.kind != EquippedRelicSlotKind)
+            {
+                _pendingDiscardRelicId = null;
+                return;
+            }
+            string id = ResolveEquippedRelicId(aimed);
+            if (id != _pendingDiscardRelicId)
+            {
+                _pendingDiscardRelicId = null;
+            }
         }
 
         private void UpdateFrenzyCountdownStrip()
@@ -1549,7 +1677,9 @@ namespace ForgeTax.UI
             if (relicInspectCard != null) relicInspectCard.SetActive(false);
             if (leftTurnArrow != null) leftTurnArrow.SetActive(false);
             if (rightTurnArrow != null) rightTurnArrow.SetActive(false);
-            _relicPanelOverlay?.CloseSilent();
+            if (_relicPanelOverlay != null) _relicPanelOverlay.CloseSilent();
+            _pendingDiscardRelicId = null;
+            if (_replaceStripRoot != null) _replaceStripRoot.SetActive(false);
             _codexOverlay?.Hide();
             _mainMenuOverlay?.Hide();
             SetTouchInterceptionBlocked(false);
@@ -1986,6 +2116,11 @@ namespace ForgeTax.UI
                 ? ForgeData.GetMaxRelicSlots(engine.State.ExtraRelicSlots)
                 : ForgeData.MaxRelicSlots;
             string desc = string.IsNullOrEmpty(def.Description) ? def.ShortDesc : def.Description;
+            RelicDef pendingNew = _controller.GetPendingReplaceRelicDef();
+            if (pendingNew != null)
+            {
+                return $"<color=#fbbf24><b>【点击替换】</b></color>{def.Name} → {pendingNew.Name}\n{desc}";
+            }
             return $"{GetRarityTagRich(def.Rarity)}{def.Name} · 槽位 #{aimed.slotIndex + 1}/{max}\n{desc}";
         }
 
@@ -2052,6 +2187,7 @@ namespace ForgeTax.UI
             TickOnboardingIdle(udt);
             TickApproachHint();
             UpdateFrenzyCountdownStrip();
+            UpdateReplaceStrip();
 
             // Detect activity so the 30s idle banner resets.
             if (Input.anyKey || Input.touchCount > 0 || Input.GetMouseButton(0) || Input.GetAxisRaw("Horizontal") != 0f || Input.GetAxisRaw("Vertical") != 0f)
@@ -2100,6 +2236,7 @@ namespace ForgeTax.UI
             RefreshRelicInspectCard(engine);
             RefreshModals(engine);
             UpdateFrenzyCountdownStrip();
+            UpdateReplaceStrip();
             _relicPanelOverlay?.RefreshFromEngine();
 
             if (_swordInfoOverlay == null) _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
@@ -2547,8 +2684,25 @@ namespace ForgeTax.UI
                         SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.PickUpFloorSword, true);
                         break;
 
+                    case EquippedRelicSlotKind:
+                    {
+                        ClearPendingDiscardIfNeeded(_activeContextTarget);
+                        string eqId = ResolveEquippedRelicId(_activeContextTarget);
+                        RelicDef pendingNew = _controller != null ? _controller.GetPendingReplaceRelicDef() : null;
+                        if (pendingNew != null && !string.IsNullOrEmpty(eqId))
+                        {
+                            SetActionBtn(primaryActionButton, primaryActionLabel, $"替换为「{pendingNew.Name}」", true);
+                            SetActionBtn(secondaryActionButton, secondaryActionLabel, "取消替换", true);
+                        }
+                        else if (!string.IsNullOrEmpty(eqId))
+                        {
+                            bool armed = _pendingDiscardRelicId == eqId && Time.unscaledTime <= _pendingDiscardUntil;
+                            SetActionBtn(primaryActionButton, primaryActionLabel, armed ? "确认丢弃？" : "丢弃此遗物", true);
+                        }
+                        break;
+                    }
+
                     default:
-                        // v28: equipped 3D relics are inspected via center AimPromptPill only (no Relic Drawer / Showcase popups).
                         break;
                 }
             }
@@ -2635,9 +2789,12 @@ namespace ForgeTax.UI
 
             if (shopDef != null && canAfford)
             {
-                string buyLabel = slotsFull && occupies
-                    ? ForgeUiText.FormatBuyReplace(shopDef.CostSwords)
-                    : ForgeUiText.FormatRedeemNamed(shopDef.Name, shopDef.CostSwords);
+                bool isThisPending = _controller != null && aimed != null && _controller.PendingReplaceVendingSlot == aimed.slotIndex;
+                string buyLabel = isThisPending
+                    ? "取消替换"
+                    : (slotsFull && occupies
+                        ? $"选旧遗物替换 ({shopDef.CostSwords} 币)"
+                        : ForgeUiText.FormatRedeemNamed(shopDef.Name, shopDef.CostSwords));
                 SetActionBtn(primaryActionButton, primaryActionLabel, buyLabel, true);
             }
             else if (shopDef != null && !canAfford && holdingSword)
@@ -2690,6 +2847,25 @@ namespace ForgeTax.UI
 
             if (_activeContextTarget.kind == EquippedRelicSlotKind)
             {
+                string eqId = ResolveEquippedRelicId(_activeContextTarget);
+                if (string.IsNullOrEmpty(eqId)) return;
+                if (_controller.IsPendingRelicReplace)
+                {
+                    _controller.InteractWith(_activeContextTarget);
+                    return;
+                }
+                if (_pendingDiscardRelicId == eqId && Time.unscaledTime <= _pendingDiscardUntil)
+                {
+                    _pendingDiscardRelicId = null;
+                    _controller.OnDiscardEquippedRelicClicked(eqId);
+                }
+                else
+                {
+                    _pendingDiscardRelicId = eqId;
+                    _pendingDiscardUntil = Time.unscaledTime + 3.5f;
+                    ShowToast("再次点击确认丢弃此遗物");
+                    RefreshContextualButtons(_controller.Engine);
+                }
                 return;
             }
 
@@ -2757,11 +2933,6 @@ namespace ForgeTax.UI
 
             if (canAfford)
             {
-                if (occupies && slotsFull)
-                {
-                    OpenRelicReplaceModal(slotIndex);
-                    return;
-                }
                 _controller.OnBuyRelicClicked(slotIndex);
                 return;
             }
@@ -2803,6 +2974,10 @@ namespace ForgeTax.UI
 
             if (_activeContextTarget.kind == EquippedRelicSlotKind)
             {
+                if (_controller.IsPendingRelicReplace)
+                {
+                    _controller.CancelPendingRelicReplace(true);
+                }
                 return;
             }
 

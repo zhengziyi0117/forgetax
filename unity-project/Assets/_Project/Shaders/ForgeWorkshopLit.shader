@@ -89,6 +89,26 @@ Shader "ForgeTax/WorkshopLit"
                 return OUT;
             }
 
+            // Lightweight procedural forge-studio hemisphere reflection so metallic blades & gold accents gleam crisply
+            half3 EvalMetalEnv(half3 N, half3 V, half3 albedo, half metallic, half smoothness)
+            {
+                half3 R = reflect(-V, N);
+                half up = saturate(R.y * 0.5h + 0.5h);
+                half3 floorCol = half3(0.14h, 0.12h, 0.11h);
+                half3 horizonCol = half3(0.46h, 0.40h, 0.34h);
+                half3 overheadCol = half3(0.95h, 0.84h, 0.66h);
+                half3 envCol = up < 0.5h
+                    ? lerp(floorCol, horizonCol, up * 2.0h)
+                    : lerp(horizonCol, overheadCol, (up - 0.5h) * 2.0h);
+                half upperBand = pow(saturate(R.y), 4.0h);
+                envCol += half3(0.75h, 0.66h, 0.52h) * upperBand * smoothness;
+
+                half fresnel = pow(max(1.0h - saturate(dot(N, V)), 1e-4h), 3.0h);
+                half envStrength = lerp(0.06h, 0.68h, metallic) * lerp(0.35h, 1.0h, smoothness);
+                half3 envTint = lerp(half3(1.0h, 1.0h, 1.0h), albedo, metallic);
+                return envCol * envTint * envStrength * lerp(0.55h, 1.15h, fresnel);
+            }
+
             // Moody forge lighting: diffuse + controlled metallic specular, with full URP attenuation
             // (distance + spot cone) so overhead / station lights form rich pools while corners fall off.
             half3 EvalLight(Light l, half3 N, half3 V, half3 albedo, half metallic, half smoothness)
@@ -99,15 +119,15 @@ Shader "ForgeTax/WorkshopLit"
                 half ndh = saturate(dot(N, H));
                 half atten = l.distanceAttenuation * l.shadowAttenuation;
 
-                // v22 matte medieval specular: energy-normalized Blinn-Phong with zero rough-surface plastic floor
-                half specPow = exp2(1.5h + smoothness * 9.0h);
+                // Broader medieval metallic sheen so sword bevels catch readable highlights
+                half specPow = exp2(1.5h + smoothness * 7.5h);
                 half normFactor = (specPow + 2.0h) * 0.125h;
                 half smoothWeight = smoothness * smoothness * 0.32h;
                 half fresnel = pow(max(1.0h - saturate(dot(N, V)), 1e-4h), 3.0h);
                 half spec = (ndl > 0.0h) ? min(pow(max(ndh, 1e-4h), specPow) * normFactor * smoothWeight * _SpecContrast, 2.2h) : 0.0h;
                 spec *= lerp(1.0h, 1.0h + fresnel * 0.65h, metallic);
 
-                half3 diffuseCol = albedo * (1.0h - metallic * 0.82h);
+                half3 diffuseCol = albedo * (1.0h - metallic * 0.62h);
                 half3 specCol = lerp(half3(0.025h, 0.025h, 0.025h), albedo, metallic);
                 return (diffuseCol * ndl + specCol * spec * ndl) * l.color * atten;
             }
@@ -142,11 +162,12 @@ Shader "ForgeTax/WorkshopLit"
                     smoothness = lerp(_Smoothness, mappedSmooth, _RoughnessMapStrength);
                 }
 
-                // Moody ambient: respect RenderSettings.ambientLight (dark charcoal).
-                // Tiny floor only prevents absolute black crushing on unlit silhouettes.
+                // Readable ambient floor + procedural metallic studio reflection
                 half3 ambientSky = unity_AmbientSky.rgb;
-                half3 ambientEq = max(ambientSky, half3(_AmbientFloor, _AmbientFloor * 0.85h, _AmbientFloor * 0.75h));
+                half floorVal = max(_AmbientFloor, 0.055h);
+                half3 ambientEq = max(ambientSky, half3(floorVal, floorVal * 0.90h, floorVal * 0.82h));
                 half3 color = albedo * ambientEq * (1.0h - _Metallic * 0.35h);
+                color += EvalMetalEnv(N, V, albedo, _Metallic, smoothness);
 
                 Light mainLight = GetMainLight();
                 color += EvalLight(mainLight, N, V, albedo, _Metallic, smoothness);

@@ -94,10 +94,7 @@ namespace ForgeTax.Workshop
             if (_previewCam != null)
             {
                 _previewCam.enabled = true;
-                if (!Application.isPlaying)
-                {
-                    _previewCam.Render();
-                }
+                _previewCam.Render();
             }
         }
 
@@ -209,7 +206,7 @@ namespace ForgeTax.Workshop
             camObj.transform.localRotation = Quaternion.identity;
             _previewCam = camObj.AddComponent<Camera>();
             _previewCam.clearFlags = CameraClearFlags.SolidColor;
-            _previewCam.backgroundColor = new Color(0.078f, 0.071f, 0.063f, 1f); // #141210 deep forged iron
+            _previewCam.backgroundColor = new Color(0.125f, 0.112f, 0.098f, 1f);
             _previewCam.fieldOfView = 34f;
             _previewCam.nearClipPlane = 0.05f;
             _previewCam.farClipPlane = 12f;
@@ -220,9 +217,9 @@ namespace ForgeTax.Workshop
             _previewCam.enabled = false;
 
             // Warm amber key light + cool forged-iron rim light + subtle warm fill (all non-shadow)
-            CreateStageLight("KeyLight_WarmAmber", new Vector3(1.25f, 1.30f, -1.65f), new Color(1.0f, 0.90f, 0.72f), 13.5f, 9.0f);
-            CreateStageLight("RimLight_CoolIron", new Vector3(-1.45f, 0.65f, 1.45f), new Color(0.70f, 0.82f, 1.0f), 6.5f, 8.5f);
-            CreateStageLight("FillLight_Ember", new Vector3(0.0f, -0.65f, -1.45f), new Color(1.0f, 0.80f, 0.55f), 6.5f, 7.5f);
+            CreateStageLight("KeyLight_WarmAmber", new Vector3(1.25f, 1.30f, -1.65f), new Color(1.0f, 0.90f, 0.72f), 18.5f, 9.0f);
+            CreateStageLight("RimLight_CoolIron", new Vector3(-1.45f, 0.65f, 1.45f), new Color(0.70f, 0.82f, 1.0f), 9.5f, 8.5f);
+            CreateStageLight("FillLight_Ember", new Vector3(0.0f, -0.65f, -1.45f), new Color(1.0f, 0.80f, 0.55f), 9.0f, 7.5f);
 
             _stageRoot.SetActive(false);
         }
@@ -330,9 +327,23 @@ namespace ForgeTax.Workshop
         {
             if (_currentModel != null)
             {
+                _currentModel.SetActive(false);
+                _currentModel.transform.SetParent(null, false);
                 if (Application.isPlaying) Destroy(_currentModel);
                 else DestroyImmediate(_currentModel);
                 _currentModel = null;
+            }
+            if (_modelAnchor != null)
+            {
+                for (int c = _modelAnchor.childCount - 1; c >= 0; c--)
+                {
+                    Transform child = _modelAnchor.GetChild(c);
+                    if (child == null) continue;
+                    child.gameObject.SetActive(false);
+                    child.SetParent(null, false);
+                    if (Application.isPlaying) Destroy(child.gameObject);
+                    else DestroyImmediate(child.gameObject);
+                }
             }
             _currentRenderers = null;
             _currentFormId = null;

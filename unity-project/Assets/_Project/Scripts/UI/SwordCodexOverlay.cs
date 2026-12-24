@@ -194,6 +194,7 @@ namespace ForgeTax.UI
                     _filterIndex = idx;
                     RebuildGrid();
                     RefreshFilterVisuals();
+                    SelectFirstVisible();
                 });
                 _filterTabs.Add(tab);
             }
@@ -425,8 +426,9 @@ namespace ForgeTax.UI
             bool unlocked = record.unlocked;
             view.BoundFormId = form.Id;
 
-            if (view.Bg != null) view.Bg.color = unlocked ? new Color(0.16f, 0.13f, 0.10f, 0.96f) : LockedFill;
-            if (view.Outline != null) view.Outline.effectColor = unlocked ? Brass : new Color(0.35f, 0.30f, 0.24f, 0.8f);
+            bool selected = view.BoundFormId == _selectedFormId;
+            if (view.Bg != null) view.Bg.color = selected ? new Color(0.24f, 0.19f, 0.13f, 0.98f) : (unlocked ? new Color(0.16f, 0.13f, 0.10f, 0.96f) : LockedFill);
+            if (view.Outline != null) view.Outline.effectColor = selected ? new Color(1.0f, 0.82f, 0.36f, 1f) : (unlocked ? Brass : new Color(0.35f, 0.30f, 0.24f, 0.8f));
             if (view.Name != null) view.Name.text = unlocked ? form.NameZh : "???";
             if (view.Badge != null) view.Badge.text = unlocked && record.bestLv > 0 ? $"+{record.bestLv}" : "";
             if (view.Value != null) view.Value.text = unlocked ? $"{ForgeUiText.FormatGoldCompact(record.bestVal)} G" : "";
@@ -452,6 +454,15 @@ namespace ForgeTax.UI
         private void SelectForm(string formId)
         {
             _selectedFormId = formId;
+            for (int i = 0; i < _cardPool.Count; i++)
+            {
+                CardView cv = _cardPool[i];
+                if (cv == null || cv.Root == null || !cv.Root.activeSelf) continue;
+                bool sel = cv.BoundFormId == _selectedFormId;
+                var rec = _getRecord != null && !string.IsNullOrEmpty(cv.BoundFormId) ? _getRecord(cv.BoundFormId) : (unlocked: false, bestLv: 0, bestVal: 0L, count: 0);
+                if (cv.Bg != null) cv.Bg.color = sel ? new Color(0.24f, 0.19f, 0.13f, 0.98f) : (rec.unlocked ? new Color(0.16f, 0.13f, 0.10f, 0.96f) : LockedFill);
+                if (cv.Outline != null) cv.Outline.effectColor = sel ? new Color(1.0f, 0.82f, 0.36f, 1f) : (rec.unlocked ? Brass : new Color(0.35f, 0.30f, 0.24f, 0.8f));
+            }
             SwordFormDef form = SwordForms.Get(formId);
             (bool unlocked, int bestLv, long bestVal, int count) record = _getRecord != null ? _getRecord(formId) : (false, 0, 0L, 0);
             bool unlocked = record.unlocked;

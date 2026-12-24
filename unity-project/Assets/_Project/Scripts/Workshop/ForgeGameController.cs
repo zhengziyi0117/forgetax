@@ -1221,7 +1221,18 @@ namespace ForgeTax.Workshop
                     OnPickUpFloorSword(wi.swordId);
                     break;
                 case InteractableKind.EquippedRelicSlot:
-                    // v28: inspect via center AimPromptPill only — never pop the full-screen RelicPanelOverlay drawer.
+                    if (PendingReplaceVendingSlot >= 0)
+                    {
+                        string replaceRelicId = !string.IsNullOrEmpty(wi.relicId)
+                            ? wi.relicId
+                            : GetEquippedRelicIdAtSlot(wi.slotIndex);
+                        if (!string.IsNullOrEmpty(replaceRelicId))
+                        {
+                            int buySlot = PendingReplaceVendingSlot;
+                            PendingReplaceVendingSlot = -1;
+                            OnBuyRelicWithReplaceClicked(buySlot, replaceRelicId);
+                        }
+                    }
                     break;
             }
         }
@@ -1829,6 +1840,7 @@ namespace ForgeTax.Workshop
         public void OnRingBellClicked()
         {
             if (IsInputLocked) return;
+            PendingReplaceVendingSlot = -1;
             StopHammering();
 
             // Snapshot how many 3D swords are resting on the altar BEFORE Engine settles & clears them
@@ -2223,6 +2235,61 @@ namespace ForgeTax.Workshop
             return true;
         }
 
+        public int PendingReplaceVendingSlot { get; private set; } = -1;
+        public bool IsPendingRelicReplace => GetPendingReplaceRelicDef() != null;
+
+        public RelicDef GetPendingReplaceRelicDef()
+        {
+            if (PendingReplaceVendingSlot < 0 || Engine == null || Engine.State == null || Engine.State.ShopRelics == null)
+            {
+                PendingReplaceVendingSlot = -1;
+                return null;
+            }
+            if (PendingReplaceVendingSlot >= Engine.State.ShopRelics.Count)
+            {
+                PendingReplaceVendingSlot = -1;
+                return null;
+            }
+            ShopRelicSlot slot = Engine.State.ShopRelics[PendingReplaceVendingSlot];
+            if (slot == null || slot.Bought)
+            {
+                PendingReplaceVendingSlot = -1;
+                return null;
+            }
+            RelicDef def = ForgeData.GetRelic(slot.RelicId);
+            if (def == null || Engine.State.VendingSwordCoins < def.CostSwords)
+            {
+                PendingReplaceVendingSlot = -1;
+                return null;
+            }
+            return def;
+        }
+
+        public void CancelPendingRelicReplace(bool notify = true)
+        {
+            if (PendingReplaceVendingSlot < 0) return;
+            PendingReplaceVendingSlot = -1;
+            if (notify) ShowToast("已取消替换遗物");
+            RefreshAll();
+        }
+
+        public void OnDiscardEquippedRelicClicked(string relicId)
+        {
+            if (IsInputLocked || Engine == null || string.IsNullOrEmpty(relicId)) return;
+            PendingReplaceVendingSlot = -1;
+            var res = Engine.DiscardRelic(relicId);
+            if (res.Ok)
+            {
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
+                ShowToast(res.Message);
+            }
+            else
+            {
+                ShowToast(res.Reason);
+            }
+            SaveAndRefresh();
+        }
+
         private bool TryOpenRelicReplaceModalOnHud(int vendingSlotIndex)
         {
             if (minimalHud == null) return false;
@@ -2269,10 +2336,17 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            // Full 8/9-slot guard: route to ReplaceSelect modal instead of deadlocking
+            // Diegetic 3D shelf replacement: never pop a blocking modal when slots are full
             if (IsRelicSlotsFull() && def.Id != "fate_carving_knife")
             {
-                TryOpenRelicReplaceModalOnHud(slotIndex);
+                if (PendingReplaceVendingSlot == slotIndex)
+                {
+                    CancelPendingRelicReplace(true);
+                    return;
+                }
+                PendingReplaceVendingSlot = slotIndex;
+                ShowToast("遗物架已满 · 请面向西墙遗物架选择要替换的旧遗物");
+                RefreshAll();
                 return;
             }
 
@@ -2296,6 +2370,7 @@ namespace ForgeTax.Workshop
 
         private void ExecuteRelicPurchaseAndAnimate(int slotIndex, string discardRelicId, int replaceSlotIndex)
         {
+            PendingReplaceVendingSlot = -1;
             string boughtRelicId = (Engine.State.ShopRelics != null && slotIndex >= 0 && slotIndex < Engine.State.ShopRelics.Count)
                 ? Engine.State.ShopRelics[slotIndex].RelicId
                 : null;
@@ -2357,6 +2432,7 @@ namespace ForgeTax.Workshop
         public void OnRerollRelicsClicked()
         {
             if (IsInputLocked) return;
+            PendingReplaceVendingSlot = -1;
             var res = Engine.RerollRelics(false);
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
@@ -2455,6 +2531,7 @@ namespace ForgeTax.Workshop
         {
             // 1. Always restore unpaused timeScale first so restarting from a paused/Game-Over state works immediately.
             Time.timeScale = 1f;
+            PendingReplaceVendingSlot = -1;
             StopHammering();
             _postFrenzyLockoutTimer = 0f;
             _frenzyWarningStage = 0;
@@ -2595,7 +2672,11 @@ namespace ForgeTax.Workshop
             if (calendarBoard != null) calendarBoard.Refresh(Engine);
             if (dragonAltarStation != null) dragonAltarStation.Refresh(Engine);
             if (vendingMachineStation != null) vendingMachineStation.Refresh(Engine);
-            if (starterRelicTable != null) starterRelicTable.Refresh(Engine);
+            if (starterRelicTable != null)
+            {
+                starterRelicTable.Refresh(Engine);
+                starterRelicTable.SetReplaceHighlightActive(IsPendingRelicReplace);
+            }
             if (GhostPresence != null)
             {
                 GhostPresence.SyncOffers(Engine);

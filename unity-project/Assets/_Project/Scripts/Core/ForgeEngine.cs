@@ -1607,6 +1607,16 @@ namespace ForgeTax.Core
             return ActionResult.Success("双面祭坛已丢弃：下一锤强制为" + shown);
         }
 
+        public ActionResult DiscardRelic(string relicId)
+        {
+            if (string.IsNullOrEmpty(relicId) || !HasRelic(relicId)) return ActionResult.Fail("未持有该遗物");
+            if (relicId == "two_faced_altar") return DiscardTwoFacedAltar();
+            RelicDef def = ForgeData.GetRelic(relicId);
+            State.Relics.Remove(relicId);
+            ClearCrystalBallReveal();
+            return ActionResult.Success("已丢弃遗物：" + (def != null ? def.Name : relicId));
+        }
+
         private static string TicketSignature(EffectiveProbabilities p)
         {
             return p.Destroy + "," + p.Damage + "," + p.Maintain + "," + p.Success + "," + p.GreatSuccess;

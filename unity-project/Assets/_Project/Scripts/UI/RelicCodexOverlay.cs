@@ -152,6 +152,8 @@ namespace ForgeTax.UI
         private int _filterIndex;
         private string _selectedId;
         private bool _selectedIsGhost;
+        private bool _isDraggingPreview;
+        private float _autoRotateResumeAt;
         private Font _font;
 
         public Action OnClosed;
@@ -181,8 +183,21 @@ namespace ForgeTax.UI
 
         public void Hide()
         {
+            _isDraggingPreview = false;
+            RelicPreviewRig.Instance?.HideLive();
             if (_root != null) _root.SetActive(false);
             OnClosed?.Invoke();
+        }
+
+        private void Update()
+        {
+            if (!IsOpen || _isDraggingPreview || Time.unscaledTime < _autoRotateResumeAt || string.IsNullOrEmpty(_selectedId))
+                return;
+            RelicPreviewRig rig = RelicPreviewRig.Instance;
+            if (rig != null)
+            {
+                rig.RotateLivePreview(18f * Time.unscaledDeltaTime);
+            }
         }
 
         public void OnDrag(PointerEventData eventData)
@@ -332,6 +347,12 @@ namespace ForgeTax.UI
             _previewImage = rawGo.AddComponent<RawImage>();
             _previewImage.raycastTarget = false;
             _previewImage.color = Color.white;
+
+            GameObject dragLayer = CreateRect("DragLayer", previewHost.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
+            Image dragImg = dragLayer.AddComponent<Image>();
+            dragImg.color = new Color(0f, 0f, 0f, 0.01f);
+            dragImg.raycastTarget = true;
+            dragLayer.AddComponent<RelicDragForwarder>().Owner = this;
 
             Text dragHint = AddText(previewHost.transform, "DragHint", ForgeUiText.CodexDragHint, _font, 13, TextAnchor.LowerCenter, new Color(0.86f, 0.78f, 0.62f, 0.8f));
             Stretch(dragHint.rectTransform, 6f, 4f, -6f, -4f);
@@ -754,6 +775,35 @@ namespace ForgeTax.UI
             txt.resizeTextMinSize = 11;
             txt.resizeTextMaxSize = 15;
             return btn;
+        }
+
+        private sealed class RelicDragForwarder : MonoBehaviour, IDragHandler, IBeginDragHandler, IEndDragHandler
+        {
+            public RelicCodexOverlay Owner;
+
+            public void OnBeginDrag(PointerEventData eventData)
+            {
+                if (Owner == null) return;
+                Owner._isDraggingPreview = true;
+            }
+
+            public void OnDrag(PointerEventData eventData)
+            {
+                if (Owner == null || eventData == null) return;
+                Owner._isDraggingPreview = true;
+                RelicPreviewRig rig = RelicPreviewRig.EnsureInstance();
+                if (rig != null)
+                {
+                    rig.RotateLivePreview(-eventData.delta.x * 0.55f);
+                }
+            }
+
+            public void OnEndDrag(PointerEventData eventData)
+            {
+                if (Owner == null) return;
+                Owner._isDraggingPreview = false;
+                Owner._autoRotateResumeAt = Time.unscaledTime + 1.25f;
+            }
         }
     }
 }

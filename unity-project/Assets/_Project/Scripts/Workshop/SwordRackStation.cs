@@ -25,6 +25,8 @@ namespace ForgeTax.Workshop
         private readonly int[] _slotSwordIds = new int[MaxRackSlots];
         private readonly string[] _slotFormIds = new string[MaxRackSlots];
         private readonly GameObject[] _slotDynamicModels = new GameObject[MaxRackSlots];
+        private readonly Renderer[][] _slotDynamicRenderers = new Renderer[MaxRackSlots][];
+        private MaterialPropertyBlock _swordStateMpb;
         private Vector3[] _slotRestPos;
         private Quaternion[] _slotRestRot;
         private Vector3 _hatchRestEuler;
@@ -178,28 +180,40 @@ namespace ForgeTax.Workshop
         {
             if (slot < 0 || slot >= MaxRackSlots || slotRoots == null || slot >= slotRoots.Length || slotRoots[slot] == null) return;
             string formId = SwordModelLibrary.ResolveFormId(sword);
-            if (_slotFormIds[slot] == formId && _slotDynamicModels[slot] != null) return;
-
-            Transform slotRoot = slotRoots[slot];
-            Transform staticModel = slotRoot.Find("RackSword3D_" + slot);
-            Vector3 localPos = staticModel != null ? staticModel.localPosition : Vector3.zero;
-            Vector3 localEuler = staticModel != null ? staticModel.localEulerAngles : new Vector3(6f, 90f, -90f);
-            Vector3 localScale = staticModel != null ? staticModel.localScale : Vector3.one * 0.78f;
-
-            GameObject next = SwordModelLibrary.InstantiateSwordModel(formId, slotRoot, out _);
-            if (next == null) return;
-            next.transform.localPosition = localPos;
-            next.transform.localEulerAngles = localEuler;
-            next.transform.localScale = localScale;
-
-            if (_slotDynamicModels[slot] != null)
+            if (_slotFormIds[slot] != formId || _slotDynamicModels[slot] == null)
             {
-                if (Application.isPlaying) Destroy(_slotDynamicModels[slot]);
-                else DestroyImmediate(_slotDynamicModels[slot]);
+                Transform slotRoot = slotRoots[slot];
+                Transform staticModel = slotRoot.Find("RackSword3D_" + slot);
+                Vector3 localPos = staticModel != null ? staticModel.localPosition : Vector3.zero;
+                Vector3 localEuler = staticModel != null ? staticModel.localEulerAngles : new Vector3(6f, 90f, -90f);
+                Vector3 localScale = staticModel != null ? staticModel.localScale : Vector3.one * 0.78f;
+
+                GameObject next = SwordModelLibrary.InstantiateSwordModel(formId, slotRoot, out Renderer[] nextRenderers);
+                if (next == null) return;
+                next.transform.localPosition = localPos;
+                next.transform.localEulerAngles = localEuler;
+                next.transform.localScale = localScale;
+
+                if (_slotDynamicModels[slot] != null)
+                {
+                    _slotDynamicModels[slot].SetActive(false);
+                    _slotDynamicModels[slot].transform.SetParent(null, false);
+                    if (Application.isPlaying) Destroy(_slotDynamicModels[slot]);
+                    else DestroyImmediate(_slotDynamicModels[slot]);
+                }
+                if (staticModel != null) staticModel.gameObject.SetActive(false);
+                _slotDynamicModels[slot] = next;
+                _slotDynamicRenderers[slot] = nextRenderers;
+                _slotFormIds[slot] = formId;
             }
-            if (staticModel != null) staticModel.gameObject.SetActive(false);
-            _slotDynamicModels[slot] = next;
-            _slotFormIds[slot] = formId;
+
+            if (_slotDynamicRenderers[slot] != null && _slotDynamicRenderers[slot].Length > 0)
+            {
+                if (_swordStateMpb == null) _swordStateMpb = new MaterialPropertyBlock();
+                SwordModelLibrary.ApplyForgeState(
+                    _slotDynamicRenderers[slot], sword, false, false, 0f,
+                    _swordStateMpb, out _, out _);
+            }
         }
 
         /// <summary>Slot indices animated by the current/last morning delivery (newly delivered swords only).</summary>

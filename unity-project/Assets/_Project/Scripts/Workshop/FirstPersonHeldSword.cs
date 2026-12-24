@@ -17,6 +17,7 @@ namespace ForgeTax.Workshop
         private Transform _visualRoot;
         private GameObject _modelObj;
         private Renderer[] _modelRenderers;
+        private Light _fillLight;
         private MaterialPropertyBlock _mpb;
         private string _loadedFormId;
         private bool _visible;
@@ -41,6 +42,18 @@ namespace ForgeTax.Workshop
             root.transform.localScale = Vector3.one * baseScale;
             _visualRoot = root.transform;
             _mpb = new MaterialPropertyBlock();
+
+            GameObject lightGo = new GameObject("HeldSword_FillLight");
+            lightGo.transform.SetParent(_visualRoot, false);
+            lightGo.transform.localPosition = new Vector3(-0.22f, 0.28f, -0.35f);
+            _fillLight = lightGo.AddComponent<Light>();
+            _fillLight.type = LightType.Point;
+            _fillLight.color = new Color(1.0f, 0.92f, 0.80f, 1f);
+            _fillLight.intensity = 1.8f;
+            _fillLight.range = 2.4f;
+            _fillLight.shadows = LightShadows.None;
+            _fillLight.enabled = false;
+
             _visualRoot.gameObject.SetActive(false);
         }
 
@@ -49,6 +62,7 @@ namespace ForgeTax.Workshop
             EnsureVisualRoot();
             _visible = visible && sword != null;
             _visualRoot.gameObject.SetActive(_visible);
+            if (_fillLight != null) _fillLight.enabled = _visible;
             if (!_visible) return;
 
             string formId = SwordModelLibrary.ResolveFormId(sword);
@@ -59,6 +73,8 @@ namespace ForgeTax.Workshop
                 {
                     if (_modelObj != null)
                     {
+                        _modelObj.SetActive(false);
+                        _modelObj.transform.SetParent(null, false);
                         if (Application.isPlaying) Destroy(_modelObj);
                         else DestroyImmediate(_modelObj);
                     }

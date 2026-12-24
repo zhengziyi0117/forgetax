@@ -62,6 +62,11 @@ namespace ForgeTax.Workshop
         private Light _botShelfLight;
         private Light _frontFillLight;
         private bool _equippedShelfBuilt;
+        private bool _replaceHighlightActive;
+        private MaterialPropertyBlock _ringPulseMpb;
+        private static readonly int RingBaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int RingColorId = Shader.PropertyToID("_Color");
+        private static readonly int RingEmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         private static readonly Vector3[] SlotLocalPadTops = new Vector3[MaxEquippedDisplaySlots]
         {
@@ -91,6 +96,55 @@ namespace ForgeTax.Workshop
             if (ctrl != null && ctrl.Engine != null)
             {
                 Refresh(ctrl.Engine);
+            }
+        }
+
+        public void SetReplaceHighlightActive(bool active)
+        {
+            if (_replaceHighlightActive == active) return;
+            _replaceHighlightActive = active;
+            if (!active)
+            {
+                RestoreRarityRingColors();
+            }
+            else
+            {
+                ApplyReplacePulseRings(1f);
+            }
+        }
+
+        private void Update()
+        {
+            if (!_replaceHighlightActive || !Application.isPlaying) return;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.5f);
+            ApplyReplacePulseRings(pulse);
+        }
+
+        private void ApplyReplacePulseRings(float pulse)
+        {
+            if (_ringPulseMpb == null) _ringPulseMpb = new MaterialPropertyBlock();
+            Color col = Color.Lerp(new Color(0.95f, 0.58f, 0.14f, 1f), new Color(1.0f, 0.88f, 0.36f, 1f), pulse);
+            float emit = Mathf.Lerp(0.85f, 2.2f, pulse);
+            for (int i = 0; i < MaxEquippedDisplaySlots; i++)
+            {
+                Renderer r = _equippedRingRenderers[i];
+                if (r == null || !r.gameObject.activeInHierarchy) continue;
+                r.GetPropertyBlock(_ringPulseMpb);
+                _ringPulseMpb.SetColor(RingBaseColorId, col);
+                _ringPulseMpb.SetColor(RingColorId, col);
+                _ringPulseMpb.SetColor(RingEmissionColorId, col * emit);
+                r.SetPropertyBlock(_ringPulseMpb);
+            }
+        }
+
+        private void RestoreRarityRingColors()
+        {
+            for (int i = 0; i < MaxEquippedDisplaySlots; i++)
+            {
+                Renderer r = _equippedRingRenderers[i];
+                if (r == null || string.IsNullOrEmpty(_equippedRelicIds[i])) continue;
+                RelicDef def = ForgeData.GetRelic(_equippedRelicIds[i]);
+                if (def != null) RelicModelLibrary.ApplySlotRingColor(r, def.Rarity);
             }
         }
 
@@ -716,7 +770,7 @@ namespace ForgeTax.Workshop
                 if (_equippedRingRenderers[i] != null)
                 {
                     _equippedRingRenderers[i].gameObject.SetActive(!_pendingArrival[i]);
-                    if (def != null) RelicModelLibrary.ApplySlotRingColor(_equippedRingRenderers[i], def.Rarity);
+                    if (!_replaceHighlightActive && def != null) RelicModelLibrary.ApplySlotRingColor(_equippedRingRenderers[i], def.Rarity);
                 }
 
                 if (_equippedColliders[i] != null) _equippedColliders[i].enabled = !_pendingArrival[i];

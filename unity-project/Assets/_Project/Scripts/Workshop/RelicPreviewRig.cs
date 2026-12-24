@@ -129,9 +129,9 @@ namespace ForgeTax.Workshop
             _cam.allowMSAA = false;
 
             _stageLights.Clear();
-            EnsureLight("KeyWarm", new Vector3(0.75f, 0.95f, -0.95f), new Color(1.0f, 0.91f, 0.76f), 4.2f, 5.0f);
-            EnsureLight("RimCool", new Vector3(-0.85f, 0.55f, 0.85f), new Color(0.65f, 0.82f, 1.0f), 2.8f, 5.0f);
-            EnsureLight("FillEmber", new Vector3(0.0f, -0.35f, -0.80f), new Color(1.0f, 0.80f, 0.55f), 2.0f, 4.5f);
+            EnsureLight("KeyWarm", new Vector3(0.75f, 0.95f, -0.95f), new Color(1.0f, 0.91f, 0.76f), 6.5f, 5.0f);
+            EnsureLight("RimCool", new Vector3(-0.85f, 0.55f, 0.85f), new Color(0.65f, 0.82f, 1.0f), 4.4f, 5.0f);
+            EnsureLight("FillEmber", new Vector3(0.0f, -0.35f, -0.80f), new Color(1.0f, 0.80f, 0.55f), 3.4f, 4.5f);
 
             _stageBuilt = true;
         }
@@ -226,6 +226,11 @@ namespace ForgeTax.Workshop
             ShowLiveInternal("G:" + ghostItemId, ghostItemId, isGhost: true);
         }
 
+        public void HideLive()
+        {
+            ClearLiveModel();
+        }
+
         public void RotateLivePreview(float deltaYawDeg)
         {
             if (_pivot == null || _liveModel == null) return;
@@ -248,6 +253,9 @@ namespace ForgeTax.Workshop
         {
             EnsureStageBuilt();
             if (string.IsNullOrEmpty(id)) return;
+            _cam.backgroundColor = isGhost
+                ? new Color(0.085f, 0.125f, 0.175f, 1f)
+                : new Color(0.135f, 0.122f, 0.108f, 1f);
             if (_liveKey != key || _liveModel == null)
             {
                 ClearLiveModel();
@@ -330,6 +338,8 @@ namespace ForgeTax.Workshop
 
             if (temp != null)
             {
+                temp.SetActive(false);
+                temp.transform.SetParent(null, false);
                 if (Application.isPlaying) Destroy(temp);
                 else DestroyImmediate(temp);
             }
@@ -392,9 +402,23 @@ namespace ForgeTax.Workshop
         {
             if (_liveModel != null)
             {
+                _liveModel.SetActive(false);
+                _liveModel.transform.SetParent(null, false);
                 if (Application.isPlaying) Destroy(_liveModel);
                 else DestroyImmediate(_liveModel);
                 _liveModel = null;
+            }
+            if (_pivot != null)
+            {
+                for (int c = _pivot.childCount - 1; c >= 0; c--)
+                {
+                    Transform child = _pivot.GetChild(c);
+                    if (child == null) continue;
+                    child.gameObject.SetActive(false);
+                    child.SetParent(null, false);
+                    if (Application.isPlaying) Destroy(child.gameObject);
+                    else DestroyImmediate(child.gameObject);
+                }
             }
             _liveKey = null;
         }

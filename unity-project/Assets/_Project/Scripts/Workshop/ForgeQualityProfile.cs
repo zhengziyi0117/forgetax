@@ -123,8 +123,9 @@ namespace ForgeTax.Workshop
             {
                 Light l = lights[i];
                 if (l == null || l.type != LightType.Directional) continue;
-                l.shadows = isHigh ? LightShadows.Soft : LightShadows.None;
-                l.shadowStrength = isHigh ? 0.65f : 0f;
+                // Keep directional fill shadowless so the enclosed workshop ceiling never casts the whole room into shadow.
+                l.shadows = LightShadows.None;
+                l.shadowStrength = 0f;
             }
 
             SwordModelLibrary.ApplyVisualProfile(isHigh);

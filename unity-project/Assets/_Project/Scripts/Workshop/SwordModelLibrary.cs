@@ -21,6 +21,7 @@ namespace ForgeTax.Workshop
         private static readonly int BumpScaleId = Shader.PropertyToID("_BumpScale");
         private static readonly int MetallicId = Shader.PropertyToID("_Metallic");
         private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
+        private static readonly int AlbedoGainId = Shader.PropertyToID("_AlbedoGain");
 
         private static readonly Dictionary<string, GameObject> PrefabCache = new Dictionary<string, GameObject>(80);
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>(32);
@@ -70,13 +71,13 @@ namespace ForgeTax.Workshop
 
         private static readonly Dictionary<string, MatSpec> Specs = new Dictionary<string, MatSpec>
         {
-            { "steel",        new MatSpec(new Color(0.68f, 0.72f, 0.78f), "metal", 0.84f, 0.54f, Color.black, 0.35f) },
-            { "silver",       new MatSpec(new Color(0.86f, 0.89f, 0.94f), "metal", 0.90f, 0.66f, Color.black, 0.25f) },
-            { "iron",         new MatSpec(new Color(0.46f, 0.48f, 0.52f), "metal", 0.72f, 0.38f, Color.black, 0.55f) },
-            { "dark_iron",    new MatSpec(new Color(0.24f, 0.25f, 0.29f), "metal", 0.68f, 0.32f, Color.black, 0.65f) },
-            { "rust",         new MatSpec(new Color(0.55f, 0.30f, 0.16f), "brick", 0.30f, 0.20f, Color.black, 0.75f) },
-            { "brass",        new MatSpec(new Color(0.82f, 0.64f, 0.26f), "metal", 0.86f, 0.48f, Color.black, 0.35f) },
-            { "gold",         new MatSpec(new Color(0.96f, 0.78f, 0.28f), "metal", 0.92f, 0.62f, new Color(0.06f, 0.04f, 0f), 0.25f) },
+            { "steel",        new MatSpec(new Color(0.76f, 0.80f, 0.86f), "metal", 0.84f, 0.56f, Color.black, 0.35f) },
+            { "silver",       new MatSpec(new Color(0.92f, 0.95f, 1.00f), "metal", 0.90f, 0.68f, Color.black, 0.25f) },
+            { "iron",         new MatSpec(new Color(0.54f, 0.57f, 0.62f), "metal", 0.72f, 0.40f, Color.black, 0.55f) },
+            { "dark_iron",    new MatSpec(new Color(0.30f, 0.32f, 0.37f), "metal", 0.68f, 0.34f, Color.black, 0.65f) },
+            { "rust",         new MatSpec(new Color(0.58f, 0.32f, 0.18f), "brick", 0.30f, 0.22f, Color.black, 0.75f) },
+            { "brass",        new MatSpec(new Color(0.88f, 0.70f, 0.30f), "metal", 0.86f, 0.50f, Color.black, 0.35f) },
+            { "gold",         new MatSpec(new Color(1.00f, 0.84f, 0.34f), "metal", 0.92f, 0.64f, new Color(0.10f, 0.07f, 0f), 0.25f) },
             { "grip",         new MatSpec(new Color(0.32f, 0.20f, 0.13f), "wood",  0.02f, 0.22f, Color.black, 0.65f) },
             { "wrap_red",     new MatSpec(new Color(0.58f, 0.16f, 0.14f), "wood",  0.02f, 0.26f, Color.black, 0.60f) },
             { "wood",         new MatSpec(new Color(0.48f, 0.32f, 0.18f), "wood",  0.00f, 0.20f, Color.black, 0.70f) },
@@ -190,6 +191,7 @@ namespace ForgeTax.Workshop
 
             if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, spec.Albedo);
             if (m.HasProperty(ColorId)) m.SetColor(ColorId, spec.Albedo);
+            if (m.HasProperty(AlbedoGainId)) m.SetFloat(AlbedoGainId, ResolveAlbedoGain(key));
             ApplySpecToMaterial(m, spec, HighQualityMaterials);
 
             Texture2D albedo = LoadRelicTex(spec.TexPrefix + "_albedo");
@@ -208,6 +210,26 @@ namespace ForgeTax.Workshop
 
             MaterialCache[key] = m;
             return m;
+        }
+
+        private static float ResolveAlbedoGain(string key)
+        {
+            switch (key)
+            {
+                case "silver": return 1.85f;
+                case "gold": return 1.80f;
+                case "steel":
+                case "brass": return 1.75f;
+                case "iron":
+                case "fish":
+                case "bone":
+                case "ivory": return 1.60f;
+                case "dark_iron":
+                case "dark_wood": return 1.38f;
+                default:
+                    if (key != null && key.StartsWith("glow_")) return 1.45f;
+                    return 1.50f;
+            }
         }
 
         private static Texture2D LoadRelicTex(string name)
@@ -250,28 +272,43 @@ namespace ForgeTax.Workshop
             }
             else if (sword != null && sword.PeakLevel >= 30)
             {
-                glowColor = new Color(1.0f, 0.88f, 0.28f);
-                glowIntensity = 0.85f;
+                glowColor = new Color(1.0f, 0.94f, 0.55f);
+                glowIntensity = 1.45f;
             }
             else if (sword != null && sword.PeakLevel >= 20)
             {
-                glowColor = new Color(0.95f, 0.28f, 0.55f);
-                glowIntensity = 0.55f;
+                glowColor = new Color(1.0f, 0.76f, 0.22f);
+                glowIntensity = 1.15f;
             }
-            else if (sword != null && sword.PeakLevel >= 10)
+            else if (sword != null && sword.PeakLevel >= 15)
             {
-                glowColor = new Color(0.68f, 0.38f, 1.0f);
-                glowIntensity = 0.35f;
+                glowColor = new Color(1.0f, 0.34f, 0.62f);
+                glowIntensity = 0.90f;
             }
-            else if (sword != null && sword.PeakLevel >= 4)
+            else if (sword != null && sword.PeakLevel >= 12)
             {
-                glowColor = new Color(0.22f, 0.72f, 1.0f);
-                glowIntensity = 0.18f;
+                glowColor = new Color(0.72f, 0.40f, 1.0f);
+                glowIntensity = 0.70f;
+            }
+            else if (sword != null && sword.PeakLevel >= 9)
+            {
+                glowColor = new Color(0.28f, 0.94f, 0.72f);
+                glowIntensity = 0.50f;
+            }
+            else if (sword != null && sword.PeakLevel >= 6)
+            {
+                glowColor = new Color(0.26f, 0.76f, 1.0f);
+                glowIntensity = 0.34f;
+            }
+            else if (sword != null && sword.PeakLevel >= 3)
+            {
+                glowColor = new Color(0.42f, 0.78f, 0.98f);
+                glowIntensity = 0.20f;
             }
             else
             {
-                glowColor = new Color(0.45f, 0.48f, 0.54f);
-                glowIntensity = 0f;
+                glowColor = new Color(0.65f, 0.62f, 0.56f);
+                glowIntensity = 0.08f;
             }
 
             if (renderers == null || mpb == null) return;
@@ -284,9 +321,9 @@ namespace ForgeTax.Workshop
                 if (shared == null || !shared.HasProperty(EmissionColorId)) continue;
                 Color baseEmit = shared.GetColor(EmissionColorId);
                 r.GetPropertyBlock(mpb);
-                // Keep glowing gem/core parts brighter; apply restrained heat/tier wash on non-blade wood/iron
+                // Keep glowing gem/core parts brighter; apply readable heat/tier wash on non-blade wood/iron
                 bool isGlowPart = shared.name.Contains("glow_");
-                mpb.SetColor(EmissionColorId, isGlowPart ? baseEmit + addEmit * 0.85f : baseEmit + addEmit * 0.45f);
+                mpb.SetColor(EmissionColorId, isGlowPart ? baseEmit + addEmit * 0.95f : baseEmit + addEmit * 0.55f);
                 r.SetPropertyBlock(mpb);
             }
         }
