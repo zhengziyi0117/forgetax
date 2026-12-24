@@ -340,6 +340,7 @@ namespace ForgeTax.UI
 
         private void EnsureUpdateSubscription()
         {
+            if (!ForgeTax.Platform.AppUpdateManager.IsSupportedOnCurrentPlatform) return;
             if (_subscribedUpdateMgr || ForgeTax.Platform.AppUpdateManager.Instance == null) return;
             ForgeTax.Platform.AppUpdateManager.Instance.OnStateChanged += OnAppUpdateStateChanged;
             _subscribedUpdateMgr = true;
@@ -348,6 +349,11 @@ namespace ForgeTax.UI
 
         private void OnAppUpdateStateChanged()
         {
+            if (!ForgeTax.Platform.AppUpdateManager.IsSupportedOnCurrentPlatform)
+            {
+                if (_menuUpdateDot != null) _menuUpdateDot.SetActive(false);
+                return;
+            }
             var mgr = ForgeTax.Platform.AppUpdateManager.Instance;
             bool hasUpd = mgr != null && mgr.HasUpdateAvailable;
             if (_menuUpdateDot != null) _menuUpdateDot.SetActive(hasUpd);

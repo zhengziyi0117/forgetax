@@ -71,8 +71,15 @@ namespace ForgeTax.UI
             }
             RefreshCodexBadge(_codexUnlocked, _codexTotal);
             RefreshRelicCodexBadge(RelicCodexOverlay.GetDiscoveredCount(), RelicCodexOverlay.TotalRelicCount);
-            var upd = ForgeTax.Platform.AppUpdateManager.Instance;
-            RefreshUpdateBadge(upd != null && upd.HasUpdateAvailable, upd?.LatestInfo?.TagName);
+            if (ForgeTax.Platform.AppUpdateManager.IsSupportedOnCurrentPlatform)
+            {
+                var upd = ForgeTax.Platform.AppUpdateManager.Instance;
+                RefreshUpdateBadge(upd != null && upd.HasUpdateAvailable, upd?.LatestInfo?.TagName);
+            }
+            else
+            {
+                RefreshUpdateBadge(false, null);
+            }
             HideConfirm();
             _root.SetActive(true);
             _root.transform.SetAsLastSibling();

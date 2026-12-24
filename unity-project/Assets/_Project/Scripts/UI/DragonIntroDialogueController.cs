@@ -47,18 +47,12 @@ namespace ForgeTax.UI
 
         public static bool HasSeenIntro()
         {
-            try { return PlayerPrefs.GetInt(IntroSeenPrefsKey, 0) != 0; }
-            catch { return false; }
+            return ForgeTax.Platform.SaveService.GetInt(IntroSeenPrefsKey, 0) != 0;
         }
 
         public static void MarkIntroSeen(bool seen)
         {
-            try
-            {
-                PlayerPrefs.SetInt(IntroSeenPrefsKey, seen ? 1 : 0);
-                PlayerPrefs.Save();
-            }
-            catch { /* ignore PlayerPrefs error */ }
+            ForgeTax.Platform.SaveService.SetInt(IntroSeenPrefsKey, seen ? 1 : 0);
         }
 
         public void PlayIntro(WorkshopCameraRig cameraRig, DragonAltarStation dragonAltar, Action onComplete)

@@ -188,7 +188,29 @@ namespace ForgeTax.Editor
             AssetDatabase.SaveAssets();
         }
 
-        private static void EnsureUrpRendererAndPipelines(bool highProfile)
+        public static void SyncUrpAssetsForRepoCli()
+        {
+            EnsureUrpRendererAndPipelines(highProfile: false);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            var lite = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(LiteUrpPath);
+            var high = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(HighUrpPath);
+            string liteRenderer = DescribePrimaryRenderer(lite);
+            string highRenderer = DescribePrimaryRenderer(high);
+            Debug.Log($"[ForgeBuildTool] URP sync verified: liteRenderer={liteRenderer}, highRenderer={highRenderer}");
+        }
+
+        private static string DescribePrimaryRenderer(UniversalRenderPipelineAsset urp)
+        {
+            if (urp == null) return "MISSING_ASSET";
+            var so = new SerializedObject(urp);
+            var listProp = so.FindProperty("m_RendererDataList");
+            if (listProp == null || listProp.arraySize == 0) return "EMPTY_LIST";
+            var elem = listProp.GetArrayElementAtIndex(0);
+            return elem != null && elem.objectReferenceValue != null ? elem.objectReferenceValue.name : "NULL";
+        }
+
+        internal static void EnsureUrpRendererAndPipelines(bool highProfile)
         {
             const string urpPkgPath = "Packages/com.unity.render-pipelines.universal";
 
@@ -274,6 +296,22 @@ namespace ForgeTax.Editor
                 }
             }
             return fallback;
+        }
+    }
+
+    /// <summary>
+    /// Ensures URP pipeline assets always have a valid UniversalRendererData before ANY player build
+    /// (including WebGL/WeChat MiniGame exports triggered via WXConvertCore), and keeps WebGL on WeChatLite.
+    /// </summary>
+    public sealed class ForgeUrpBuildPreprocess : IPreprocessBuildWithReport
+    {
+        public int callbackOrder => -10;
+
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            bool highProfile = report == null || report.summary.platform != BuildTarget.WebGL;
+            ForgeBuildTool.EnsureUrpRendererAndPipelines(highProfile);
+            AssetDatabase.SaveAssets();
         }
     }
 

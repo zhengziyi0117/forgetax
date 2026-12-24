@@ -45,6 +45,18 @@ namespace ForgeTax.Platform
         public const string ReleasesPageUrl = "https://github.com/zhengziyi0117/tiejiang-zaojianpu/releases";
         public const string ApkProviderAuthority = "com.forgetax.blacksmith.apkprovider";
 
+        public static bool IsSupportedOnCurrentPlatform
+        {
+            get
+            {
+#if UNITY_WEBGL || WEIXINMINIGAME
+                return false;
+#else
+                return true;
+#endif
+            }
+        }
+
         public static AppUpdateManager Instance { get; private set; }
 
         [Serializable]
@@ -93,6 +105,7 @@ namespace ForgeTax.Platform
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoBootstrap()
         {
+            if (!IsSupportedOnCurrentPlatform) return;
             if (FindObjectOfType<AppUpdateManager>() != null) return;
             var go = new GameObject("[AppUpdateManager]");
             DontDestroyOnLoad(go);
@@ -142,6 +155,7 @@ namespace ForgeTax.Platform
 
         public void CheckForUpdate(bool silent = false)
         {
+            if (!IsSupportedOnCurrentPlatform) return;
             if (State == UpdateState.Checking || State == UpdateState.Downloading) return;
             CancelActiveOperation();
             _activeRoutine = StartCoroutine(CheckRoutine(silent));
@@ -149,6 +163,7 @@ namespace ForgeTax.Platform
 
         public void StartDownload()
         {
+            if (!IsSupportedOnCurrentPlatform) return;
             if (LatestInfo == null || string.IsNullOrEmpty(LatestInfo.DownloadUrl))
             {
                 SetState(UpdateState.Error, "未找到可用的 APK 下载地址");
@@ -170,6 +185,7 @@ namespace ForgeTax.Platform
 
         public void OpenDownloadInBrowser()
         {
+            if (!IsSupportedOnCurrentPlatform) return;
             string url = LatestInfo != null && !string.IsNullOrEmpty(LatestInfo.DownloadUrl)
                 ? LatestInfo.DownloadUrl
                 : (LatestInfo != null && !string.IsNullOrEmpty(LatestInfo.HtmlUrl) ? LatestInfo.HtmlUrl : ReleasesPageUrl);
@@ -185,6 +201,7 @@ namespace ForgeTax.Platform
 
         public void InstallDownloadedApk()
         {
+            if (!IsSupportedOnCurrentPlatform) return;
             string path = string.IsNullOrEmpty(DownloadedApkPath) ? GetUpdateApkPath() : DownloadedApkPath;
             if (!File.Exists(path))
             {

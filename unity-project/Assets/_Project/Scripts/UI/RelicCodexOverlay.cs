@@ -49,7 +49,7 @@ namespace ForgeTax.UI
             _discovered = new HashSet<string>();
             try
             {
-                string raw = PlayerPrefs.GetString(DiscoveredPrefsKey, string.Empty);
+                string raw = ForgeTax.Platform.SaveService.GetString(DiscoveredPrefsKey, string.Empty);
                 if (!string.IsNullOrEmpty(raw))
                 {
                     string[] parts = raw.Split(',');
@@ -119,8 +119,7 @@ namespace ForgeTax.UI
             try
             {
                 var list = new List<string>(_discovered);
-                PlayerPrefs.SetString(DiscoveredPrefsKey, string.Join(",", list));
-                PlayerPrefs.Save();
+                ForgeTax.Platform.SaveService.SetString(DiscoveredPrefsKey, string.Join(",", list));
             }
             catch { /* ignore PlayerPrefs error */ }
         }

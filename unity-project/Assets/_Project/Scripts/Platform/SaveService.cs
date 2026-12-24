@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using UnityEngine;
 #if WEIXINMINIGAME && !UNITY_EDITOR
 using WeChatWASM;
@@ -117,6 +118,134 @@ namespace ForgeTax.Platform
 #endif
                 }
                 catch { /* ignore secondary fallback error */ }
+            }
+        }
+
+        // -------------------- Generic Key-Value Storage (WX.Storage / PlayerPrefs) --------------------
+
+        public static void SetString(string key, string value)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            string safeVal = value ?? string.Empty;
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                WX.StorageSetStringSync(key, safeVal);
+#else
+                PlayerPrefs.SetString(key, safeVal);
+                PlayerPrefs.Save();
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[SaveService] SetString failed (" + key + "): " + ex.Message);
+            }
+        }
+
+        public static string GetString(string key, string defaultValue = "")
+        {
+            if (string.IsNullOrEmpty(key)) return defaultValue ?? string.Empty;
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                string raw = WX.StorageGetStringSync(key, defaultValue ?? string.Empty);
+                return raw ?? (defaultValue ?? string.Empty);
+#else
+                return PlayerPrefs.GetString(key, defaultValue ?? string.Empty);
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[SaveService] GetString failed (" + key + "): " + ex.Message);
+                return defaultValue ?? string.Empty;
+            }
+        }
+
+        public static void SetInt(string key, int value)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                WX.StorageSetStringSync(key, value.ToString(CultureInfo.InvariantCulture));
+#else
+                PlayerPrefs.SetInt(key, value);
+                PlayerPrefs.Save();
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[SaveService] SetInt failed (" + key + "): " + ex.Message);
+            }
+        }
+
+        public static int GetInt(string key, int defaultValue = 0)
+        {
+            if (string.IsNullOrEmpty(key)) return defaultValue;
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                string raw = WX.StorageGetStringSync(key, string.Empty);
+                if (!string.IsNullOrEmpty(raw) && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
+                {
+                    return parsed;
+                }
+                return defaultValue;
+#else
+                return PlayerPrefs.GetInt(key, defaultValue);
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[SaveService] GetInt failed (" + key + "): " + ex.Message);
+                return defaultValue;
+            }
+        }
+
+        public static void SetFloat(string key, float value)
+        {
+            if (string.IsNullOrEmpty(key)) return;
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                WX.StorageSetStringSync(key, value.ToString("R", CultureInfo.InvariantCulture));
+#else
+                PlayerPrefs.SetFloat(key, value);
+                PlayerPrefs.Save();
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[SaveService] SetFloat failed (" + key + "): " + ex.Message);
+            }
+        }
+
+        public static float GetFloat(string key, float defaultValue = 0f)
+        {
+            if (string.IsNullOrEmpty(key)) return defaultValue;
+            try
+            {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+                WeChatAdService.EnsureSdkInitialized();
+                string raw = WX.StorageGetStringSync(key, string.Empty);
+                if (!string.IsNullOrEmpty(raw) && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed))
+                {
+                    return parsed;
+                }
+                return defaultValue;
+#else
+                return PlayerPrefs.GetFloat(key, defaultValue);
+#endif
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[SaveService] GetFloat failed (" + key + "): " + ex.Message);
+                return defaultValue;
             }
         }
     }

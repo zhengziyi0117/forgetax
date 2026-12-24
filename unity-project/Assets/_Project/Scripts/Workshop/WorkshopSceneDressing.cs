@@ -74,7 +74,7 @@ namespace ForgeTax.Workshop
 
         private Material MakeLitMaterial(string name, Color color, float metallic, float smoothness, Color? emission = null)
         {
-            Shader s = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader s = Shader.Find("ForgeTax/WorkshopLit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             var m = new Material(s) { name = name };
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
             if (m.HasProperty("_Color")) m.SetColor("_Color", color);

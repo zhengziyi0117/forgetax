@@ -62,13 +62,13 @@ namespace ForgeTax.Platform
             _loaded = true;
             try
             {
-                _lookSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(LookSensitivityKey, DefaultLookSensitivity), MinLookSensitivity, MaxLookSensitivity);
-                _invertLookY = PlayerPrefs.GetInt(InvertLookYKey, DefaultInvertLookY ? 1 : 0) != 0;
-                _fieldOfView = Mathf.Clamp(PlayerPrefs.GetFloat(FieldOfViewKey, DefaultFieldOfView), MinFieldOfView, MaxFieldOfView);
-                _headBobEnabled = PlayerPrefs.GetInt(HeadBobKey, DefaultHeadBob ? 1 : 0) != 0;
-                _bgmVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(BgmVolumeKey, DefaultBgmVolume));
-                _sfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(SfxVolumeKey, DefaultSfxVolume));
-                _autoCheckUpdate = PlayerPrefs.GetInt(AutoUpdateKey, DefaultAutoUpdate ? 1 : 0) != 0;
+                _lookSensitivity = Mathf.Clamp(SaveService.GetFloat(LookSensitivityKey, DefaultLookSensitivity), MinLookSensitivity, MaxLookSensitivity);
+                _invertLookY = SaveService.GetInt(InvertLookYKey, DefaultInvertLookY ? 1 : 0) != 0;
+                _fieldOfView = Mathf.Clamp(SaveService.GetFloat(FieldOfViewKey, DefaultFieldOfView), MinFieldOfView, MaxFieldOfView);
+                _headBobEnabled = SaveService.GetInt(HeadBobKey, DefaultHeadBob ? 1 : 0) != 0;
+                _bgmVolume = Mathf.Clamp01(SaveService.GetFloat(BgmVolumeKey, DefaultBgmVolume));
+                _sfxVolume = Mathf.Clamp01(SaveService.GetFloat(SfxVolumeKey, DefaultSfxVolume));
+                _autoCheckUpdate = SaveService.GetInt(AutoUpdateKey, DefaultAutoUpdate ? 1 : 0) != 0;
             }
             catch
             {
@@ -150,15 +150,10 @@ namespace ForgeTax.Platform
             _invertLookY = DefaultInvertLookY;
             _fieldOfView = DefaultFieldOfView;
             _headBobEnabled = DefaultHeadBob;
-            try
-            {
-                PlayerPrefs.SetFloat(LookSensitivityKey, _lookSensitivity);
-                PlayerPrefs.SetInt(InvertLookYKey, _invertLookY ? 1 : 0);
-                PlayerPrefs.SetFloat(FieldOfViewKey, _fieldOfView);
-                PlayerPrefs.SetInt(HeadBobKey, _headBobEnabled ? 1 : 0);
-                PlayerPrefs.Save();
-            }
-            catch { }
+            SaveService.SetFloat(LookSensitivityKey, _lookSensitivity);
+            SaveService.SetInt(InvertLookYKey, _invertLookY ? 1 : 0);
+            SaveService.SetFloat(FieldOfViewKey, _fieldOfView);
+            SaveService.SetInt(HeadBobKey, _headBobEnabled ? 1 : 0);
             OnSettingsChanged?.Invoke();
         }
 
@@ -172,39 +167,24 @@ namespace ForgeTax.Platform
             _bgmVolume = DefaultBgmVolume;
             _sfxVolume = DefaultSfxVolume;
             _autoCheckUpdate = DefaultAutoUpdate;
-            try
-            {
-                PlayerPrefs.SetFloat(LookSensitivityKey, _lookSensitivity);
-                PlayerPrefs.SetInt(InvertLookYKey, _invertLookY ? 1 : 0);
-                PlayerPrefs.SetFloat(FieldOfViewKey, _fieldOfView);
-                PlayerPrefs.SetInt(HeadBobKey, _headBobEnabled ? 1 : 0);
-                PlayerPrefs.SetFloat(BgmVolumeKey, _bgmVolume);
-                PlayerPrefs.SetFloat(SfxVolumeKey, _sfxVolume);
-                PlayerPrefs.SetInt(AutoUpdateKey, _autoCheckUpdate ? 1 : 0);
-                PlayerPrefs.Save();
-            }
-            catch { }
+            SaveService.SetFloat(LookSensitivityKey, _lookSensitivity);
+            SaveService.SetInt(InvertLookYKey, _invertLookY ? 1 : 0);
+            SaveService.SetFloat(FieldOfViewKey, _fieldOfView);
+            SaveService.SetInt(HeadBobKey, _headBobEnabled ? 1 : 0);
+            SaveService.SetFloat(BgmVolumeKey, _bgmVolume);
+            SaveService.SetFloat(SfxVolumeKey, _sfxVolume);
+            SaveService.SetInt(AutoUpdateKey, _autoCheckUpdate ? 1 : 0);
             OnSettingsChanged?.Invoke();
         }
 
         private static void SaveFloat(string key, float v)
         {
-            try
-            {
-                PlayerPrefs.SetFloat(key, v);
-                PlayerPrefs.Save();
-            }
-            catch { }
+            SaveService.SetFloat(key, v);
         }
 
         private static void SaveInt(string key, int v)
         {
-            try
-            {
-                PlayerPrefs.SetInt(key, v);
-                PlayerPrefs.Save();
-            }
-            catch { }
+            SaveService.SetInt(key, v);
         }
     }
 }

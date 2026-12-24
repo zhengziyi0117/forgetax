@@ -26,6 +26,8 @@ namespace ForgeTax.UI
         private static readonly Color Muted = new Color(0.70f, 0.64f, 0.56f, 1f);
 
         private static readonly string[] TabNames = { "操控与视角", "画面与音频", "版本与更新" };
+        private static bool ShowUpdateTab => AppUpdateManager.IsSupportedOnCurrentPlatform;
+        private static int ActiveTabCount => ShowUpdateTab ? 3 : 2;
 
         public static SettingsOverlay Instance { get; private set; }
 
@@ -89,7 +91,7 @@ namespace ForgeTax.UI
             _root.transform.SetAsLastSibling();
             SubscribeUpdateEvents(true);
             RefreshAllControls();
-            SwitchTab(Mathf.Clamp(initialTab, 0, 2));
+            SwitchTab(Mathf.Clamp(initialTab, 0, ActiveTabCount - 1));
         }
 
         public void Hide()
@@ -116,6 +118,7 @@ namespace ForgeTax.UI
 
         private void SubscribeUpdateEvents(bool sub)
         {
+            if (!ShowUpdateTab) return;
             if (sub == _updateSubscribed) return;
             _updateSubscribed = sub;
             if (AppUpdateManager.Instance != null)
@@ -127,7 +130,7 @@ namespace ForgeTax.UI
 
         private void Update()
         {
-            if (!IsOpen) return;
+            if (!IsOpen || !ShowUpdateTab) return;
             if (_activeTab == 2 && AppUpdateManager.Instance != null && AppUpdateManager.Instance.State == UpdateState.Downloading)
             {
                 RefreshUpdateTab();
@@ -183,7 +186,7 @@ namespace ForgeTax.UI
             railRt.offsetMax = new Vector2(220f, -68f);
             rail.AddComponent<Image>().color = RailBg;
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < ActiveTabCount; i++)
             {
                 int idx = i;
                 Button tb = CreateBrassButton(rail.transform, "Tab_" + i, TabNames[i],
@@ -207,7 +210,10 @@ namespace ForgeTax.UI
 
             _tabPages[0] = BuildControlsPage(content.transform);
             _tabPages[1] = BuildAudioQualityPage(content.transform);
-            _tabPages[2] = BuildUpdatePage(content.transform);
+            if (ShowUpdateTab)
+            {
+                _tabPages[2] = BuildUpdatePage(content.transform);
+            }
 
             _root.SetActive(false);
         }
@@ -404,8 +410,9 @@ namespace ForgeTax.UI
 
         private void SwitchTab(int index)
         {
+            index = Mathf.Clamp(index, 0, ActiveTabCount - 1);
             _activeTab = index;
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < ActiveTabCount; i++)
             {
                 if (_tabPages[i] != null) _tabPages[i].SetActive(i == index);
                 if (_tabBtns[i] != null)
@@ -417,7 +424,7 @@ namespace ForgeTax.UI
                     if (ol != null) ol.effectColor = active ? Ember : new Color(0.45f, 0.38f, 0.28f, 0.72f);
                 }
             }
-            if (index == 2) RefreshUpdateTab();
+            if (ShowUpdateTab && index == 2) RefreshUpdateTab();
         }
 
         private void RefreshAllControls()
@@ -439,7 +446,10 @@ namespace ForgeTax.UI
             if (_sfxValue != null) _sfxValue.text = $"{Mathf.RoundToInt(ForgeSettingsStore.SfxVolume * 100f)}%";
 
             ApplyToggleVisual(_muteBg, _muteLabel, MinimalHudController.AudioMuted);
-            ApplyToggleVisual(_autoUpdateBg, _autoUpdateLabel, ForgeSettingsStore.AutoCheckUpdate);
+            if (_autoUpdateBg != null && _autoUpdateLabel != null)
+            {
+                ApplyToggleVisual(_autoUpdateBg, _autoUpdateLabel, ForgeSettingsStore.AutoCheckUpdate);
+            }
 
             bool isHigh = ForgeQualityProfile.IsHighQuality;
             if (_qualHighBtn != null)
@@ -453,11 +463,12 @@ namespace ForgeTax.UI
                 _qualLiteBtn.GetComponent<Outline>().effectColor = !isHigh ? Ember : new Color(0.45f, 0.38f, 0.28f, 0.7f);
             }
 
-            RefreshUpdateTab();
+            if (ShowUpdateTab) RefreshUpdateTab();
         }
 
         private void RefreshUpdateTab()
         {
+            if (!ShowUpdateTab) return;
             var mgr = AppUpdateManager.Instance;
             if (_updateTabDot != null)
             {
