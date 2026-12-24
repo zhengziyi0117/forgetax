@@ -236,7 +236,8 @@ namespace ForgeTax.UI
         private const InteractableKind EquippedRelicSlotKind = (InteractableKind)10;
         public bool IsMainMenuOrCodexOpen =>
             (_mainMenuOverlay != null && _mainMenuOverlay.IsOpen)
-            || (_codexOverlay != null && _codexOverlay.IsOpen);
+            || (_codexOverlay != null && _codexOverlay.IsOpen)
+            || (_relicCodexOverlay != null && _relicCodexOverlay.IsOpen);
         public bool IsCrosshairHoverActive => _crosshairHoverActive;
         public string CurrentHoverPromptText => aimPromptRoot != null && aimPromptRoot.activeSelf && aimPromptText != null ? aimPromptText.text : string.Empty;
 
@@ -271,6 +272,7 @@ namespace ForgeTax.UI
         private SwordInfoOverlay _swordInfoOverlay;
         private MainMenuOverlay _mainMenuOverlay;
         private SwordCodexOverlay _codexOverlay;
+        private RelicCodexOverlay _relicCodexOverlay;
         private RelicPanelOverlay _relicPanelOverlay;
         private Button _dropButton;
         private Text _dropButtonLabel;
@@ -338,10 +340,14 @@ namespace ForgeTax.UI
         /// </summary>
         public void SetDropButtonVisible(bool visible)
         {
-            // v28: keep floating mid-screen DropToFloorBtn permanently hidden for clean ForgeTax HUD.
-            _dropButtonVisible = false;
-            if (_dropButton != null && _dropButton.gameObject.activeSelf)
-                _dropButton.gameObject.SetActive(false);
+            bool show = visible && !IsMainMenuOrCodexOpen;
+            _dropButtonVisible = show;
+            if (show && _dropButton == null)
+            {
+                EnsureDropButton();
+            }
+            if (_dropButton != null && _dropButton.gameObject.activeSelf != show)
+                _dropButton.gameObject.SetActive(show);
         }
 
         public void ShowMainMenu(bool hasSave, int savedDay, long savedGold, int savedRelics, int codexUnlocked, int codexTotal)
@@ -350,6 +356,7 @@ namespace ForgeTax.UI
             CloseMenuPanel();
             _relicPanelOverlay?.CloseSilent();
             _codexOverlay?.Hide();
+            _relicCodexOverlay?.Hide();
             _codexUnlocked = Mathf.Max(0, codexUnlocked);
             _codexTotal = Mathf.Max(1, codexTotal);
             if (_mainMenuOverlay == null) _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
@@ -456,6 +463,7 @@ namespace ForgeTax.UI
         {
             _mainMenuOverlay?.Hide();
             _codexOverlay?.Hide();
+            _relicCodexOverlay?.Hide();
             ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
         }
@@ -496,6 +504,7 @@ namespace ForgeTax.UI
                 NewGameRequested?.Invoke();
             };
             _mainMenuOverlay.OnOpenCodex = OpenCodexFromMenu;
+            _mainMenuOverlay.OnOpenRelicCodex = OpenRelicCodexFromMenu;
         }
 
         private void OpenCodexFromMenu()
@@ -505,6 +514,16 @@ namespace ForgeTax.UI
             _codexOverlay.OnClosed = OnCodexOverlayClosed;
             if (_codexTotal <= 0) _codexTotal = SwordForms.FormCount;
             _codexOverlay.Show(_codexUnlocked, _codexTotal);
+            ApplyTitleScreenHudVisibility();
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        private void OpenRelicCodexFromMenu()
+        {
+            EnsureRuntimeUi();
+            if (_relicCodexOverlay == null) _relicCodexOverlay = RelicCodexOverlay.EnsureOn(this);
+            _relicCodexOverlay.OnClosed = OnCodexOverlayClosed;
+            _relicCodexOverlay.Show();
             ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
         }
@@ -661,22 +680,33 @@ namespace ForgeTax.UI
         {
             if (_dropButton != null)
             {
-                StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 88f);
-                // Low-sat dark red outline to reduce mis-taps (design §2.7 / §2.8).
+                if (_dropButtonRect != null)
+                {
+                    _dropButtonRect.anchorMin = new Vector2(1f, 0f);
+                    _dropButtonRect.anchorMax = new Vector2(1f, 0f);
+                    _dropButtonRect.pivot = new Vector2(1f, 0f);
+                    _dropButtonRect.anchoredPosition = new Vector2(-196f, 28f);
+                    _dropButtonRect.sizeDelta = new Vector2(126f, 52f);
+                }
+                if (_dropButtonLabel != null)
+                {
+                    _dropButtonLabel.text = "丢在地上";
+                    _dropButtonLabel.fontSize = 16;
+                }
+                StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 52f);
                 Outline dropOutline = _dropButton.GetComponent<Outline>();
-                if (dropOutline != null) dropOutline.effectColor = new Color(0.55f, 0.18f, 0.16f, 0.9f);
+                if (dropOutline != null) dropOutline.effectColor = new Color(0.55f, 0.24f, 0.18f, 0.85f);
                 return;
             }
 
             GameObject go = new GameObject("DropToFloorBtn", typeof(RectTransform));
             go.transform.SetParent(transform, false);
             _dropButtonRect = go.GetComponent<RectTransform>();
-            // v26 D slot: left of A, right-thumb column (anchor/pivot bottom-right).
             _dropButtonRect.anchorMin = new Vector2(1f, 0f);
             _dropButtonRect.anchorMax = new Vector2(1f, 0f);
             _dropButtonRect.pivot = new Vector2(1f, 0f);
-            _dropButtonRect.anchoredPosition = new Vector2(-288f, 180f);
-            _dropButtonRect.sizeDelta = new Vector2(160f, 88f);
+            _dropButtonRect.anchoredPosition = new Vector2(-196f, 28f);
+            _dropButtonRect.sizeDelta = new Vector2(126f, 52f);
 
             Image bg = go.AddComponent<Image>();
             bg.color = SecondaryForgeFill;
@@ -863,12 +893,12 @@ namespace ForgeTax.UI
             if (cardBgTf != null)
             {
                 RectTransform cardRt = cardBgTf.GetComponent<RectTransform>();
-                if (cardRt != null) cardRt.sizeDelta = new Vector2(460f, 430f);
+                if (cardRt != null) cardRt.sizeDelta = new Vector2(460f, 490f);
                 Transform titleTf = cardBgTf.Find("ModalTitle");
                 if (titleTf != null)
                 {
                     RectTransform titleRt = titleTf.GetComponent<RectTransform>();
-                    if (titleRt != null) titleRt.anchoredPosition = new Vector2(0f, 174f);
+                    if (titleRt != null) titleRt.anchoredPosition = new Vector2(0f, 206f);
                 }
             }
             else
@@ -877,7 +907,7 @@ namespace ForgeTax.UI
                 if (titleTf != null)
                 {
                     RectTransform titleRt = titleTf.GetComponent<RectTransform>();
-                    if (titleRt != null) titleRt.anchoredPosition = new Vector2(0f, 174f);
+                    if (titleRt != null) titleRt.anchoredPosition = new Vector2(0f, 206f);
                 }
             }
 
@@ -888,7 +918,7 @@ namespace ForgeTax.UI
                 if (rt != null)
                 {
                     if (rt.parent != modalParent) rt.SetParent(modalParent, false);
-                    rt.anchoredPosition = new Vector2(0f, 112f);
+                    rt.anchoredPosition = new Vector2(0f, 142f);
                     rt.sizeDelta = new Vector2(320f, 46f);
                 }
             }
@@ -898,7 +928,7 @@ namespace ForgeTax.UI
                 if (rt != null)
                 {
                     if (rt.parent != modalParent) rt.SetParent(modalParent, false);
-                    rt.anchoredPosition = new Vector2(0f, 56f);
+                    rt.anchoredPosition = new Vector2(0f, 86f);
                     rt.sizeDelta = new Vector2(320f, 46f);
                 }
             }
@@ -908,12 +938,54 @@ namespace ForgeTax.UI
                 if (rt != null)
                 {
                     if (rt.parent != modalParent) rt.SetParent(modalParent, false);
-                    rt.anchoredPosition = new Vector2(0f, -112f);
+                    rt.anchoredPosition = new Vector2(0f, -150f);
                     rt.sizeDelta = new Vector2(240f, 46f);
                 }
             }
 
             Font font = ForgeFontProvider.GetFont();
+
+            // Split Codex row: 剑图鉴 + 遗物图鉴 at Y = +30
+            if (modalParent.Find("MenuSwordCodexBtn") == null)
+            {
+                GameObject sgo = new GameObject("MenuSwordCodexBtn", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
+                sgo.transform.SetParent(modalParent, false);
+                RectTransform srt = sgo.GetComponent<RectTransform>();
+                srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0.5f, 0.5f);
+                srt.anchoredPosition = new Vector2(-83f, 30f);
+                srt.sizeDelta = new Vector2(154f, 46f);
+                sgo.GetComponent<Image>().color = SecondaryForgeFill;
+                sgo.GetComponent<Outline>().effectColor = SecondaryForgeBorder;
+                sgo.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
+                sgo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
+                sgo.GetComponent<Button>().onClick.AddListener(() => { CloseMenuPanel(); OpenCodexFromMenu(); });
+                GameObject sl = new GameObject("Label", typeof(RectTransform), typeof(Text));
+                sl.transform.SetParent(sgo.transform, false);
+                RectTransform slrt = sl.GetComponent<RectTransform>();
+                slrt.anchorMin = Vector2.zero; slrt.anchorMax = Vector2.one; slrt.offsetMin = Vector2.zero; slrt.offsetMax = Vector2.zero;
+                Text stxt = sl.GetComponent<Text>();
+                stxt.font = font; stxt.fontSize = 18; stxt.alignment = TextAnchor.MiddleCenter; stxt.color = SecondaryForgeText; stxt.text = ForgeUiText.SwordCodex; stxt.raycastTarget = false;
+            }
+            if (modalParent.Find("MenuRelicCodexBtn") == null)
+            {
+                GameObject rgo = new GameObject("MenuRelicCodexBtn", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
+                rgo.transform.SetParent(modalParent, false);
+                RectTransform rrt = rgo.GetComponent<RectTransform>();
+                rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(0.5f, 0.5f);
+                rrt.anchoredPosition = new Vector2(83f, 30f);
+                rrt.sizeDelta = new Vector2(154f, 46f);
+                rgo.GetComponent<Image>().color = SecondaryForgeFill;
+                rgo.GetComponent<Outline>().effectColor = SecondaryForgeBorder;
+                rgo.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
+                rgo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
+                rgo.GetComponent<Button>().onClick.AddListener(() => { CloseMenuPanel(); OpenRelicCodexFromMenu(); });
+                GameObject rl = new GameObject("Label", typeof(RectTransform), typeof(Text));
+                rl.transform.SetParent(rgo.transform, false);
+                RectTransform rlrt = rl.GetComponent<RectTransform>();
+                rlrt.anchorMin = Vector2.zero; rlrt.anchorMax = Vector2.one; rlrt.offsetMin = Vector2.zero; rlrt.offsetMax = Vector2.zero;
+                Text rtxt = rl.GetComponent<Text>();
+                rtxt.font = font; rtxt.fontSize = 18; rtxt.alignment = TextAnchor.MiddleCenter; rtxt.color = SecondaryForgeText; rtxt.text = ForgeUiText.RelicCodex; rtxt.raycastTarget = false;
+            }
 
             if (_qualityToggleButton == null)
             {
@@ -923,7 +995,7 @@ namespace ForgeTax.UI
                 qrt.anchorMin = new Vector2(0.5f, 0.5f);
                 qrt.anchorMax = new Vector2(0.5f, 0.5f);
                 qrt.pivot = new Vector2(0.5f, 0.5f);
-                qrt.anchoredPosition = new Vector2(0f, 0f);
+                qrt.anchoredPosition = new Vector2(0f, -26f);
                 qrt.sizeDelta = new Vector2(320f, 46f);
                 Image qbg = qgo.AddComponent<Image>();
                 qbg.color = SecondaryForgeFill;
@@ -957,7 +1029,7 @@ namespace ForgeTax.UI
             btnRt.anchorMin = new Vector2(0.5f, 0.5f);
             btnRt.anchorMax = new Vector2(0.5f, 0.5f);
             btnRt.pivot = new Vector2(0.5f, 0.5f);
-            btnRt.anchoredPosition = new Vector2(0f, -56f);
+            btnRt.anchoredPosition = new Vector2(0f, -82f);
             btnRt.sizeDelta = new Vector2(320f, 46f);
             Image bg = go.AddComponent<Image>();
             bg.color = SecondaryForgeFill;
@@ -1706,7 +1778,14 @@ namespace ForgeTax.UI
                 aimPromptRoot.SetActive(showPrompt);
                 if (showPrompt)
                 {
+                    aimPromptText.supportRichText = true;
+                    aimPromptText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    aimPromptText.verticalOverflow = VerticalWrapMode.Overflow;
+                    aimPromptText.alignment = TextAnchor.MiddleCenter;
+                    aimPromptText.lineSpacing = 1.18f;
+                    aimPromptText.fontSize = 15;
                     aimPromptText.text = hoverTag;
+                    RepositionAimPromptForThumbColumn(false);
                 }
             }
 
@@ -1819,6 +1898,16 @@ namespace ForgeTax.UI
             }
         }
 
+        private static string GetRarityTagRich(RelicRarity rarity)
+        {
+            switch (rarity)
+            {
+                case RelicRarity.Legendary: return "<color=#fbbf24><b>【传说】</b></color>";
+                case RelicRarity.Rare: return "<color=#60a5fa><b>【稀有】</b></color>";
+                default: return "<color=#e5e7eb><b>【普通】</b></color>";
+            }
+        }
+
         private string BuildVendingSlotHover(WorkshopInteractable aimed, ForgeEngine engine)
         {
             if (engine?.State?.ShopRelics == null || aimed == null)
@@ -1829,11 +1918,10 @@ namespace ForgeTax.UI
             ShopRelicSlot slot = engine.State.ShopRelics[idx];
             RelicDef def = ForgeData.GetRelic(slot.RelicId);
             if (def == null) return "遗物售卖机 · 查看/购买遗物";
-            string rarity = def.Rarity == RelicRarity.Legendary ? "传说"
-                : def.Rarity == RelicRarity.Rare ? "稀有" : "普通";
-            string effect = string.IsNullOrEmpty(def.ShortDesc) ? def.Description : def.ShortDesc;
-            return ForgeUiText.FormatVendingHover(
-                def.Name, rarity, effect, def.CostSwords, engine.State.VendingSwordCoins, slot.Bought);
+            if (slot.Bought) return $"{GetRarityTagRich(def.Rarity)}{def.Name} · 已售罄";
+            string desc = string.IsNullOrEmpty(def.Description) ? def.ShortDesc : def.Description;
+            string ticketNote = desc.Contains("票") ? "\n<color=#b5a898>（票 = 抽签牌库权重，基础非碎 3伤:5维:11成:2大成）</color>" : "";
+            return $"{GetRarityTagRich(def.Rarity)}{def.Name} · {def.CostSwords} 剑币（持有 {engine.State.VendingSwordCoins}）\n{desc}{ticketNote}";
         }
 
         private string BuildEquippedRelicHover(WorkshopInteractable aimed, ForgeEngine engine)
@@ -1845,10 +1933,8 @@ namespace ForgeTax.UI
             int max = engine != null
                 ? ForgeData.GetMaxRelicSlots(engine.State.ExtraRelicSlots)
                 : ForgeData.MaxRelicSlots;
-            string rarity = def.Rarity == RelicRarity.Legendary ? "传说"
-                : def.Rarity == RelicRarity.Rare ? "稀有" : "普通";
-            string effect = string.IsNullOrEmpty(def.ShortDesc) ? def.Description : def.ShortDesc;
-            return ForgeUiText.FormatEquippedHover(def.Name, rarity, effect, aimed.slotIndex, max);
+            string desc = string.IsNullOrEmpty(def.Description) ? def.ShortDesc : def.Description;
+            return $"{GetRarityTagRich(def.Rarity)}{def.Name} · 槽位 #{aimed.slotIndex + 1}/{max}\n{desc}";
         }
 
         private string BuildStarterRelicHover(WorkshopInteractable aimed)
@@ -1859,9 +1945,9 @@ namespace ForgeTax.UI
             string id = table != null ? table.GetRelicIdForSlot(aimed.slotIndex) : null;
             RelicDef def = !string.IsNullOrEmpty(id) ? ForgeData.GetRelic(id) : null;
             if (def == null) return "初始遗物 · 拿取遗物";
-            string rarity = def.Rarity == RelicRarity.Legendary ? "传说"
-                : def.Rarity == RelicRarity.Rare ? "稀有" : "普通";
-            return $"{def.Name}（{rarity}）· {def.ShortDesc}";
+            string desc = string.IsNullOrEmpty(def.Description) ? def.ShortDesc : def.Description;
+            string ticketNote = desc.Contains("票") ? "\n<color=#b5a898>（票 = 抽签牌库权重）</color>" : "";
+            return $"{GetRarityTagRich(def.Rarity)}{def.Name} · 免费初始遗物\n{desc}{ticketNote}";
         }
 
         private string BuildGhostOfferHover(WorkshopInteractable aimed, ForgeEngine engine)
@@ -1877,7 +1963,7 @@ namespace ForgeTax.UI
             if (engine.State.Relics != null && engine.State.Relics.Contains("underworld_regular_pass"))
                 price = (long)Math.Round(price * 0.65);
             int stock = (gm.Stock != null && gm.Stock.TryGetValue(id, out int s)) ? s : 0;
-            return $"{def.Name} · {ForgeData.FormatGold(price)} G（余 {stock}）\n{def.Description}";
+            return $"<color=#73dcff><b>【幽灵商品】</b></color>{def.Name} · {ForgeData.FormatGold(price)} G（余 {stock}）\n{def.Description}";
         }
 
         private string ResolveEquippedRelicId(WorkshopInteractable aimed)
@@ -2208,7 +2294,7 @@ namespace ForgeTax.UI
             _approachHintRoot.SetActive(false);
         }
 
-        /// <summary>v28: single authoritative AimPromptPill placement directly beneath the center dot.</summary>
+        /// <summary>v28/v30: single authoritative multi-line AimPromptPill placement directly beneath the center dot.</summary>
         public void RepositionAimPromptForThumbColumn(bool buttonsVisible)
         {
             if (aimPromptRoot == null) return;
@@ -2219,11 +2305,19 @@ namespace ForgeTax.UI
             rt.pivot = new Vector2(0.5f, 1f);
             rt.anchoredPosition = new Vector2(0f, -24f);
             float width = 260f;
+            float height = 34f;
             if (aimPromptText != null)
             {
-                width = Mathf.Clamp(aimPromptText.preferredWidth + 28f, 120f, 420f);
+                bool hasNewline = !string.IsNullOrEmpty(aimPromptText.text) && aimPromptText.text.Contains("\n");
+                float prefW = aimPromptText.preferredWidth + 28f;
+                width = hasNewline ? Mathf.Clamp(prefW, 280f, 520f) : Mathf.Clamp(prefW, 140f, 440f);
+                rt.sizeDelta = new Vector2(width, height);
+                // Measure wrapped height with explicit width via TextGenerator
+                TextGenerationSettings settings = aimPromptText.GetGenerationSettings(new Vector2(width - 24f, 0f));
+                float genH = aimPromptText.cachedTextGeneratorForLayout.GetPreferredHeight(aimPromptText.text, settings) / aimPromptText.pixelsPerUnit;
+                height = Mathf.Clamp(Mathf.Max(genH, aimPromptText.preferredHeight) + 16f, 34f, 132f);
             }
-            rt.sizeDelta = new Vector2(width, 32f);
+            rt.sizeDelta = new Vector2(width, height);
         }
 
         private void RefreshContextualButtons(ForgeEngine engine)
@@ -2300,15 +2394,20 @@ namespace ForgeTax.UI
                     }
 
                     case InteractableKind.SwordRack:
-                        if (loc == SwordCarryLocation.OnSwordRack)
+                    {
+                        int rackCount = 0;
+                        if (st.Swords != null)
                         {
-                            SetActionBtn(primaryActionButton, primaryActionLabel, "拿起剑", sw != null);
-                            if (st.Swords.Count > 1 && sw != null)
+                            for (int i = 0; i < st.Swords.Count; i++)
                             {
-                                SetActionBtn(secondaryActionButton, secondaryActionLabel, $"切换剑 (+{sw.Level})", true);
+                                Sword s = st.Swords[i];
+                                if (s == null || s.OnAltar) continue;
+                                if (_controller != null && _controller.IsSwordOnFloor(s.Id)) continue;
+                                if ((loc == SwordCarryLocation.InPlayerHand || loc == SwordCarryLocation.OnAnvil) && sw != null && s.Id == sw.Id) continue;
+                                rackCount++;
                             }
                         }
-                        else if (loc == SwordCarryLocation.InPlayerHand)
+                        if (loc == SwordCarryLocation.InPlayerHand)
                         {
                             SetActionBtn(primaryActionButton, primaryActionLabel, "放回剑架", true);
                             if (st.Swords.Count > 1 && sw != null)
@@ -2316,11 +2415,27 @@ namespace ForgeTax.UI
                                 SetActionBtn(secondaryActionButton, secondaryActionLabel, $"切换剑 (+{sw.Level})", true);
                             }
                         }
+                        else if (loc == SwordCarryLocation.OnAnvil)
+                        {
+                            SetActionBtn(primaryActionButton, primaryActionLabel, "先取回铁砧上的剑", false);
+                        }
                         else
                         {
-                            SetActionBtn(primaryActionButton, primaryActionLabel, "剑在铁砧/贡台", false);
+                            if (rackCount > 0)
+                            {
+                                SetActionBtn(primaryActionButton, primaryActionLabel, "拿起剑", true);
+                                if (rackCount > 1)
+                                {
+                                    SetActionBtn(secondaryActionButton, secondaryActionLabel, "切换剑", true);
+                                }
+                            }
+                            else
+                            {
+                                SetActionBtn(primaryActionButton, primaryActionLabel, "剑架已空", false);
+                            }
                         }
                         break;
+                    }
 
                     case InteractableKind.VendingSlot:
                     case InteractableKind.VendingInsert:
@@ -2355,20 +2470,18 @@ namespace ForgeTax.UI
                     case InteractableKind.DragonAltar:
                     case InteractableKind.TributeBell:
                     {
+                        int altarCount = engine.GetAltarSummary().AltarCount;
                         if (loc == SwordCarryLocation.InPlayerHand)
                         {
                             // v26: while holding a sword, only show 放上贡台 — 敲钟 appears after the sword is placed.
                             SetActionBtn(primaryActionButton, primaryActionLabel, "放上贡台", sw != null);
                         }
-                        else if (loc == SwordCarryLocation.OnDragonAltar)
-                        {
-                            SetActionBtn(primaryActionButton, primaryActionLabel, "敲钟", true);
-                            SetActionBtn(secondaryActionButton, secondaryActionLabel, "拿起剑", true);
-                        }
                         else
                         {
                             SetActionBtn(primaryActionButton, primaryActionLabel, "敲钟", true);
-                            SetActionBtn(secondaryActionButton, secondaryActionLabel, "请先手持剑", false);
+                            SetActionBtn(secondaryActionButton, secondaryActionLabel,
+                                altarCount > 0 ? $"取回剑 ({altarCount})" : "请先手持剑",
+                                altarCount > 0);
                         }
                         if (st.DragonRage > 0 && !st.AdRageForgiveUsedInRun)
                         {
@@ -2656,7 +2769,7 @@ namespace ForgeTax.UI
                 case InteractableKind.DragonAltar:
                 case InteractableKind.TributeBell:
                     if (loc == SwordCarryLocation.InPlayerHand) _controller.OnRingBellClicked();
-                    else if (loc == SwordCarryLocation.OnDragonAltar) _controller.OnPickUpSwordFromAltar();
+                    else _controller.OnPickUpSwordFromAltar();
                     break;
             }
         }
@@ -2689,6 +2802,11 @@ namespace ForgeTax.UI
             if (_codexOverlay != null && _codexOverlay.IsOpen)
             {
                 _codexOverlay.Hide();
+                return;
+            }
+            if (_relicCodexOverlay != null && _relicCodexOverlay.IsOpen)
+            {
+                _relicCodexOverlay.Hide();
                 return;
             }
             if (_relicPanelOverlay != null && _relicPanelOverlay.IsOpen)

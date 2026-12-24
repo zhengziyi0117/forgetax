@@ -24,6 +24,7 @@ namespace ForgeTax.UI
         private Button _continueBtn;
         private GameObject _confirmRoot;
         private Text _codexBadge;
+        private Text _relicCodexBadge;
         private bool _hasSave;
         private int _codexUnlocked;
         private int _codexTotal = 78;
@@ -31,6 +32,7 @@ namespace ForgeTax.UI
         public Action OnContinue;
         public Action OnNewGame;
         public Action OnOpenCodex;
+        public Action OnOpenRelicCodex;
 
         public bool IsOpen => _root != null && _root.activeSelf;
 
@@ -66,6 +68,7 @@ namespace ForgeTax.UI
                 }
             }
             RefreshCodexBadge(_codexUnlocked, _codexTotal);
+            RefreshRelicCodexBadge(RelicCodexOverlay.GetDiscoveredCount(), RelicCodexOverlay.TotalRelicCount);
             HideConfirm();
             _root.SetActive(true);
             _root.transform.SetAsLastSibling();
@@ -84,6 +87,12 @@ namespace ForgeTax.UI
             _codexTotal = Mathf.Max(1, total);
             if (_codexBadge != null)
                 _codexBadge.text = $"{_codexUnlocked} / {_codexTotal}";
+        }
+
+        public void RefreshRelicCodexBadge(int unlocked, int total)
+        {
+            if (_relicCodexBadge != null)
+                _relicCodexBadge.text = $"{Mathf.Max(0, unlocked)} / {Mathf.Max(1, total)}";
         }
 
         private void Awake()
@@ -168,6 +177,12 @@ namespace ForgeTax.UI
             _codexBadge.fontSize = 16;
             _codexBadge.color = Brass;
             codexBtn.onClick.AddListener(() => OnOpenCodex?.Invoke());
+
+            Button relicCodexBtn = CreateMenuButton(col.transform, "RelicCodexBtn", ForgeUiText.RelicCodex, font, SecondaryFill, out _, out Text relicCodexSub);
+            _relicCodexBadge = relicCodexSub;
+            _relicCodexBadge.fontSize = 16;
+            _relicCodexBadge.color = Brass;
+            relicCodexBtn.onClick.AddListener(() => OnOpenRelicCodex?.Invoke());
 
             BuildConfirmDialog(font);
             _root.SetActive(false);

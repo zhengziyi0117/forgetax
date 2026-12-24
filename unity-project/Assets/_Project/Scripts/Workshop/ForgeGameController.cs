@@ -73,6 +73,7 @@ namespace ForgeTax.Workshop
         public bool CanDropHeldSword => SwordLocation == SwordCarryLocation.InPlayerHand
             && Engine != null && Engine.GetSelectedSword() != null
             && !IsInputLocked && !HasBlockingModalOpen();
+        public bool IsSwordOnFloor(int swordId) => FloorSwords != null && FloorSwords.IsSwordOnFloor(swordId);
 
         /// <summary>Probe-only: simulate the tribute cutscene input lock in EditMode (where the coroutine never runs).</summary>
         public void SetTributeCutscenePlayingForTest(bool playing) => _isTributeCutscenePlaying = playing;
@@ -162,6 +163,7 @@ namespace ForgeTax.Workshop
                 GhostPresence.ApplyImmediate(Engine.State.GhostMerchant.Active);
             }
             if (CodexStore != null) CodexStore.SyncInventory(Engine);
+            RelicCodexOverlay.SyncFromEngine(Engine);
             RefreshAll();
 
             bool showTitleMenu = Application.isPlaying && TryOpenMainMenuOnStartup();
@@ -970,6 +972,7 @@ namespace ForgeTax.Workshop
             if (minimalHud != null)
             {
                 minimalHud.SetContextualTarget(aimed, nearby, Engine);
+                minimalHud.SetDropButtonVisible(CanDropHeldSword);
             }
         }
 
@@ -1189,7 +1192,7 @@ namespace ForgeTax.Workshop
                     break;
                 case InteractableKind.DragonAltar:
                     if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAltar();
-                    else if (SwordLocation == SwordCarryLocation.OnDragonAltar) OnPickUpSwordFromAltar();
+                    else if (Engine != null && Engine.State != null && Engine.State.Swords.Exists(s => s.OnAltar)) OnPickUpSwordFromAltar();
                     else ShowToast("请先手持剑，再放上"+ForgeUiText.Altar);
                     break;
                 case InteractableKind.TributeBell:
@@ -1453,6 +1456,7 @@ namespace ForgeTax.Workshop
                     SwordLocation = SwordCarryLocation.OnFloor;
                 }
                 CacheInteractables();
+                if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
                 SwordFormDef form = sw.GetCurrentForm();
                 string name = form != null && !string.IsNullOrEmpty(form.NameZh) ? form.NameZh : "剑";
                 ShowToast($"已将 {name} (+{sw.Level}) 放在地上");
@@ -1552,14 +1556,35 @@ namespace ForgeTax.Workshop
                 SwordLocation = SwordCarryLocation.OnDragonAltar;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPlace();
             }
-            ShowToast(res.Ok ? "已将剑放上"+ForgeUiText.Altar+"，"+ForgeUiText.BellAction+"完成纳贡" : res.Reason);
+            if (res.Ok)
+            {
+                int rackLeft = 0;
+                for (int i = 0; i < Engine.State.Swords.Count; i++)
+                {
+                    Sword s = Engine.State.Swords[i];
+                    if (s != null && !s.OnAltar && !IsSwordOnFloor(s.Id)) rackLeft++;
+                }
+                if (rackLeft > 0 && !Engine.GetAltarSummary().Met)
+                    ShowToast("已放上"+ForgeUiText.Altar+" · 可去"+ForgeUiText.WestSwordRack+"继续拿剑锻造，或直接"+ForgeUiText.BellAction);
+                else
+                    ShowToast("已将剑放上"+ForgeUiText.Altar+"，"+ForgeUiText.BellAction+"完成纳贡");
+            }
+            else
+            {
+                ShowToast(res.Reason);
+            }
             SaveAndRefresh();
         }
 
         public void OnPickUpSwordFromAltar()
         {
             if (IsInputLocked) return;
-            var sw = Engine.State.Swords.Find(s => s.OnAltar);
+            if (SwordLocation == SwordCarryLocation.InPlayerHand)
+            {
+                ShowToast("手中已拿着剑，请先放下或放上"+ForgeUiText.Altar);
+                return;
+            }
+            var sw = Engine.State.Swords.FindLast(s => s.OnAltar);
             if (sw == null)
             {
                 ShowToast("贡台上没有可取回的剑");
@@ -1930,10 +1955,17 @@ namespace ForgeTax.Workshop
                 // Transition Ghost Merchant presence after morning delivery completes
                 if (GhostPresence != null && Engine != null && Engine.State != null)
                 {
-                    GhostPresence.TransitionTo(Engine.State.GhostMerchant.Active, 0f);
                     if (Engine.State.GhostMerchant.Active)
                     {
+                        if (cameraRig != null)
+                            cameraRig.LookAtWorldPointSmooth(GhostPresence.WorldFocusPoint, 4.6f);
+                        GhostPresence.TransitionTo(true, 0.15f);
                         ShowToast($"幽灵商人现身东墙！（第 {Engine.State.Day} 天）");
+                        yield return new WaitForSeconds(1.65f);
+                    }
+                    else
+                    {
+                        GhostPresence.TransitionTo(false, 0f);
                     }
                 }
 
@@ -2586,8 +2618,9 @@ namespace ForgeTax.Workshop
             WireTrackBContracts();
             if (minimalHud != null)
             {
-                minimalHud.SetDropButtonVisible(false);
+                minimalHud.SetDropButtonVisible(CanDropHeldSword);
             }
+            RelicCodexOverlay.SyncFromEngine(Engine);
             if (CodexStore != null && Engine != null)
             {
                 if (CodexStore.SyncInventory(Engine))
