@@ -44,12 +44,12 @@ namespace ForgeTax.Workshop
             if (dayNum < currentDay)
             {
                 mark = isTributeDay
-                    ? "\n<color=#dc2626>×</color> <color=#1d4ed8>贡</color>"
+                    ? "\n<color=#dc2626>×</color> <color=#1d4ed8>商</color>"
                     : "\n<color=#dc2626>×</color>";
             }
             else if (isTributeDay)
             {
-                mark = "\n<color=#1d4ed8>贡</color>";
+                mark = "\n<color=#1d4ed8>商</color>";
             }
 
             return topTag + numStr + mark;
@@ -115,6 +115,7 @@ namespace ForgeTax.Workshop
 
                 if (tributeScaleTexts != null && i < tributeScaleTexts.Length && tributeScaleTexts[i] != null)
                 {
+                    tributeScaleTexts[i].text = "商";
                     tributeScaleTexts[i].gameObject.SetActive(isTributeDay);
                 }
 

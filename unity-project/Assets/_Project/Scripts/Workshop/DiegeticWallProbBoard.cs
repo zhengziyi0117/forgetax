@@ -51,6 +51,8 @@ namespace ForgeTax.Workshop
         private static readonly Color[] BarColors = { ColDestroy, ColDamage, ColMaintain, ColSuccess, ColGreat };
         private static readonly float[] BarWeights = new float[5];
         private Image[] _frenzyPipBorderImages;
+        private ForgeEngine _lastEngine;
+        private bool _frenzyUrgent;
 
         private void Awake()
         {
@@ -73,6 +75,7 @@ namespace ForgeTax.Workshop
         public void Refresh(ForgeEngine engine)
         {
             if (engine == null) return;
+            _lastEngine = engine;
             var sw = engine.GetSelectedSword();
             var probs = engine.GetEffectiveTickets(sw);
 
@@ -136,20 +139,29 @@ namespace ForgeTax.Workshop
             int reqPips = engine.GetFrenzyRequiredPips();
             int curPips = sw != null ? sw.FrenzyPips : 0;
             bool inFrenzy = engine.IsFrenzyActiveOn(sw);
+            float timeLeft = inFrenzy ? (float)engine.State.Frenzy.TimeLeft : 0f;
+            float totalDur = inFrenzy ? Mathf.Max(0.5f, engine.GetFrenzyDuration()) : 1f;
+            float frenzyFrac = inFrenzy ? Mathf.Clamp01(timeLeft / totalDur) : 0f;
+            int litFrenzyPips = inFrenzy ? Mathf.Clamp(Mathf.CeilToInt(frenzyFrac * reqPips), 0, reqPips) : 0;
+            _frenzyUrgent = inFrenzy && timeLeft <= 1.25f;
+
+            float pulse = _frenzyUrgent ? (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 20f)) : 0f;
+            Color urgentCol = Color.Lerp(new Color(1.00f, 0.72f, 0.28f, 1f), new Color(1.00f, 0.35f, 0.31f, 1f), pulse);
+            Color frenzyStateCol = _frenzyUrgent ? urgentCol : new Color(0.50f, 0.96f, 0.66f, 1f);
 
             if (frenzyBannerText != null)
             {
                 frenzyBannerText.gameObject.SetActive(inFrenzy);
-                frenzyBannerText.text = "入神";
-                frenzyBannerText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
+                frenzyBannerText.text = _frenzyUrgent ? "即将结束" : "入神";
+                frenzyBannerText.color = frenzyStateCol;
             }
 
             if (frenzyLabelText != null)
             {
                 if (inFrenzy)
                 {
-                    frenzyLabelText.text = $"{ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)}  ·  {reqPips} / {reqPips}";
-                    frenzyLabelText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
+                    frenzyLabelText.text = $"{ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)}  ·  {litFrenzyPips} / {reqPips}";
+                    frenzyLabelText.color = frenzyStateCol;
                 }
                 else
                 {
@@ -166,8 +178,10 @@ namespace ForgeTax.Workshop
                 }
                 else if (inFrenzy)
                 {
-                    statusBadgeText.text = $"【入神·连续锻造中 {ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)} · 破坏率 0.0%】";
-                    statusBadgeText.color = new Color(0.50f, 0.96f, 0.66f, 1f);
+                    statusBadgeText.text = _frenzyUrgent
+                        ? $"【⚠ 入神即将结束 {ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)} · 注意收锤】"
+                        : $"【入神·连续锻造中 {ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)} · 破坏率 0.0%】";
+                    statusBadgeText.color = frenzyStateCol;
                 }
                 else if (sw.PreheatLeft > 0)
                 {
@@ -187,14 +201,47 @@ namespace ForgeTax.Workshop
                     if (frenzyPipImages[i] == null) continue;
                     bool withinReq = i < reqPips;
                     frenzyPipImages[i].gameObject.SetActive(withinReq);
-                    bool filled = inFrenzy || i < curPips;
-                    frenzyPipImages[i].color = filled
-                        ? (inFrenzy ? new Color(1.00f, 0.76f, 0.32f, 1f) : new Color(1.00f, 0.62f, 0.23f, 1f))
-                        : new Color(0.50f, 0.37f, 0.17f, 0.96f); // clearly visible dim-amber empty slot
+                    bool filled = inFrenzy ? (i < litFrenzyPips) : (i < curPips);
+                    if (inFrenzy)
+                    {
+                        frenzyPipImages[i].color = filled
+                            ? (_frenzyUrgent ? urgentCol : new Color(0.45f, 0.96f, 0.64f, 1f))
+                            : new Color(0.28f, 0.22f, 0.16f, 0.85f);
+                    }
+                    else
+                    {
+                        frenzyPipImages[i].color = filled
+                            ? new Color(1.00f, 0.62f, 0.23f, 1f)
+                            : new Color(0.50f, 0.37f, 0.17f, 0.96f); // clearly visible dim-amber empty slot
+                    }
                     if (_frenzyPipBorderImages != null && i < _frenzyPipBorderImages.Length && _frenzyPipBorderImages[i] != null)
                     {
-                        _frenzyPipBorderImages[i].color = filled ? new Color(1.0f, 0.84f, 0.40f, 1f) : new Color(0.82f, 0.62f, 0.28f, 0.95f);
+                        _frenzyPipBorderImages[i].color = filled
+                            ? (_frenzyUrgent ? urgentCol : new Color(1.0f, 0.84f, 0.40f, 1f))
+                            : new Color(0.82f, 0.62f, 0.28f, 0.95f);
                     }
+                }
+            }
+        }
+
+        private void Update()
+        {
+            if (!_frenzyUrgent || _lastEngine == null || _lastEngine.State == null || !_lastEngine.State.Frenzy.Active)
+                return;
+
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 20f);
+            Color urgentCol = Color.Lerp(new Color(1.00f, 0.72f, 0.28f, 1f), new Color(1.00f, 0.35f, 0.31f, 1f), pulse);
+            if (frenzyBannerText != null) frenzyBannerText.color = urgentCol;
+            if (frenzyLabelText != null) frenzyLabelText.color = urgentCol;
+            if (statusBadgeText != null) statusBadgeText.color = urgentCol;
+            if (frenzyPipImages != null)
+            {
+                int reqPips = _lastEngine.GetFrenzyRequiredPips();
+                float totalDur = Mathf.Max(0.5f, _lastEngine.GetFrenzyDuration());
+                int lit = Mathf.Clamp(Mathf.CeilToInt(Mathf.Clamp01((float)_lastEngine.State.Frenzy.TimeLeft / totalDur) * reqPips), 0, reqPips);
+                for (int i = 0; i < frenzyPipImages.Length && i < lit; i++)
+                {
+                    if (frenzyPipImages[i] != null) frenzyPipImages[i].color = urgentCol;
                 }
             }
         }

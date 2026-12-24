@@ -33,6 +33,7 @@ namespace ForgeTax.Audio
         private AudioSource _bgmSource;
         private AudioSource _ambientSource;
         private AudioSource _sfxSource;
+        private AudioSource _fxPitchedSource;
 
         private AudioClip _bgm;
         private AudioClip _ambient;
@@ -48,6 +49,15 @@ namespace ForgeTax.Audio
         private AudioClip _relic;
         private AudioClip _uiClick;
         private AudioClip _dragonGrowl;
+
+        // v29 procedural cues (zero external asset dependency)
+        private const int ProcSampleRate = 22050;
+        private AudioClip _frenzyStartClip;
+        private AudioClip _frenzyShimmerClip;
+        private AudioClip _frenzyTickClip;
+        private AudioClip _frenzyEndClip;
+        private AudioClip _ghostAppearClip;
+        private AudioClip _dragonVoiceClip;
 
         private bool _unlocked;
         private bool _loopsStarted;
@@ -299,14 +309,28 @@ namespace ForgeTax.Audio
         public void PlayUiClick() => PlayOneShot(_uiClick, 0.7f);
         public void PlayDragonGrowl() => PlayOneShot(_dragonGrowl, 1.0f);
 
+        public void PlayFrenzyStart() => PlayOneShot(_frenzyStartClip, 0.95f);
+        public void PlayFrenzyStrikeShimmer(float pitch = 1.0f) => PlayPitchedOneShot(_frenzyShimmerClip, 0.48f, Mathf.Clamp(pitch, 0.9f, 1.4f));
+        public void PlayFrenzyCountdownTick(int step)
+        {
+            float pitch = step <= 1 ? 1.0f : (step == 2 ? 1.16f : 1.34f);
+            PlayPitchedOneShot(_frenzyTickClip, 0.85f, pitch);
+        }
+        public void PlayFrenzyEnd() => PlayOneShot(_frenzyEndClip, 0.95f);
+        public void PlayGhostAppear() => PlayOneShot(_ghostAppearClip, 0.85f);
+        public void PlayDragonVoice(float pitch = 1.0f) => PlayPitchedOneShot(_dragonVoiceClip, 0.78f, Mathf.Clamp(pitch, 0.85f, 1.25f));
+
         private void BuildSources()
         {
             _bgmSource = CreateChildSource("BGM", loop: true);
             _ambientSource = CreateChildSource("Ambient", loop: true);
             _sfxSource = CreateChildSource("SFX", loop: false);
+            _fxPitchedSource = CreateChildSource("SFX_Pitched", loop: false);
             // CreateChildSource leaves volume at 0 for fade-in loops; SFX must be audible immediately.
             _sfxSource.volume = SfxVolume;
+            _fxPitchedSource.volume = SfxVolume;
             _sfxSource.priority = 128;
+            _fxPitchedSource.priority = 120;
             _bgmSource.priority = 64;
             _ambientSource.priority = 96;
 
@@ -350,6 +374,162 @@ namespace ForgeTax.Audio
 
             _bgmSource.clip = _bgm;
             _ambientSource.clip = _ambient;
+
+            BuildProceduralClips();
+        }
+
+        private void BuildProceduralClips()
+        {
+            _frenzyStartClip = SynthesizeFrenzyStart();
+            _frenzyShimmerClip = SynthesizeFrenzyShimmer();
+            _frenzyTickClip = SynthesizeFrenzyTick();
+            _frenzyEndClip = SynthesizeFrenzyEnd();
+            _ghostAppearClip = SynthesizeGhostAppear();
+            _dragonVoiceClip = SynthesizeDragonVoice();
+        }
+
+        private static AudioClip CreateProcClip(string name, float[] data)
+        {
+            var clip = AudioClip.Create(name, data.Length, 1, ProcSampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip SynthesizeFrenzyStart()
+        {
+            const float dur = 0.70f;
+            int n = Mathf.RoundToInt(dur * ProcSampleRate);
+            float[] data = new float[n];
+            var rng = new System.Random(2901);
+            float lp = 0f;
+            float phase1 = 0f, phase2 = 0f, phase3 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)ProcSampleRate;
+                float u = t / dur;
+                // Ascending golden-harmonic sweep (293 -> 587 Hz) + fifth + octave shimmer + warm flare
+                float f = Mathf.Lerp(293f, 587f, Mathf.Pow(u, 0.72f));
+                phase1 += 2f * Mathf.PI * f / ProcSampleRate;
+                phase2 += 2f * Mathf.PI * (f * 1.498f) / ProcSampleRate;
+                phase3 += 2f * Mathf.PI * (f * 2.0f) / ProcSampleRate;
+
+                float attack = Mathf.Clamp01(t / 0.045f);
+                float decay = Mathf.Exp(-Mathf.Max(0f, t - 0.14f) * 3.8f);
+                float env = attack * decay;
+
+                float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.86f + raw * 0.14f;
+                float flare = lp * Mathf.Sin(Mathf.PI * Mathf.Clamp01(u * 1.6f)) * 0.55f;
+
+                float chord = Mathf.Sin(phase1) * 0.42f + Mathf.Sin(phase2) * 0.28f + Mathf.Sin(phase3) * 0.24f;
+                float chime = Mathf.Sin(2f * Mathf.PI * 1174f * t) * Mathf.Exp(-Mathf.Max(0f, t - 0.12f) * 6.5f) * 0.22f;
+                data[i] = Mathf.Clamp((chord + flare + chime) * env * 0.92f, -1f, 1f);
+            }
+            return CreateProcClip("Proc_FrenzyStart", data);
+        }
+
+        private static AudioClip SynthesizeFrenzyShimmer()
+        {
+            const float dur = 0.18f;
+            int n = Mathf.RoundToInt(dur * ProcSampleRate);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)ProcSampleRate;
+                float env = Mathf.Clamp01(t / 0.006f) * Mathf.Exp(-t * 22f);
+                float ping = Mathf.Sin(2f * Mathf.PI * 1320f * t) * 0.52f
+                           + Mathf.Sin(2f * Mathf.PI * 1980f * t) * 0.34f
+                           + Mathf.Sin(2f * Mathf.PI * 2640f * t) * 0.14f;
+                data[i] = Mathf.Clamp(ping * env * 0.85f, -1f, 1f);
+            }
+            return CreateProcClip("Proc_FrenzyShimmer", data);
+        }
+
+        private static AudioClip SynthesizeFrenzyTick()
+        {
+            const float dur = 0.11f;
+            int n = Mathf.RoundToInt(dur * ProcSampleRate);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)ProcSampleRate;
+                float env = Mathf.Clamp01(t / 0.003f) * Mathf.Exp(-t / 0.032f);
+                float tick = Mathf.Sin(2f * Mathf.PI * 1180f * t) * 0.58f
+                           + Mathf.Sin(2f * Mathf.PI * 2360f * t) * 0.36f;
+                data[i] = Mathf.Clamp(tick * env * 0.95f, -1f, 1f);
+            }
+            return CreateProcClip("Proc_FrenzyTick", data);
+        }
+
+        private static AudioClip SynthesizeFrenzyEnd()
+        {
+            const float dur = 0.45f;
+            int n = Mathf.RoundToInt(dur * ProcSampleRate);
+            float[] data = new float[n];
+            var rng = new System.Random(2904);
+            float lp = 0f;
+            float phase = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)ProcSampleRate;
+                float u = t / dur;
+                float f = Mathf.Lerp(520f, 160f, Mathf.Pow(u, 0.8f));
+                phase += 2f * Mathf.PI * f / ProcSampleRate;
+                float env = Mathf.Clamp01(t / 0.015f) * Mathf.Exp(-t * 5.2f);
+                float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.72f + raw * 0.28f;
+                float hiss = (raw - lp) * 0.36f * Mathf.Clamp01(1f - u * 1.15f);
+                float sweep = Mathf.Sin(phase) * 0.52f + Mathf.Sin(phase * 1.5f) * 0.16f;
+                data[i] = Mathf.Clamp((sweep + hiss) * env * 0.90f, -1f, 1f);
+            }
+            return CreateProcClip("Proc_FrenzyEnd", data);
+        }
+
+        private static AudioClip SynthesizeGhostAppear()
+        {
+            const float dur = 0.85f;
+            int n = Mathf.RoundToInt(dur * ProcSampleRate);
+            float[] data = new float[n];
+            var rng = new System.Random(2905);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)ProcSampleRate;
+                float u = t / dur;
+                float env = Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.75f));
+                float vib = 1f + 0.012f * Mathf.Sin(2f * Mathf.PI * 5.5f * t);
+                // Airy A-minor ethereal shimmer
+                float chord = Mathf.Sin(2f * Mathf.PI * 440f * vib * t) * 0.28f
+                            + Mathf.Sin(2f * Mathf.PI * 523.25f * vib * t) * 0.26f
+                            + Mathf.Sin(2f * Mathf.PI * 659.25f * vib * t) * 0.24f;
+                float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.92f + raw * 0.08f;
+                data[i] = Mathf.Clamp((chord + lp * 0.45f) * env * 0.80f, -1f, 1f);
+            }
+            return CreateProcClip("Proc_GhostAppear", data);
+        }
+
+        private static AudioClip SynthesizeDragonVoice()
+        {
+            const float dur = 0.28f;
+            int n = Mathf.RoundToInt(dur * ProcSampleRate);
+            float[] data = new float[n];
+            var rng = new System.Random(2906);
+            float lp = 0f;
+            float phase = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)ProcSampleRate;
+                float u = t / dur;
+                float f = Mathf.Lerp(68f, 54f, u);
+                phase += 2f * Mathf.PI * f / ProcSampleRate;
+                float env = Mathf.Sin(Mathf.PI * u);
+                float raw = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.82f + raw * 0.18f;
+                float sub = Mathf.Sin(phase) * 0.65f + Mathf.Sin(phase * 2f) * 0.20f;
+                data[i] = Mathf.Clamp((sub + lp * 0.35f) * env * 0.88f, -1f, 1f);
+            }
+            return CreateProcClip("Proc_DragonVoice", data);
         }
 
         private static AudioClip LoadClip(string resourcesPath)
@@ -453,6 +633,7 @@ namespace ForgeTax.Audio
                     _ambientSource.Pause();
                 }
                 if (_sfxSource != null) _sfxSource.mute = true;
+                if (_fxPitchedSource != null) _fxPitchedSource.mute = true;
             }
             else
             {
@@ -460,6 +641,11 @@ namespace ForgeTax.Audio
                 {
                     _sfxSource.mute = false;
                     _sfxSource.volume = SfxVolume;
+                }
+                if (_fxPitchedSource != null)
+                {
+                    _fxPitchedSource.mute = false;
+                    _fxPitchedSource.volume = SfxVolume;
                 }
                 if (_unlocked)
                 {
@@ -490,6 +676,14 @@ namespace ForgeTax.Audio
             if (_sfxSource.volume < 0.99f) _sfxSource.volume = SfxVolume;
             _sfxSource.pitch = 1f;
             _sfxSource.PlayOneShot(clip, Mathf.Clamp01(volume));
+        }
+
+        private void PlayPitchedOneShot(AudioClip clip, float volume, float pitch)
+        {
+            if (!CanPlaySfx() || clip == null || _fxPitchedSource == null) return;
+            if (_fxPitchedSource.volume < 0.99f) _fxPitchedSource.volume = SfxVolume;
+            _fxPitchedSource.pitch = Mathf.Clamp(pitch, 0.5f, 2.0f);
+            _fxPitchedSource.PlayOneShot(clip, Mathf.Clamp01(volume));
         }
     }
 }

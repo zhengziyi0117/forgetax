@@ -61,11 +61,15 @@ namespace ForgeTax.Workshop
         public FirstPersonHammerRig FirstPersonHammer { get; private set; }
         public SwordCodexStore CodexStore { get; private set; }
         public SwordCodexPreviewRig CodexPreview { get; private set; }
+        public DragonIntroDialogueController DragonIntro { get; private set; }
+        public WorkshopSceneDressing SceneDressing { get; private set; }
 
         public bool IsHammerHeld => _hammerHeld || _holdFromUiButton || _holdFromSpace;
         public bool IsTributeCutscenePlaying => _isTributeCutscenePlaying;
         public bool IsStationSequencePlaying => VendingSequence != null && VendingSequence.IsPlaying;
-        public bool IsInputLocked => _isTributeCutscenePlaying || IsStationSequencePlaying;
+        public bool IsInputLocked => _isTributeCutscenePlaying || IsStationSequencePlaying || (DragonIntro != null && DragonIntro.IsPlaying);
+        public bool IsPostFrenzyLocked => _postFrenzyLockoutTimer > 0f;
+        public float PostFrenzyLockoutRemaining => _postFrenzyLockoutTimer;
         public bool CanDropHeldSword => SwordLocation == SwordCarryLocation.InPlayerHand
             && Engine != null && Engine.GetSelectedSword() != null
             && !IsInputLocked && !HasBlockingModalOpen();
@@ -102,6 +106,8 @@ namespace ForgeTax.Workshop
         private bool _metaDirty;
         private float _saveDebounceTimer;
         private const float SaveDebounceInterval = 1.5f;
+        private float _postFrenzyLockoutTimer;
+        private int _frenzyWarningStage;
 
         private void Awake()
         {
@@ -307,7 +313,17 @@ namespace ForgeTax.Workshop
             if (_pendingDay1MorningDelivery && Application.isPlaying && swordRackStation != null)
             {
                 _pendingDay1MorningDelivery = false;
-                if (MorningDeliveryDirector != null)
+                if (DragonIntro != null && !DragonIntroDialogueController.HasSeenIntro())
+                {
+                    DragonIntro.PlayIntro(cameraRig, dragonAltarStation, () =>
+                    {
+                        if (MorningDeliveryDirector != null)
+                            MorningDeliveryDirector.PlayDayStartDelivery(cameraRig, swordRackStation);
+                        else if (swordRackStation != null)
+                            swordRackStation.PlayMorningDelivery(false, cameraRig);
+                    });
+                }
+                else if (MorningDeliveryDirector != null)
                     MorningDeliveryDirector.PlayDayStartDelivery(cameraRig, swordRackStation);
                 else
                     swordRackStation.PlayMorningDelivery(false, cameraRig);
@@ -324,6 +340,7 @@ namespace ForgeTax.Workshop
             {
                 _v24MenuWiredHud.HideMainMenu();
             }
+            DragonIntroDialogueController.MarkIntroSeen(false);
             OnRestartRunClicked();
         }
 
@@ -358,6 +375,10 @@ namespace ForgeTax.Workshop
                 CodexStore = GetComponent<SwordCodexStore>() ?? gameObject.AddComponent<SwordCodexStore>();
             if (CodexPreview == null)
                 CodexPreview = GetComponent<SwordCodexPreviewRig>() ?? gameObject.AddComponent<SwordCodexPreviewRig>();
+            if (DragonIntro == null)
+                DragonIntro = GetComponent<DragonIntroDialogueController>() ?? gameObject.AddComponent<DragonIntroDialogueController>();
+            if (SceneDressing == null)
+                SceneDressing = GetComponent<WorkshopSceneDressing>() ?? gameObject.AddComponent<WorkshopSceneDressing>();
             EnsureFirstPersonHammerRig();
         }
 
@@ -684,10 +705,60 @@ namespace ForgeTax.Workshop
         {
             if (Engine == null) return;
 
+            if (_postFrenzyLockoutTimer > 0f)
+            {
+                _postFrenzyLockoutTimer = Mathf.Max(0f, _postFrenzyLockoutTimer - Time.deltaTime);
+            }
+
             bool frenzyEnded = Engine.TickFrenzy(Time.deltaTime);
             if (cameraRig != null)
             {
                 cameraRig.SetFrenzy(Engine.State.Frenzy.Active);
+            }
+
+            if (frenzyEnded)
+            {
+                // Anti-over-strike safety: stop holding, cancel any in-flight swing, and apply 0.55s lockout
+                StopHammering();
+                if (minimalHud != null)
+                {
+                    if (minimalHud.primaryActionButton != null)
+                    {
+                        HoldStrikeTrigger hold = minimalHud.primaryActionButton.GetComponent<HoldStrikeTrigger>();
+                        if (hold != null) hold.EndHold();
+                    }
+                    if (minimalHud.touchLookPad != null)
+                    {
+                        minimalHud.touchLookPad.ForceEndPointer();
+                    }
+                }
+                if (StrikeChoreographer != null && StrikeChoreographer.IsStrikePendingImpact)
+                {
+                    StrikeChoreographer.CancelPendingStrike();
+                }
+                _postFrenzyLockoutTimer = 0.55f;
+                _frenzyWarningStage = 0;
+                WorkshopAudioManager.Instance?.PlayFrenzyEnd();
+                ShowToast("入神结束！已自动停锤保护");
+            }
+            else if (Engine.State.Frenzy.Active)
+            {
+                float rem = (float)Engine.State.Frenzy.TimeLeft;
+                if (rem <= 0.45f && _frenzyWarningStage > 1)
+                {
+                    _frenzyWarningStage = 1;
+                    WorkshopAudioManager.Instance?.PlayFrenzyCountdownTick(3);
+                }
+                else if (rem <= 0.85f && _frenzyWarningStage > 2)
+                {
+                    _frenzyWarningStage = 2;
+                    WorkshopAudioManager.Instance?.PlayFrenzyCountdownTick(2);
+                }
+                else if (rem <= 1.25f && _frenzyWarningStage > 3)
+                {
+                    _frenzyWarningStage = 3;
+                    WorkshopAudioManager.Instance?.PlayFrenzyCountdownTick(1);
+                }
             }
 
             if (_saveDirty)
@@ -1005,7 +1076,7 @@ namespace ForgeTax.Workshop
 
         public bool CanStartTouchHoldAt(Vector2 screenPos)
         {
-            if (IsInputLocked) return false;
+            if (IsInputLocked || _postFrenzyLockoutTimer > 0f) return false;
             if (!CanHammerHere() || Camera.main == null) return false;
             if (cameraRig != null && cameraRig.IsStationFocused) return true;
             Ray ray = Camera.main.ScreenPointToRay(screenPos);
@@ -1183,6 +1254,7 @@ namespace ForgeTax.Workshop
         /// </summary>
         public void BeginButtonHammerHold()
         {
+            if (_postFrenzyLockoutTimer > 0f) return;
             if (!CanHammerHere()) return;
             BeginHammerHold(false, true);
         }
@@ -1544,7 +1616,7 @@ namespace ForgeTax.Workshop
 
         private void ExecuteForgeStrikeInternal(bool isHoldRepeat)
         {
-            if (IsInputLocked) return;
+            if (IsInputLocked || _postFrenzyLockoutTimer > 0f) return;
             if (SwordLocation != SwordCarryLocation.OnAnvil)
             {
                 ShowToast(SwordLocation == SwordCarryLocation.InPlayerHand
@@ -1604,6 +1676,19 @@ namespace ForgeTax.Workshop
             if (WorkshopAudioManager.Instance != null)
             {
                 WorkshopAudioManager.Instance.PlayStrike(res.Outcome);
+                if (res.FrenzyJustStarted)
+                {
+                    _frenzyWarningStage = 4;
+                    WorkshopAudioManager.Instance.PlayFrenzyStart();
+                }
+                else if (Engine.IsFrenzyActiveOn(Engine.GetSelectedSword()))
+                {
+                    WorkshopAudioManager.Instance.PlayFrenzyStrikeShimmer(1.0f + Mathf.Min(0.28f, res.SwordLevel * 0.015f));
+                }
+            }
+            else if (res.FrenzyJustStarted)
+            {
+                _frenzyWarningStage = 4;
             }
 
             // ForgeTax VFX pack (self-contained; auto-boots if missing from scene) — now synced to exact impact frame!
@@ -1846,6 +1931,10 @@ namespace ForgeTax.Workshop
                 if (GhostPresence != null && Engine != null && Engine.State != null)
                 {
                     GhostPresence.TransitionTo(Engine.State.GhostMerchant.Active, 0f);
+                    if (Engine.State.GhostMerchant.Active)
+                    {
+                        ShowToast($"幽灵商人现身东墙！（第 {Engine.State.Day} 天）");
+                    }
                 }
 
             }
@@ -2335,9 +2424,12 @@ namespace ForgeTax.Workshop
             // 1. Always restore unpaused timeScale first so restarting from a paused/Game-Over state works immediately.
             Time.timeScale = 1f;
             StopHammering();
+            _postFrenzyLockoutTimer = 0f;
+            _frenzyWarningStage = 0;
             if (_tributeCutsceneRoutine != null) { StopCoroutine(_tributeCutsceneRoutine); _tributeCutsceneRoutine = null; }
             _isTributeCutscenePlaying = false;
             EnsureTrackAComponents();
+            if (DragonIntro != null) DragonIntro.AbortImmediate();
             if (MorningDeliveryDirector != null) MorningDeliveryDirector.AbortImmediate(swordRackStation);
             if (StrikeChoreographer != null) StrikeChoreographer.CancelPendingStrike();
             if (VendingSequence != null) VendingSequence.AbortImmediate();
@@ -2389,7 +2481,17 @@ namespace ForgeTax.Workshop
             }
             ShowToast("已重新开始第 1 天");
             SaveAndRefresh();
-            if (MorningDeliveryDirector != null)
+            if (Application.isPlaying && DragonIntro != null && !DragonIntroDialogueController.HasSeenIntro())
+            {
+                DragonIntro.PlayIntro(cameraRig, dragonAltarStation, () =>
+                {
+                    if (MorningDeliveryDirector != null)
+                        MorningDeliveryDirector.PlayDayStartDelivery(cameraRig, swordRackStation);
+                    else if (swordRackStation != null)
+                        swordRackStation.PlayMorningDelivery(false, cameraRig);
+                });
+            }
+            else if (MorningDeliveryDirector != null)
                 MorningDeliveryDirector.PlayDayStartDelivery(cameraRig, swordRackStation);
             else if (Application.isPlaying && swordRackStation != null)
                 swordRackStation.PlayMorningDelivery(false, cameraRig);
@@ -2469,6 +2571,11 @@ namespace ForgeTax.Workshop
                 {
                     GhostPresence.ConsumeNewOfferFlag();
                     CacheInteractables();
+                }
+                bool shouldGhostShow = Engine != null && Engine.State != null && Engine.State.GhostMerchant.Active;
+                if (!GhostPresence.IsTransitioning && GhostPresence.IsVisible != shouldGhostShow)
+                {
+                    GhostPresence.ApplyImmediate(shouldGhostShow);
                 }
             }
             if (minimalHud != null)

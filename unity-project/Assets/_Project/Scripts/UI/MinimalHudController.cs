@@ -296,6 +296,10 @@ namespace ForgeTax.UI
         private bool _runtimeUiReady;
         private int _codexUnlocked;
         private int _codexTotal = 78;
+        private GameObject _frenzyStripRoot;
+        private Image _frenzyStripBorder;
+        private Image _frenzyStripFill;
+        private Text _frenzyStripText;
 
         private void Awake()
         {
@@ -325,6 +329,7 @@ namespace ForgeTax.UI
             EnsureRuntimeUi();
             _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);
             EnsureDropButton();
+            EnsureFrenzyCountdownStrip();
             ApplySafeArea();
         }
 
@@ -502,6 +507,154 @@ namespace ForgeTax.UI
             _codexOverlay.Show(_codexUnlocked, _codexTotal);
             ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
+        }
+
+        private void EnsureFrenzyCountdownStrip()
+        {
+            if (_frenzyStripRoot != null) return;
+            Transform parent = transform;
+
+            var root = new GameObject("FrenzyCountdownStrip_v29", typeof(RectTransform), typeof(Image));
+            root.transform.SetParent(parent, false);
+            var rt = root.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -66f);
+            rt.sizeDelta = new Vector2(280f, 34f);
+
+            var borderImg = root.GetComponent<Image>();
+            borderImg.color = new Color(0.37f, 0.95f, 0.62f, 0.92f);
+            borderImg.raycastTarget = false;
+            _frenzyStripBorder = borderImg;
+
+            var bgGo = new GameObject("BG", typeof(RectTransform), typeof(Image));
+            bgGo.transform.SetParent(root.transform, false);
+            var bgRt = bgGo.GetComponent<RectTransform>();
+            bgRt.anchorMin = Vector2.zero;
+            bgRt.anchorMax = Vector2.one;
+            bgRt.offsetMin = new Vector2(2f, 2f);
+            bgRt.offsetMax = new Vector2(-2f, -2f);
+            var bgImg = bgGo.GetComponent<Image>();
+            bgImg.color = new Color(0.08f, 0.07f, 0.07f, 0.88f);
+            bgImg.raycastTarget = false;
+
+            var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(bgGo.transform, false);
+            var fillRt = fillGo.GetComponent<RectTransform>();
+            fillRt.anchorMin = Vector2.zero;
+            fillRt.anchorMax = new Vector2(1f, 1f);
+            fillRt.offsetMin = Vector2.zero;
+            fillRt.offsetMax = Vector2.zero;
+            var fillImg = fillGo.GetComponent<Image>();
+            fillImg.color = new Color(0.22f, 0.78f, 0.48f, 0.50f);
+            fillImg.raycastTarget = false;
+            _frenzyStripFill = fillImg;
+
+            var textGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            textGo.transform.SetParent(bgGo.transform, false);
+            var txtRt = textGo.GetComponent<RectTransform>();
+            txtRt.anchorMin = Vector2.zero;
+            txtRt.anchorMax = Vector2.one;
+            txtRt.offsetMin = new Vector2(8f, 0f);
+            txtRt.offsetMax = new Vector2(-8f, 0f);
+            var txt = textGo.GetComponent<Text>();
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.fontSize = 15;
+            txt.fontStyle = FontStyle.Bold;
+            txt.color = new Color(0.84f, 1.0f, 0.90f, 1f);
+            txt.raycastTarget = false;
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
+            _frenzyStripText = txt;
+
+            ForgeFontProvider.ApplyFontToHierarchy(root, true);
+            root.SetActive(false);
+            _frenzyStripRoot = root;
+        }
+
+        private void UpdateFrenzyCountdownStrip()
+        {
+            if (_frenzyStripRoot == null)
+            {
+                if (_controller != null && _controller.Engine != null && _controller.Engine.State != null
+                    && (_controller.Engine.State.Frenzy.Active || _controller.IsPostFrenzyLocked))
+                {
+                    EnsureFrenzyCountdownStrip();
+                }
+                else
+                {
+                    return;
+                }
+            }
+
+            if (_controller == null || _controller.Engine == null || _controller.Engine.State == null
+                || _controller.IsMainMenuOrCodexOpen)
+            {
+                if (_frenzyStripRoot.activeSelf) _frenzyStripRoot.SetActive(false);
+                return;
+            }
+
+            var st = _controller.Engine.State;
+            bool active = st.Frenzy.Active;
+            bool lockout = !active && _controller.IsPostFrenzyLocked;
+
+            if (!active && !lockout)
+            {
+                if (_frenzyStripRoot.activeSelf) _frenzyStripRoot.SetActive(false);
+                return;
+            }
+
+            if (!_frenzyStripRoot.activeSelf) _frenzyStripRoot.SetActive(true);
+
+            if (active)
+            {
+                float rem = Mathf.Max(0f, (float)st.Frenzy.TimeLeft);
+                float total = Mathf.Max(0.5f, _controller.Engine.GetFrenzyDuration());
+                float frac = Mathf.Clamp01(rem / total);
+                bool urgent = rem <= 1.25f;
+
+                if (_frenzyStripFill != null)
+                {
+                    _frenzyStripFill.rectTransform.anchorMax = new Vector2(frac, 1f);
+                }
+
+                if (urgent)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 20f);
+                    Color warn = Color.Lerp(new Color(1.0f, 0.68f, 0.24f, 0.96f), new Color(1.0f, 0.30f, 0.26f, 0.98f), pulse);
+                    if (_frenzyStripBorder != null) _frenzyStripBorder.color = warn;
+                    if (_frenzyStripFill != null) _frenzyStripFill.color = new Color(warn.r, warn.g, warn.b, 0.52f);
+                    if (_frenzyStripText != null)
+                    {
+                        _frenzyStripText.text = $"⚠ 即将结束  {rem:0.0}s ⚠";
+                        _frenzyStripText.color = Color.Lerp(new Color(1f, 0.95f, 0.78f, 1f), new Color(1f, 0.74f, 0.72f, 1f), pulse);
+                    }
+                }
+                else
+                {
+                    if (_frenzyStripBorder != null) _frenzyStripBorder.color = new Color(0.37f, 0.95f, 0.62f, 0.92f);
+                    if (_frenzyStripFill != null) _frenzyStripFill.color = new Color(0.22f, 0.78f, 0.48f, 0.50f);
+                    if (_frenzyStripText != null)
+                    {
+                        _frenzyStripText.text = $"✦ 入神免碎  {rem:0.0}s ✦";
+                        _frenzyStripText.color = new Color(0.84f, 1.0f, 0.90f, 1f);
+                    }
+                }
+            }
+            else
+            {
+                if (_frenzyStripFill != null)
+                {
+                    _frenzyStripFill.rectTransform.anchorMax = new Vector2(0f, 1f);
+                }
+                if (_frenzyStripBorder != null) _frenzyStripBorder.color = new Color(0.78f, 0.60f, 0.32f, 0.85f);
+                if (_frenzyStripText != null)
+                {
+                    _frenzyStripText.text = "入神结束 · 已自动停锤";
+                    _frenzyStripText.color = new Color(0.95f, 0.84f, 0.62f, 1f);
+                }
+            }
         }
 
         private void EnsureDropButton()
@@ -1052,6 +1205,7 @@ namespace ForgeTax.UI
                 _relicPanelOverlay.Bind(controller);
             }
             EnsureDropButton();
+            EnsureFrenzyCountdownStrip();
             ApplySafeArea();
 
             if (touchLookPad != null)
@@ -1758,6 +1912,7 @@ namespace ForgeTax.UI
             // v26: idle fallback banner + approach-hint lifetime.
             TickOnboardingIdle(udt);
             TickApproachHint();
+            UpdateFrenzyCountdownStrip();
 
             // Detect activity so the 30s idle banner resets.
             if (Input.anyKey || Input.touchCount > 0 || Input.GetMouseButton(0) || Input.GetAxisRaw("Horizontal") != 0f || Input.GetAxisRaw("Vertical") != 0f)
@@ -1805,6 +1960,7 @@ namespace ForgeTax.UI
             RefreshContextualButtons(engine);
             RefreshRelicInspectCard(engine);
             RefreshModals(engine);
+            UpdateFrenzyCountdownStrip();
             _relicPanelOverlay?.RefreshFromEngine();
 
             if (_swordInfoOverlay == null) _swordInfoOverlay = SwordInfoOverlay.EnsureOn(this);

@@ -72,6 +72,7 @@ namespace ForgeTax.Workshop
         public void ConsumeNewOfferFlag() => HasNewOfferInteractables = false;
 
         public bool IsVisible => _isVisible;
+        public bool IsTransitioning => _isTransitioning;
         public bool IsBound => _ghostRoot != null;
         public GameObject GhostRoot => _ghostRoot;
         public GameObject EerieLightObject => _eerieLightGo;
@@ -80,6 +81,10 @@ namespace ForgeTax.Workshop
         private void Awake()
         {
             BindSceneObjects();
+            if (!ForceVisibleForCapture)
+            {
+                ApplyImmediate(false);
+            }
         }
 
         private void OnDisable()
@@ -102,6 +107,12 @@ namespace ForgeTax.Workshop
                 if (Application.isPlaying) Destroy(_ghostCloakMat);
                 else DestroyImmediate(_ghostCloakMat);
                 _ghostCloakMat = null;
+            }
+            if (_ghostPackMat != null)
+            {
+                if (Application.isPlaying) Destroy(_ghostPackMat);
+                else DestroyImmediate(_ghostPackMat);
+                _ghostPackMat = null;
             }
         }
 
@@ -192,14 +203,15 @@ namespace ForgeTax.Workshop
         }
 
 
-        // ---- v25 review fixes: translucent cloak + black face hole only (ref_05_ghost_merchant) ----
+        // ---- v25/v29 review fixes: translucent cloak + ghostly backpack + black face hole (ref_05_ghost_merchant) ----
         private static Material _ghostCloakMat;
+        private static Material _ghostPackMat;
         private static Material _ghostFaceMat;
 
         /// <summary>
-        /// Runtime-only restyle of the ghost merchant body: the OBJ "pack" group (painted dark wood by
-        /// WorkshopArtStylePreset) and the legacy black capsule GhostCorner_Cloak are hidden; the cloak
-        /// gets a shared translucent cyan-white ghost material; the hood face void is pitch black.
+        /// Runtime-only restyle of the ghost merchant body: the legacy black capsule GhostCorner_Cloak
+        /// is hidden; the cloak and backpack share translucent ghostly cyan materials that fade smoothly
+        /// together; the hood face void is pitch black.
         /// </summary>
         public void ApplyGhostBodyPolish()
         {
@@ -218,7 +230,20 @@ namespace ForgeTax.Workshop
                 if (r == null) continue;
                 if (n == "pack")
                 {
-                    if (r.enabled) r.enabled = false;
+                    if (!r.enabled) r.enabled = true;
+                    if (_ghostPackMat == null)
+                    {
+                        Shader gs = Shader.Find("ForgeTax/GhostTranslucent");
+                        if (gs == null) gs = Shader.Find("Universal Render Pipeline/Lit");
+                        _ghostPackMat = new Material(gs) { name = "Mat_GhostPack_v29" };
+                        _ghostPackMat.renderQueue = 3000;
+                        Color packCol = new Color(0.50f, 0.76f, 0.84f, 0.42f);
+                        if (_ghostPackMat.HasProperty("_BaseColor")) _ghostPackMat.SetColor("_BaseColor", packCol);
+                        if (_ghostPackMat.HasProperty("_Color")) _ghostPackMat.SetColor("_Color", packCol);
+                        if (_ghostPackMat.HasProperty("_RimColor")) _ghostPackMat.SetColor("_RimColor", new Color(0.66f, 0.92f, 1.0f, 1f));
+                    }
+                    if (r.sharedMaterial != _ghostPackMat) r.sharedMaterial = _ghostPackMat;
+                    SyncFadeEntry(r);
                     continue;
                 }
                 if (n.Contains("hoodfacevoid") || n.Contains("hood_void"))
@@ -369,6 +394,7 @@ namespace ForgeTax.Workshop
                 }
                 if (_eerieLightGo != null) _eerieLightGo.SetActive(true);
                 if (_signCanvasGo != null) _signCanvasGo.SetActive(true);
+                ForgeTax.Audio.WorkshopAudioManager.Instance?.PlayGhostAppear();
 
                 const float dur = 0.80f;
                 float elapsed = 0f;
@@ -510,7 +536,15 @@ namespace ForgeTax.Workshop
             }
 
             var gm = engine != null && engine.State != null ? engine.State.GhostMerchant : null;
-            List<string> offers = gm != null ? gm.Offers : null;
+            if (gm == null || !gm.Active)
+            {
+                for (int i = 0; i < _offerSlots.Length; i++)
+                {
+                    if (_offerSlots[i] != null && _offerSlots[i].activeSelf) _offerSlots[i].SetActive(false);
+                }
+                return;
+            }
+            List<string> offers = gm.Offers;
             int offerCount = offers != null ? Mathf.Min(offers.Count, MaxFloatingOffers) : 0;
 
             for (int i = 0; i < MaxFloatingOffers; i++)
