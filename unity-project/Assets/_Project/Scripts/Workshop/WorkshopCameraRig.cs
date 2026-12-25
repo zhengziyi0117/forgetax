@@ -24,7 +24,7 @@ namespace ForgeTax.Workshop
     {
         [Header("First-Person Spawn & Movement")]
         [SerializeField] private Vector3 _spawnPosition = new Vector3(-0.62f, 1.66f, 0.22f);
-        [SerializeField] private float _spawnYaw = 290f; // Faces Step 1 (Starter Relic Shelf) cleanly on Day 1
+        [SerializeField] private float _spawnYaw = 248f; // Faces the West Wall Sword Rack cleanly on Day 1
         [SerializeField] private float _spawnPitch = 6f;
         [SerializeField] private float _moveSpeed = 2.65f;
         [SerializeField] private float _lookSensitivity = 0.22f;

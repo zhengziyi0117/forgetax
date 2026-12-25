@@ -283,6 +283,7 @@ namespace ForgeTax.UI
         private Text _dropButtonLabel;
         private RectTransform _dropButtonRect;
         private bool _dropButtonVisible;
+        private bool _primaryActsAsDrop;
         private bool _rightThumbLayoutApplied;
         private float _idleSeconds;
         private float _fallbackBannerUntil;
@@ -377,18 +378,16 @@ namespace ForgeTax.UI
         }
 
         /// <summary>
-        /// Track A contract: show/hide the runtime 「丢到地上」 button (hidden by default).
+        /// Track A contract: drives the unified primary button fallback 「丢在地上」 when roaming empty-target with a held sword.
+        /// Separate floating DropToFloorBtn stays permanently hidden so two bottom-right buttons never overlap.
         /// </summary>
         public void SetDropButtonVisible(bool visible)
         {
-            bool show = visible && !IsMainMenuOrCodexOpen;
-            _dropButtonVisible = show;
-            if (show && _dropButton == null)
-            {
-                EnsureDropButton();
-            }
-            if (_dropButton != null && _dropButton.gameObject.activeSelf != show)
-                _dropButton.gameObject.SetActive(show);
+            _dropButtonVisible = visible && !IsMainMenuOrCodexOpen;
+            if (_dropButton != null && _dropButton.gameObject.activeSelf)
+                _dropButton.gameObject.SetActive(false);
+            if (_controller != null && _controller.Engine != null)
+                RefreshContextualButtons(_controller.Engine);
         }
 
         public void ShowMainMenu(bool hasSave, int savedDay, long savedGold, int savedRelics, int codexUnlocked, int codexTotal)
@@ -874,6 +873,7 @@ namespace ForgeTax.UI
                 StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 52f);
                 Outline dropOutline = _dropButton.GetComponent<Outline>();
                 if (dropOutline != null) dropOutline.effectColor = new Color(0.55f, 0.24f, 0.18f, 0.85f);
+                _dropButton.gameObject.SetActive(false);
                 return;
             }
 
@@ -911,7 +911,7 @@ namespace ForgeTax.UI
             StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 88f);
             Outline outline = _dropButton.GetComponent<Outline>();
             if (outline != null) outline.effectColor = new Color(0.55f, 0.18f, 0.16f, 0.9f);
-            go.SetActive(_dropButtonVisible);
+            go.SetActive(false);
         }
 
         private void EnsureRuntimeUi()
@@ -1247,8 +1247,8 @@ namespace ForgeTax.UI
             ForgeVisualProfile next = ForgeQualityProfile.ToggleProfile();
             RefreshQualityToggleLabel();
             ShowToast(next == ForgeVisualProfile.AppHigh
-                ? "已切换：高精 App 材质（60fps · 软阴影）"
-                : "已切换：轻量小游戏材质（45fps · 无阴影）");
+                ? "已切换：高精材质（60fps · 高质感）"
+                : "已切换：轻量材质（60fps · 流畅省电）");
         }
 
         private void RefreshQualityToggleLabel()
@@ -2522,6 +2522,9 @@ namespace ForgeTax.UI
             var sw = engine.GetSelectedSword();
             bool needStarter = st.StarterRelicChoices != null && st.StarterRelicChoices.Count > 0;
             bool blocking = _controller != null && _controller.HasBlockingModalOpen();
+            _primaryActsAsDrop = false;
+            bool canDropHeld = !blocking && !IsMainMenuOrCodexOpen
+                && ((_controller != null && _controller.CanDropHeldSword) || _dropButtonVisible);
 
             // Pure proximity/aim contextual UI: hide ALL bottom-right buttons when roaming away from stations
             bool hasTarget = !blocking && _activeContextTarget != null;
@@ -2746,11 +2749,23 @@ namespace ForgeTax.UI
                 }
             }
 
-            bool anyThumbBtn = hasTarget && (
-                (primaryActionButton != null && primaryActionButton.gameObject.activeSelf) ||
-                (secondaryActionButton != null && secondaryActionButton.gameObject.activeSelf) ||
-                (tertiaryActionButton != null && tertiaryActionButton.gameObject.activeSelf) ||
-                (_dropButton != null && _dropButton.gameObject.activeSelf));
+            bool hasStationPrimary = primaryActionButton != null && primaryActionButton.gameObject.activeSelf;
+            if (canDropHeld && (!hasTarget || !hasStationPrimary))
+            {
+                if (bottomActionBarRect != null)
+                    bottomActionBarRect.gameObject.SetActive(true);
+                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.DropToFloor, true);
+                _primaryActsAsDrop = true;
+            }
+            else if (!hasTarget && bottomActionBarRect != null)
+            {
+                bottomActionBarRect.gameObject.SetActive(false);
+            }
+
+            if (_dropButton != null && _dropButton.gameObject.activeSelf)
+                _dropButton.gameObject.SetActive(false);
+
+            bool anyThumbBtn = bottomActionBarRect != null && bottomActionBarRect.gameObject.activeSelf;
             RepositionAimPromptForThumbColumn(anyThumbBtn);
         }
 
@@ -2837,7 +2852,13 @@ namespace ForgeTax.UI
 
         private void OnPrimaryAction()
         {
-            if (_controller == null || _activeContextTarget == null) return;
+            if (_controller == null) return;
+            if (_primaryActsAsDrop)
+            {
+                DropRequested?.Invoke();
+                return;
+            }
+            if (_activeContextTarget == null) return;
 
             SwordCarryLocation loc = _controller.SwordLocation;
             if (_primaryHoldWired && primaryActionButton != null)

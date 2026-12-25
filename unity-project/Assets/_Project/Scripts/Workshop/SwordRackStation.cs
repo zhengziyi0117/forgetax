@@ -93,9 +93,9 @@ namespace ForgeTax.Workshop
             if (chuteExitPoint != null)
             {
                 Vector3 p = chuteExitPoint.position;
-                return new Vector3(p.x, Mathf.Lerp(p.y, 1.05f, 0.50f), p.z);
+                return new Vector3(p.x, 1.12f, p.z);
             }
-            return new Vector3(transform.position.x - 0.06f, 1.45f, transform.position.z);
+            return new Vector3(transform.position.x - 0.06f, 1.12f, transform.position.z);
         }
 
         public int GetSwordIdAtSlot(int slotIndex)

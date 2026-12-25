@@ -64,6 +64,7 @@ namespace ForgeTax.UI
                 WX.InitSDK((int code) =>
                 {
                     Debug.Log("[WeChatTouchBridge] WX.InitSDK ready, code=" + code);
+                    try { WX.SetPreferredFramesPerSecond(60); } catch { /* ignore */ }
                     bool overrideActive = RefreshWxTouchInputOverride();
                     if (!overrideActive)
                     {

@@ -521,10 +521,41 @@ namespace ForgeTax.Workshop
             {
                 _rackTransform = rack.transform;
                 if (swordRackStation == null) swordRackStation = rack.GetComponent<SwordRackStation>();
+
+                BoxCollider rackCol = rack.GetComponent<BoxCollider>();
+                if (rackCol != null)
+                {
+                    rackCol.center = new Vector3(0f, 0.95f, 0.08f);
+                    rackCol.size = new Vector3(1.60f, 1.85f, 0.70f);
+                }
+                foreach (BoxCollider bc in rack.GetComponentsInChildren<BoxCollider>(true))
+                {
+                    if (bc != null && bc.gameObject.name.StartsWith("RackSwordSlot_"))
+                    {
+                        bc.size = new Vector3(
+                            Mathf.Max(bc.size.x, 0.40f),
+                            Mathf.Max(bc.size.y, 1.32f),
+                            Mathf.Max(bc.size.z, 0.36f));
+                    }
+                }
             }
             else
             {
                 _rackTransform = null;
+            }
+
+            // Disable raycast-blocking colliders on decorative delivery-chute parts above the sword rack
+            string[] chuteParts =
+            {
+                "Chute_Lip", "Chute_Opening", "Chute_FrameL", "Chute_FrameR",
+                "Chute_FrameTop", "Chute_FrameBot", "Chute_HatchPlate", "Chute_HatchHandle"
+            };
+            for (int i = 0; i < chuteParts.Length; i++)
+            {
+                GameObject part = GameObject.Find(chuteParts[i]);
+                if (part == null) continue;
+                Collider partCol = part.GetComponent<Collider>();
+                if (partCol != null) partCol.enabled = false;
             }
 
             GameObject anvilHit = GameObject.Find("Anvil_InteractHit");
@@ -875,14 +906,15 @@ namespace ForgeTax.Workshop
             if (Physics.Raycast(ray, out RaycastHit hit, 5.5f))
             {
                 WorkshopInteractable direct = hit.collider.GetComponentInParent<WorkshopInteractable>();
-                if (direct != null) return direct;
+                if (direct != null && (direct.kind != InteractableKind.StarterRelic || NeedsStarterRelicChoice()))
+                    return direct;
             }
 
-            // v24 #1: Generous SphereCast + FloorSword ray snap so floor swords are effortlessly aimable
-            if (Physics.SphereCast(ray, 0.16f, out RaycastHit sphereHit, 4.8f))
+            // Generous SphereCast + FloorSword ray snap so floor swords and the sword rack are effortlessly aimable
+            if (Physics.SphereCast(ray, 0.16f, out RaycastHit sphereHit, 5.5f))
             {
                 WorkshopInteractable snapped = sphereHit.collider.GetComponentInParent<WorkshopInteractable>();
-                if (snapped != null && snapped.kind == InteractableKind.FloorSword)
+                if (snapped != null && (snapped.kind == InteractableKind.FloorSword || snapped.kind == InteractableKind.SwordRack))
                 {
                     return snapped;
                 }
@@ -916,15 +948,23 @@ namespace ForgeTax.Workshop
                 float dx = p.x - playerPos.x;
                 float dz = p.z - playerPos.z;
                 float dist = Mathf.Sqrt(dx * dx + dz * dz);
-                if (dist > coneMaxDist) continue;
+                float maxDist = wi.kind == InteractableKind.SwordRack
+                    ? 2.65f
+                    : (wi.kind == InteractableKind.StarterRelic ? 1.85f : coneMaxDist);
+                if (dist > maxDist) continue;
 
                 float dot = dist > 0.01f ? Vector2.Dot(lookXZ, new Vector2(dx / dist, dz / dist)) : 1f;
-                if (dot < 0.48f) continue; // Only targets inside forward ~±61° cone
+                float minDot = wi.kind == InteractableKind.StarterRelic ? 0.78f : (wi.kind == InteractableKind.SwordRack ? 0.50f : 0.48f);
+                if (dot < minDot) continue;
 
                 float score = dist - dot * 0.6f;
                 if (wi.kind == InteractableKind.FloorSword && dist <= 1.85f)
                 {
                     score -= 0.35f;
+                }
+                else if (wi.kind == InteractableKind.SwordRack && SwordLocation != SwordCarryLocation.InPlayerHand)
+                {
+                    score -= 0.25f;
                 }
                 if (score < bestScore)
                 {

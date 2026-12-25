@@ -306,22 +306,22 @@ namespace ForgeTax.UI
             Text qsub = AddText(qRow.transform, "Sub", "实时切换渲染与阴影（保存生效）", _font, 13, TextAnchor.LowerLeft, Muted);
             SetAnchored(qsub.rectTransform, 0f, 0f, 0f, 0f, 20f, 14f, 320f, 22f);
 
-            _qualHighBtn = CreateBrassButton(qRow.transform, "QualHighBtn", "高精 App (60fps)",
+            _qualHighBtn = CreateBrassButton(qRow.transform, "QualHighBtn", "高精版 (60fps)",
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-268f, 0f), new Vector2(198f, 46f), CardBg, Brass);
             _qualHighBtn.onClick.AddListener(() =>
             {
                 ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.AppHigh, savePref: true);
                 RefreshAllControls();
-                MinimalHudController.Instance?.ShowToast("已切换：高精 App 材质（60fps · 软阴影）");
+                MinimalHudController.Instance?.ShowToast("已切换：高精材质（60fps · 高质感）");
             });
 
-            _qualLiteBtn = CreateBrassButton(qRow.transform, "QualLiteBtn", "轻量版 (45fps)",
+            _qualLiteBtn = CreateBrassButton(qRow.transform, "QualLiteBtn", "轻量版 (60fps)",
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-58f, 0f), new Vector2(198f, 46f), CardBg, Brass);
             _qualLiteBtn.onClick.AddListener(() =>
             {
                 ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.WeChatLite, savePref: true);
                 RefreshAllControls();
-                MinimalHudController.Instance?.ShowToast("已切换：轻量小游戏材质（45fps · 无阴影）");
+                MinimalHudController.Instance?.ShowToast("已切换：轻量材质（60fps · 流畅省电）");
             });
 
             return page;

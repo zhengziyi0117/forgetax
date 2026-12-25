@@ -12,7 +12,7 @@ namespace ForgeTax.Workshop
 
     /// <summary>
     /// Dual material &amp; rendering profile manager:
-    /// - WeChatLite: matte low-bandwidth PBR, zero real-time shadows, 45fps cap, minimal VRAM.
+    /// - WeChatLite: matte low-bandwidth PBR, zero real-time shadows, 60fps cap, minimal VRAM.
     /// - AppHigh: high-contrast metallic/smoothness/normal PBR, soft real-time shadows, 4x MSAA URP, 60fps cap.
     /// Toggleable live from the pause menu or forced at build time via FORGETAX_FORCE_WECHAT_LITE / FORGETAX_APP_HIGH.
     /// </summary>
@@ -116,7 +116,10 @@ namespace ForgeTax.Workshop
             }
 
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = isHigh ? 60 : 45;
+            Application.targetFrameRate = 60;
+#if WEIXINMINIGAME && !UNITY_EDITOR
+            try { WeChatWASM.WX.SetPreferredFramesPerSecond(60); } catch { /* ignore */ }
+#endif
 
             Light[] lights = UnityEngine.Object.FindObjectsOfType<Light>(true);
             for (int i = 0; i < lights.Length; i++)
