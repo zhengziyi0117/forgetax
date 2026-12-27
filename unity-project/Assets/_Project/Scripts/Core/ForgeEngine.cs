@@ -14,6 +14,21 @@ namespace ForgeTax.Core
         private readonly IRng _rng;
         private readonly HashSet<string> _metaUnlockedRelics = new HashSet<string>();
         public RunState State { get; private set; }
+        /// <summary>Number of players in a co-op workshop (1 = single-player default).</summary>
+        public int CoopPlayerCount { get; set; } = 1;
+
+        public double GetCoopTributeMultiplier()
+        {
+            if (CoopPlayerCount <= 1) return 1.0;
+            if (CoopPlayerCount == 2) return 1.35;
+            if (CoopPlayerCount == 3) return 1.65;
+            return 1.95;
+        }
+
+        public long GetEffectiveTributeTarget(int day)
+        {
+            return (long)Math.Round(ForgeData.GetTributeTarget(day) * GetCoopTributeMultiplier());
+        }
 
         public ForgeEngine(IRng rng = null)
         {
@@ -1034,7 +1049,7 @@ namespace ForgeTax.Core
             return ActionResult.Success("悔恨的发条生效：已回溯上一锤结果");
         }
 
-        public StrikeResult StrikeSword(int? forcedRoll = null, bool skipRescuePrompt = false, double? forcedTwinRoll = null, double? forcedOathRoll = null)
+        public StrikeResult StrikeSword(int? forcedRoll = null, bool skipRescuePrompt = false, double? forcedTwinRoll = null, double? forcedOathRoll = null, bool coopSyncResonance = false)
         {
             if (State.PendingShatter != null || State.GameOver || State.Boss.Active)
             {
@@ -1073,6 +1088,35 @@ namespace ForgeTax.Core
 
             bool inFrenzy = IsFrenzyActiveOn(sw);
             var probs = GetEffectiveTickets(sw);
+            if (coopSyncResonance)
+            {
+                // Co-op Sync Resonance: shift up to 80 tickets from Destroy/Damage/Maintain -> +50 Success, +30 GreatSuccess
+                int gainSuccess = 50;
+                int gainGreat = 30;
+                int need = gainSuccess + gainGreat;
+                int d = probs.Destroy;
+                int dmg = probs.Damage;
+                int m = probs.Maintain;
+
+                int takeD = Math.Min(d, need);
+                d -= takeD; need -= takeD;
+                int takeDmg = Math.Min(dmg, need);
+                dmg -= takeDmg; need -= takeDmg;
+                int takeM = Math.Min(m, need);
+                m -= takeM; need -= takeM;
+
+                int gained = (gainSuccess + gainGreat) - need;
+                int addG = Math.Min(gainGreat, gained);
+                int addS = gained - addG;
+                probs = new EffectiveProbabilities
+                {
+                    Destroy = d,
+                    Damage = dmg,
+                    Maintain = m,
+                    Success = probs.Success + addS,
+                    GreatSuccess = probs.GreatSuccess + addG
+                };
+            }
             sw.BlindDieGreatBoost = false;
             sw.ClosedThirdEyeBoost = false;
             sw.HeavyPaperweightBoost = false;
@@ -1096,7 +1140,7 @@ namespace ForgeTax.Core
             }
             else
             {
-                int pipGain = 1;
+                int pipGain = coopSyncResonance ? 2 : 1;
                 // 余烬吊坠: first normal strike on a sword grants +2 extra Frenzy pips (total 3 -> 8 strikes to Frenzy)
                 if (isFirstStrikeOnSword && HasRelic("ember_locket"))
                 {
@@ -1727,8 +1771,8 @@ namespace ForgeTax.Core
 
             long chalice = State.ChaliceTributeToday;
             long totalTribute = altarSwordValue + chalice;
-                        long target = ForgeData.GetTributeTarget(State.Day);
-                        if (HasRelic("lifetime_contract")) target = (long)Math.Round(target * 0.70);
+            long target = GetEffectiveTributeTarget(State.Day);
+            if (HasRelic("lifetime_contract")) target = (long)Math.Round(target * 0.70);
             if (State.RoyalChangeCredit > 0)
             {
                 target = Math.Max(0, target - (long)State.RoyalChangeCredit);

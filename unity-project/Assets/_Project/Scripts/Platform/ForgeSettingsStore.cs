@@ -17,6 +17,9 @@ namespace ForgeTax.Platform
         public const string BgmVolumeKey = "ForgeTax_BgmVol_V1";
         public const string SfxVolumeKey = "ForgeTax_SfxVol_V1";
         public const string AutoUpdateKey = "ForgeTax_AutoUpdate_V1";
+        public const string CoopServerUrlKey = "ForgeTax_CoopServerUrl_V1";
+        public const string PlayerNicknameKey = "ForgeTax_PlayerNickname_V1";
+        public const string LocalPlayerIdKey = "ForgeTax_LocalPlayerId_V1";
 
         public const float DefaultLookSensitivity = 1.0f;
         public const float MinLookSensitivity = 0.35f;
@@ -29,6 +32,7 @@ namespace ForgeTax.Platform
         public const float DefaultBgmVolume = 1.0f;
         public const float DefaultSfxVolume = 1.0f;
         public const bool DefaultAutoUpdate = true;
+        public const string DefaultCoopServerUrl = "ws://127.0.0.1:8787/ws";
 
         private static bool _loaded;
         private static float _lookSensitivity = DefaultLookSensitivity;
@@ -38,6 +42,9 @@ namespace ForgeTax.Platform
         private static float _bgmVolume = DefaultBgmVolume;
         private static float _sfxVolume = DefaultSfxVolume;
         private static bool _autoCheckUpdate = DefaultAutoUpdate;
+        private static string _coopServerUrl = DefaultCoopServerUrl;
+        private static string _playerNickname = "铁匠";
+        private static string _localPlayerId = "";
 
         public static event Action OnSettingsChanged;
 
@@ -55,6 +62,9 @@ namespace ForgeTax.Platform
         public static float BgmVolume { get { EnsureLoaded(); return _bgmVolume; } }
         public static float SfxVolume { get { EnsureLoaded(); return _sfxVolume; } }
         public static bool AutoCheckUpdate { get { EnsureLoaded(); return _autoCheckUpdate; } }
+        public static string CoopServerUrl { get { EnsureLoaded(); return _coopServerUrl; } }
+        public static string PlayerNickname { get { EnsureLoaded(); return _playerNickname; } }
+        public static string LocalPlayerId { get { EnsureLoaded(); return _localPlayerId; } }
 
         public static void EnsureLoaded()
         {
@@ -69,11 +79,53 @@ namespace ForgeTax.Platform
                 _bgmVolume = Mathf.Clamp01(SaveService.GetFloat(BgmVolumeKey, DefaultBgmVolume));
                 _sfxVolume = Mathf.Clamp01(SaveService.GetFloat(SfxVolumeKey, DefaultSfxVolume));
                 _autoCheckUpdate = SaveService.GetInt(AutoUpdateKey, DefaultAutoUpdate ? 1 : 0) != 0;
+
+                string savedUrl = SaveService.GetString(CoopServerUrlKey, DefaultCoopServerUrl);
+                _coopServerUrl = string.IsNullOrWhiteSpace(savedUrl) ? DefaultCoopServerUrl : savedUrl.Trim();
+
+                string savedId = SaveService.GetString(LocalPlayerIdKey, "");
+                if (string.IsNullOrWhiteSpace(savedId))
+                {
+                    savedId = "p_" + Guid.NewGuid().ToString("N").Substring(0, 10);
+                    SaveService.SetString(LocalPlayerIdKey, savedId);
+                }
+                _localPlayerId = savedId;
+
+                string savedNick = SaveService.GetString(PlayerNicknameKey, "");
+                if (string.IsNullOrWhiteSpace(savedNick))
+                {
+                    int suffix = Mathf.Abs(savedId.GetHashCode()) % 9000 + 1000;
+                    savedNick = $"铁匠{suffix}";
+                    SaveService.SetString(PlayerNicknameKey, savedNick);
+                }
+                _playerNickname = savedNick.Trim();
             }
             catch
             {
                 // Keep defaults on storage failure
             }
+        }
+
+        public static void SetCoopServerUrl(string url)
+        {
+            EnsureLoaded();
+            string clean = string.IsNullOrWhiteSpace(url) ? DefaultCoopServerUrl : url.Trim();
+            if (_coopServerUrl == clean) return;
+            _coopServerUrl = clean;
+            try { SaveService.SetString(CoopServerUrlKey, clean); } catch { }
+            OnSettingsChanged?.Invoke();
+        }
+
+        public static void SetPlayerNickname(string nickname)
+        {
+            EnsureLoaded();
+            string clean = (nickname ?? "").Trim();
+            if (clean.Length > 14) clean = clean.Substring(0, 14);
+            if (string.IsNullOrEmpty(clean)) clean = "无名铁匠";
+            if (_playerNickname == clean) return;
+            _playerNickname = clean;
+            try { SaveService.SetString(PlayerNicknameKey, clean); } catch { }
+            OnSettingsChanged?.Invoke();
         }
 
         public static void SetLookSensitivity(float value)

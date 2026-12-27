@@ -153,8 +153,8 @@ namespace ForgeTax.Editor
             PlayerSettings.companyName = "ForgeTax";
             PlayerSettings.productName = "铁匠造剑铺";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidPackageId);
-            PlayerSettings.bundleVersion = "0.33.0";
-            PlayerSettings.Android.bundleVersionCode = 12;
+            PlayerSettings.bundleVersion = "0.34.0";
+            PlayerSettings.Android.bundleVersionCode = 13;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;

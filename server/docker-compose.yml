@@ -1,0 +1,11 @@
+services:
+  forgetax-coop:
+    build: ./node
+    image: forgetax-coop-server:latest
+    container_name: forgetax-coop-server
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - PORT=8787
+      - HOST=0.0.0.0

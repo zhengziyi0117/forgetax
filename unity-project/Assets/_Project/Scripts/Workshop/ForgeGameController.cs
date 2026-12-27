@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using ForgeTax.Audio;
 using ForgeTax.Core;
+using ForgeTax.Multiplayer;
 using ForgeTax.Platform;
 using ForgeTax.UI;
 using ForgeTax.VFX;
@@ -63,6 +64,7 @@ namespace ForgeTax.Workshop
         public SwordCodexPreviewRig CodexPreview { get; private set; }
         public DragonIntroDialogueController DragonIntro { get; private set; }
         public WorkshopSceneDressing SceneDressing { get; private set; }
+        public CoopWorkshopBridge CoopBridge { get; private set; }
 
         public bool IsHammerHeld => _hammerHeld || _holdFromUiButton || _holdFromSpace;
         public bool IsTributeCutscenePlaying => _isTributeCutscenePlaying;
@@ -136,6 +138,7 @@ namespace ForgeTax.Workshop
             ForgeQualityProfile.Initialize();
             EnsureEventSystemReady();
             EnsureTrackAComponents();
+            CoopBridge = CoopWorkshopBridge.EnsureOn(this);
             CacheInteractables();
             CacheSceneTargets();
             EnsureHeldSwordVisual();
@@ -1442,6 +1445,11 @@ namespace ForgeTax.Workshop
         public void OnPickUpSwordFromRack(int slotIndex = -1)
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("pick_rack", slotIndex);
+                return;
+            }
             EnsureFreshSwordAvailable();
 
             if (SwordLocation == SwordCarryLocation.InPlayerHand)
@@ -1474,6 +1482,7 @@ namespace ForgeTax.Workshop
                 SwordLocation = SwordCarryLocation.InPlayerHand;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
                 ShowToast($"已拿起 +{sw.Level} 剑，前往北墙铁砧放上锻造");
+                if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkHostSnapshotDirty(immediate: true);
                 RefreshAll();
                 return;
             }
@@ -1484,6 +1493,11 @@ namespace ForgeTax.Workshop
         public void OnDropSwordToFloorClicked(Vector3? customTargetWorldPos = null)
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("drop_floor");
+                return;
+            }
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
             {
                 ShowToast("请先手持一把剑，再放到地上");
@@ -1518,6 +1532,11 @@ namespace ForgeTax.Workshop
         public void OnPickUpFloorSword(int swordId)
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("pick_floor", swordId);
+                return;
+            }
             EnsureTrackAComponents();
             if (FloorSwords == null || !FloorSwords.IsSwordOnFloor(swordId)) return;
 
@@ -1558,6 +1577,11 @@ namespace ForgeTax.Workshop
         public void OnPlaceSwordOnAnvil()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("place_anvil");
+                return;
+            }
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
             {
                 ShowToast("请先前往"+ForgeUiText.WestSwordRack+"拿起剑");
@@ -1572,12 +1596,18 @@ namespace ForgeTax.Workshop
             {
                 cameraRig.EnterStationFocus(AnvilFocusPos, 0f, 2f, 62f);
             }
+            if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkHostSnapshotDirty(immediate: true);
             RefreshAll();
         }
 
         public void OnPickUpSwordFromAnvil()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("pick_anvil");
+                return;
+            }
             if (SwordLocation != SwordCarryLocation.OnAnvil)
             {
                 ShowToast("铁砧上当前没有剑");
@@ -1587,12 +1617,18 @@ namespace ForgeTax.Workshop
             SwordLocation = SwordCarryLocation.InPlayerHand;
             if (cameraRig != null) cameraRig.ExitStationFocus();
             if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
+            if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkHostSnapshotDirty(immediate: true);
             RefreshAll();
         }
 
         public void OnPlaceSwordOnAltar()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("place_altar");
+                return;
+            }
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
             {
                 ShowToast("请先手持剑，再放上"+ForgeUiText.Altar);
@@ -1630,6 +1666,11 @@ namespace ForgeTax.Workshop
         public void OnPickUpSwordFromAltar()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("pick_altar");
+                return;
+            }
             if (SwordLocation == SwordCarryLocation.InPlayerHand)
             {
                 ShowToast("手中已拿着剑，请先放下或放上"+ForgeUiText.Altar);
@@ -1657,6 +1698,11 @@ namespace ForgeTax.Workshop
         public void OnSelectStarterRelic(string relicId)
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("select_starter", 0, relicId);
+                return;
+            }
             var res = Engine.SelectStarterRelic(relicId);
             if (res.Ok && WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlayRelicPickup();
             ShowToast(res.Ok ? res.Message + " · 请前往"+ForgeUiText.WestSwordRack+"拿起剑" : res.Reason);
@@ -1666,6 +1712,11 @@ namespace ForgeTax.Workshop
         public void OnPreheatClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("preheat");
+                return;
+            }
             if (SwordLocation != SwordCarryLocation.InPlayerHand && SwordLocation != SwordCarryLocation.OnAnvil)
             {
                 ShowToast("请先从"+ForgeUiText.WestSwordRack+"拿起剑，再到熔炉加热");
@@ -1705,6 +1756,17 @@ namespace ForgeTax.Workshop
                 return;
             }
 
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                // Optimistic local swing animation while Host resolves authoritative strike
+                EnsureTrackAComponents();
+                UpdateFirstPersonHammerEquipState(immediate: true);
+                CoopBridge.NotifyLocalSwing();
+                if (FirstPersonHammer != null) FirstPersonHammer.BeginChoreographedSwing(isHoldRepeat, () => CoopBridge.ForwardGuestAction("strike"));
+                else CoopBridge.ForwardGuestAction("strike");
+                return;
+            }
+
             EnsureTrackAComponents();
             UpdateFirstPersonHammerEquipState(immediate: true);
             if (StrikeChoreographer != null)
@@ -1724,6 +1786,21 @@ namespace ForgeTax.Workshop
 
         private StrikeOutcome? ExecuteForgeStrikeAtImpact()
         {
+            bool syncRes = CoopBridge != null && CoopBridge.EvaluateLocalHostSyncResonance();
+            var session = CoopSessionManager.Instance;
+            string actorId = session != null && session.IsInRoom ? session.LocalPlayerId : "";
+            string actorName = session != null && session.IsInRoom ? session.LocalNickname : "";
+            if (CoopBridge != null && CoopBridge.IsInRoom) CoopBridge.NotifyLocalSwing();
+            return ExecuteForgeStrikeCore(syncRes, actorId, actorName);
+        }
+
+        public void ExecuteCoopStrikeFromRemote(bool syncResonance, string actorPlayerId, string actorName)
+        {
+            ExecuteForgeStrikeCore(syncResonance, actorPlayerId, actorName);
+        }
+
+        private StrikeOutcome? ExecuteForgeStrikeCore(bool syncResonance, string actorPlayerId, string actorName)
+        {
             if (SwordLocation != SwordCarryLocation.OnAnvil || Engine.State.PendingShatter != null)
             {
                 return null;
@@ -1732,7 +1809,7 @@ namespace ForgeTax.Workshop
             Sword preStrikeSword = Engine.GetSelectedSword();
             string preStrikeFormId = preStrikeSword != null ? SwordModelLibrary.ResolveFormId(preStrikeSword) : "worn_sword";
 
-            var res = Engine.StrikeSword();
+            var res = Engine.StrikeSword(coopSyncResonance: syncResonance);
             if (!res.Ok)
             {
                 ShowToast(res.Reason);
@@ -1807,6 +1884,11 @@ namespace ForgeTax.Workshop
             if (!string.IsNullOrEmpty(res.RelicTriggered)) msg = res.RelicTriggered;
             else if (res.FrenzyJustStarted) msg = "入神开启！4 秒免碎连续锻造！";
             else if (res.Duplicated) msg += " · 双生印复制成功！";
+            if (syncResonance)
+            {
+                int combo = CoopSessionManager.Instance != null ? Mathf.Max(1, CoopSessionManager.Instance.SyncComboCount) : 1;
+                msg = $"✨ 双锤合鸣 ×{combo}！{msg}";
+            }
 
             if (relicTriggerPopups != null)
             {
@@ -1825,6 +1907,10 @@ namespace ForgeTax.Workshop
                 MarkSaveDirty(true);
                 RefreshAll();
             }
+            if (CoopBridge != null && CoopBridge.IsActiveHost)
+            {
+                CoopBridge.BroadcastStrikeFx(actorPlayerId, actorName, res.Outcome, syncResonance, msg);
+            }
             return res.Outcome;
         }
 
@@ -1833,6 +1919,11 @@ namespace ForgeTax.Workshop
         public void OnUseRegretClockClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("rescue_clock");
+                return;
+            }
             var res = Engine.UseRegretClock();
             if (res.Ok && anvilSwordVisual != null) anvilSwordVisual.ClearPendingShatterGlow();
             ShowToast(res.Ok ? res.Message : res.Reason);
@@ -1842,6 +1933,11 @@ namespace ForgeTax.Workshop
         public void OnRescueWithDragonScaleClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("rescue_scale");
+                return;
+            }
             var res = Engine.RescueShatterWithDragonScale();
             if (res.Ok && anvilSwordVisual != null) anvilSwordVisual.ClearPendingShatterGlow();
             ShowToast(res.Ok ? res.Message : res.Reason);
@@ -1851,6 +1947,11 @@ namespace ForgeTax.Workshop
         public void OnConfirmShatterClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("confirm_shatter");
+                return;
+            }
             Sword cur = Engine.GetSelectedSword();
             string oldFormId = cur != null ? SwordModelLibrary.ResolveFormId(cur) : "worn_sword";
             var res = Engine.ConfirmPendingShatter();
@@ -1880,6 +1981,11 @@ namespace ForgeTax.Workshop
         public void OnRingBellClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("ring_bell");
+                return;
+            }
             PendingReplaceVendingSlot = -1;
             StopHammering();
 
@@ -2094,6 +2200,11 @@ namespace ForgeTax.Workshop
         public void OnInsertSwordToVendingClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("insert_vending");
+                return;
+            }
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
             {
                 ShowToast("请先手持剑，再投入遗物售卖机投剑口");
@@ -2341,6 +2452,11 @@ namespace ForgeTax.Workshop
         public void OnBuyRelicClicked(int slotIndex)
         {
             if (IsInputLocked || Engine == null || Engine.State == null) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("buy_relic", slotIndex);
+                return;
+            }
 
             if (Engine.State.ShopRelics == null || slotIndex < 0 || slotIndex >= Engine.State.ShopRelics.Count)
             {
@@ -2400,6 +2516,11 @@ namespace ForgeTax.Workshop
         public void OnBuyRelicWithReplaceClicked(int slotIndex, string discardRelicId)
         {
             if (IsInputLocked || Engine == null || Engine.State == null) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("buy_relic_replace", slotIndex, discardRelicId);
+                return;
+            }
             int replaceSlotIndex = -1;
             if (!string.IsNullOrEmpty(discardRelicId) && Engine.State.Relics != null)
             {
@@ -2472,6 +2593,11 @@ namespace ForgeTax.Workshop
         public void OnRerollRelicsClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("reroll_shop");
+                return;
+            }
             PendingReplaceVendingSlot = -1;
             var res = Engine.RerollRelics(false);
             ShowToast(res.Ok ? res.Message : res.Reason);
@@ -2523,6 +2649,11 @@ namespace ForgeTax.Workshop
         public void OnBuyGhostItemClicked(int index)
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("buy_ghost", index);
+                return;
+            }
             var res = Engine.BuyGhostItem(index);
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
@@ -2531,6 +2662,11 @@ namespace ForgeTax.Workshop
         public void OnUseCrystalBallClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("crystal_ball");
+                return;
+            }
             var res = Engine.UseCrystalBall();
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
@@ -2539,6 +2675,11 @@ namespace ForgeTax.Workshop
         public void OnDiscardTwoFacedAltarClicked()
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("discard_altar");
+                return;
+            }
             var res = Engine.DiscardTwoFacedAltar();
             ShowToast(res.Ok ? res.Message : res.Reason);
             SaveAndRefresh();
@@ -2547,6 +2688,11 @@ namespace ForgeTax.Workshop
         public void OnAttackBossClicked(bool useUltimate)
         {
             if (IsInputLocked) return;
+            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.ForwardGuestAction("boss_attack", useUltimate ? 1 : 0);
+                return;
+            }
             var res = Engine.AttackDragonBoss(useUltimate);
             if (!res.Ok)
             {
@@ -2683,6 +2829,32 @@ namespace ForgeTax.Workshop
             MarkSaveDirty(true);
             FlushPendingSave();
             RefreshAll();
+            if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot)
+            {
+                CoopBridge.MarkHostSnapshotDirty(immediate: true);
+            }
+        }
+
+        public void ShowCoopToast(string message)
+        {
+            ShowToast(message);
+        }
+
+        public void ApplyCoopSnapshot(string engineJson, int swordLocationInt, int selectedSwordId)
+        {
+            if (Engine == null || string.IsNullOrEmpty(engineJson)) return;
+            if (Engine.LoadFromJson(engineJson))
+            {
+                if (selectedSwordId > 0 && Engine.State != null)
+                {
+                    Engine.SelectSword(selectedSwordId);
+                }
+                if (Enum.IsDefined(typeof(SwordCarryLocation), swordLocationInt))
+                {
+                    SwordLocation = (SwordCarryLocation)swordLocationInt;
+                }
+                RefreshAll();
+            }
         }
 
         public void RefreshAll()

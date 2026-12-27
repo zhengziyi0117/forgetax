@@ -35,6 +35,7 @@ namespace ForgeTax.UI
         public Action OnOpenCodex;
         public Action OnOpenRelicCodex;
         public Action OnOpenSettings;
+        public Action OnOpenCoopLobby;
         public Action OnOpenAgeRating;
         public Action OnOpenPrivacyPolicy;
 
@@ -151,8 +152,8 @@ namespace ForgeTax.UI
 
             GameObject col = CreateRect("LeftColumn", _root.transform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), Vector2.zero, Vector2.zero, new Vector2(0f, 0.5f));
             VerticalLayoutGroup v = col.AddComponent<VerticalLayoutGroup>();
-            v.padding = new RectOffset(48, 36, 72, 48);
-            v.spacing = 18f;
+            v.padding = new RectOffset(48, 36, 48, 36);
+            v.spacing = 12f;
             v.childAlignment = TextAnchor.MiddleLeft;
             v.childControlWidth = true;
             v.childControlHeight = true; // v24 polish: honor LayoutElement heights so title/subtitle are not stretched & overlapped
@@ -193,6 +194,12 @@ namespace ForgeTax.UI
 
             Button newGameBtn = CreateMenuButton(col.transform, "NewGameBtn", ForgeUiText.NewGame, font, SecondaryFill, out _, out _);
             newGameBtn.onClick.AddListener(OnNewGameClicked);
+
+            Button coopBtn = CreateMenuButton(col.transform, "CoopBtn", "多人共锻", font, new Color(0.24f, 0.16f, 0.10f, 0.94f), out _, out Text coopSub);
+            coopSub.fontSize = 15;
+            coopSub.color = Brass;
+            coopSub.text = "2–4人实时协作 · 双锤合鸣";
+            coopBtn.onClick.AddListener(() => OnOpenCoopLobby?.Invoke());
 
             Button codexBtn = CreateMenuButton(col.transform, "CodexBtn", ForgeUiText.SwordCodex, font, SecondaryFill, out _, out Text codexSub);
             _codexBadge = codexSub;
@@ -348,8 +355,8 @@ namespace ForgeTax.UI
             GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
             LayoutElement le = go.GetComponent<LayoutElement>();
-            le.preferredHeight = 72f;
-            le.minHeight = 64f;
+            le.preferredHeight = 62f;
+            le.minHeight = 56f;
 
             Image bg = go.GetComponent<Image>();
             bg.color = fill;

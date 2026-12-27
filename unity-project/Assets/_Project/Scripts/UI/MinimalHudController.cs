@@ -239,7 +239,8 @@ namespace ForgeTax.UI
             || (_codexOverlay != null && _codexOverlay.IsOpen)
             || (_relicCodexOverlay != null && _relicCodexOverlay.IsOpen)
             || (_settingsOverlay != null && _settingsOverlay.IsOpen)
-            || (_complianceOverlay != null && _complianceOverlay.IsOpen);
+            || (_complianceOverlay != null && _complianceOverlay.IsOpen)
+            || (_coopLobbyOverlay != null && _coopLobbyOverlay.IsOpen);
         public bool IsCrosshairHoverActive => _crosshairHoverActive;
         public string CurrentHoverPromptText => aimPromptRoot != null && aimPromptRoot.activeSelf && aimPromptText != null ? aimPromptText.text : string.Empty;
 
@@ -277,6 +278,8 @@ namespace ForgeTax.UI
         private RelicCodexOverlay _relicCodexOverlay;
         private SettingsOverlay _settingsOverlay;
         private ComplianceOverlay _complianceOverlay;
+        private CoopLobbyOverlay _coopLobbyOverlay;
+        private CoopHudOverlay _coopHudOverlay;
         private RelicPanelOverlay _relicPanelOverlay;
         private GameObject _menuUpdateDot;
         private GameObject _menuSettingsUpdateDot;
@@ -557,8 +560,27 @@ namespace ForgeTax.UI
             _mainMenuOverlay.OnOpenCodex = OpenCodexFromMenu;
             _mainMenuOverlay.OnOpenRelicCodex = OpenRelicCodexFromMenu;
             _mainMenuOverlay.OnOpenSettings = () => OpenSettingsOverlay(0);
+            _mainMenuOverlay.OnOpenCoopLobby = OpenCoopLobbyOverlay;
             _mainMenuOverlay.OnOpenAgeRating = OpenAgeRatingOverlay;
             _mainMenuOverlay.OnOpenPrivacyPolicy = OpenPrivacyPolicyOverlay;
+        }
+
+        public void OpenCoopLobbyOverlay()
+        {
+            EnsureRuntimeUi();
+            if (_coopLobbyOverlay == null) _coopLobbyOverlay = CoopLobbyOverlay.EnsureOn(this);
+            _coopLobbyOverlay.OnClosed = OnCodexOverlayClosed;
+            _coopLobbyOverlay.OnEnterWorkshop = () =>
+            {
+                if (_mainMenuOverlay != null && _mainMenuOverlay.IsOpen)
+                {
+                    HideMainMenu();
+                    ContinueGameRequested?.Invoke();
+                }
+            };
+            _coopLobbyOverlay.Show();
+            ApplyTitleScreenHudVisibility();
+            if (_controller != null) _controller.RefreshAll();
         }
 
         public void OpenAgeRatingOverlay()
@@ -969,6 +991,7 @@ namespace ForgeTax.UI
             WireMainMenuCallbacks();
             _codexOverlay = SwordCodexOverlay.EnsureOn(this);
             _codexOverlay.OnClosed = OnCodexOverlayClosed;
+            _coopHudOverlay = CoopHudOverlay.EnsureOn(this);
             _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
             _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             if (_controller != null) _relicPanelOverlay.Bind(_controller);
@@ -1305,10 +1328,14 @@ namespace ForgeTax.UI
             Button relicCodexBtn = CreateMenuRowButton(codexRow.transform, "MenuRelicCodexBtn", ForgeUiText.RelicCodex, font, SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, 18, false);
             relicCodexBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenRelicCodexFromMenu(); });
 
-            // 3. Full-width Settings button (48px) with Android update dot
-            Button settingsBtn = CreateMenuRowButton(stackGo.transform, "MenuSettingsBtn_v31", ForgeUiText.Settings, font,
-                new Color(0.24f, 0.17f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 19, true, 48f);
+            // 3. Settings & Co-op row (48px)
+            GameObject utilRow = CreateHorizontalMenuRow("MenuSettingsCoopRow", stackGo.transform, 48f, 12f);
+            Button settingsBtn = CreateMenuRowButton(utilRow.transform, "MenuSettingsBtn_v31", ForgeUiText.Settings, font,
+                new Color(0.24f, 0.17f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 18, true);
             settingsBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenSettingsOverlay(0); });
+            Button coopBtn = CreateMenuRowButton(utilRow.transform, "MenuCoopBtn", "多人共锻", font,
+                new Color(0.18f, 0.14f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 18, true);
+            coopBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenCoopLobbyOverlay(); });
             if (ForgeTax.Platform.AppUpdateManager.IsSupportedOnCurrentPlatform)
             {
                 _menuSettingsUpdateDot = new GameObject("SettingsUpdateDot", typeof(RectTransform), typeof(Image));
@@ -2032,6 +2059,7 @@ namespace ForgeTax.UI
             if (_replaceStripRoot != null) _replaceStripRoot.SetActive(false);
             _codexOverlay?.Hide();
             _complianceOverlay?.Hide();
+            _coopLobbyOverlay?.Hide();
             _mainMenuOverlay?.Hide();
             SetTouchInterceptionBlocked(false);
         }
@@ -3399,6 +3427,11 @@ namespace ForgeTax.UI
 
         private void HandleAndroidBackButton()
         {
+            if (_coopLobbyOverlay != null && _coopLobbyOverlay.IsOpen)
+            {
+                _coopLobbyOverlay.Hide();
+                return;
+            }
             if (_complianceOverlay != null && _complianceOverlay.IsOpen)
             {
                 _complianceOverlay.Hide();
