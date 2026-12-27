@@ -130,6 +130,12 @@ namespace ForgeTax.UI
                 if (sub) d.OnRoomsChanged += RefreshLanList;
                 else d.OnRoomsChanged -= RefreshLanList;
             }
+            var h = EmbeddedCoopHostServer.Instance;
+            if (h != null)
+            {
+                if (sub) h.OnAddressesUpdated += RefreshUi;
+                else h.OnAddressesUpdated -= RefreshUi;
+            }
         }
 
         private void OnSessionError(string msg)
@@ -370,9 +376,14 @@ namespace ForgeTax.UI
             if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
             {
                 var host = EmbeddedCoopHostServer.Instance;
-                if (host != null && host.IsRunning && s.IsInRoom)
+                bool localRunning = host != null && host.IsRunning;
+                if (localRunning && s.IsInRoom)
                 {
                     s.StopLocalHost();
+                }
+                else if (s.IsConnected && !localRunning && !s.IsInRoom)
+                {
+                    s.CreateRoom(_nickInput.text);
                 }
                 else
                 {
@@ -494,7 +505,11 @@ namespace ForgeTax.UI
             if (_hostPrimaryLabel != null)
             {
                 if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
-                    _hostPrimaryLabel.text = (localRunning && s.IsInRoom) ? "停止本机开服" : "本机开服并建房";
+                {
+                    if (localRunning && s.IsInRoom) _hostPrimaryLabel.text = "停止本机开服";
+                    else if (s.IsConnected && !localRunning && !s.IsInRoom) _hostPrimaryLabel.text = "在当前服务器建房";
+                    else _hostPrimaryLabel.text = "本机开服并建房";
+                }
                 else
                     _hostPrimaryLabel.text = s.IsInRoom ? $"房间码：{s.RoomCode}" : "创建房间";
             }
@@ -505,7 +520,13 @@ namespace ForgeTax.UI
                 if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform && host != null)
                 {
                     string lanLine = string.IsNullOrEmpty(host.LanIpv4) ? "局域网：未连接 Wi-Fi/热点" : $"局域网：{host.LanIpv4}:{host.Port}";
-                    string v6Line = string.IsNullOrEmpty(host.PublicIpv6) ? "IPv6：未检测到公网 IPv6（可切 4G/5G 或用局域网）" : $"公网 IPv6（可跨网直连）：[{host.PublicIpv6}]:{host.Port}";
+                    string v6Line;
+                    if (!string.IsNullOrEmpty(host.PublicIpv6))
+                        v6Line = $"公网 IPv6（可跨网直连）：[{host.PublicIpv6}]:{host.Port}";
+                    else if (host.IsProbingIpv6)
+                        v6Line = "IPv6：正在探测公网 IPv6 地址...";
+                    else
+                        v6Line = "IPv6：未检测到公网 IPv6（可切 4G/5G 后点刷新）";
                     _hostInfoText.text = codeLine + lanLine + "\n" + v6Line;
                 }
                 else

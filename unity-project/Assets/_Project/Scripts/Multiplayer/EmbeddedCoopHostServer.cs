@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -10,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Networking;
 
 namespace ForgeTax.Multiplayer
 {
@@ -42,11 +45,16 @@ namespace ForgeTax.Multiplayer
         }
 
         public bool IsRunning { get; private set; }
+        public bool IsProbingIpv6 { get; private set; }
         public int Port { get; private set; } = 8787;
         public bool IsDualStackIpv6 { get; private set; }
         public string LanIpv4 { get; private set; } = "";
         public string PublicIpv6 { get; private set; } = "";
         public string LastError { get; private set; } = "";
+
+        public event Action OnAddressesUpdated;
+
+        private Coroutine _ipv6ProbeRoutine;
 
         public string GetLanWsUrl() => string.IsNullOrEmpty(LanIpv4) ? $"ws://127.0.0.1:{Port}/ws" : $"ws://{LanIpv4}:{Port}/ws";
         public string GetIpv6WsUrl() => string.IsNullOrEmpty(PublicIpv6) ? "" : $"ws://[{PublicIpv6}]:{Port}/ws";
@@ -76,12 +84,26 @@ namespace ForgeTax.Multiplayer
 #if !UNITY_WEBGL || UNITY_EDITOR
             LanIpv4 = "";
             PublicIpv6 = "";
+
+            // Layer 1: Instant UDP kernel route probe (works on Android 11-17 without SELinux RTM_GETLINK limits; sends zero packets).
+            TryProbeRouteAddress(AddressFamily.InterNetworkV6, new[] { "2400:3200::1", "240c::6666", "2606:4700:4700::1111" }, out string routeV6);
+            if (!string.IsNullOrEmpty(routeV6)) PublicIpv6 = routeV6;
+
+            TryProbeRouteAddress(AddressFamily.InterNetwork, new[] { "223.5.5.5", "114.114.114.114", "1.1.1.1" }, out string routeV4);
+            if (!string.IsNullOrEmpty(routeV4)) LanIpv4 = routeV4;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Layer 2: Android native java.net.NetworkInterface enumeration (catches hotspot/LAN when no internet route exists).
+            TryEnumerateAndroidNativeAddresses();
+#endif
+
+            // Layer 3: Relaxed .NET NetworkInterface fallback (do NOT filter out OperationalStatus.Unknown on Android!).
             try
             {
                 string fallbackV4 = "";
                 foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.OperationalStatus == OperationalStatus.Down) continue;
                     if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
 
                     IPInterfaceProperties props = ni.GetIPProperties();
@@ -93,7 +115,7 @@ namespace ForgeTax.Multiplayer
                         if (addr.AddressFamily == AddressFamily.InterNetwork)
                         {
                             string s = addr.ToString();
-                            if (s.StartsWith("192.168.") || s.StartsWith("10.") || IsPrivate172(s))
+                            if (IsPrivateIpv4(s))
                             {
                                 if (string.IsNullOrEmpty(LanIpv4)) LanIpv4 = s;
                             }
@@ -102,16 +124,11 @@ namespace ForgeTax.Multiplayer
                                 fallbackV4 = s;
                             }
                         }
-                        else if (addr.AddressFamily == AddressFamily.InterNetworkV6)
+                        else if (addr.AddressFamily == AddressFamily.InterNetworkV6 && string.IsNullOrEmpty(PublicIpv6))
                         {
-                            if (addr.IsIPv6LinkLocal || addr.IsIPv6SiteLocal || addr.IsIPv6Multicast) continue;
-                            byte[] bytes = addr.GetAddressBytes();
-                            if (bytes.Length == 16 && (bytes[0] & 0xE0) == 0x20) // Global unicast 2000::/3
+                            if (TryExtractGlobalIpv6(addr, out string v6))
                             {
-                                string s = addr.ToString();
-                                int pct = s.IndexOf('%');
-                                if (pct >= 0) s = s.Substring(0, pct);
-                                if (string.IsNullOrEmpty(PublicIpv6)) PublicIpv6 = s;
+                                PublicIpv6 = v6;
                             }
                         }
                     }
@@ -120,10 +137,161 @@ namespace ForgeTax.Multiplayer
             }
             catch (Exception ex)
             {
-                Debug.LogWarning("[EmbeddedCoopHostServer] Address scan failed: " + ex.Message);
+                Debug.LogWarning("[EmbeddedCoopHostServer] .NET address scan failed: " + ex.Message);
+            }
+
+            OnAddressesUpdated?.Invoke();
+
+            // Layer 4: Async IPv6-only HTTPS echo fallback if Layers 1-3 did not discover a global IPv6.
+            if (string.IsNullOrEmpty(PublicIpv6) && gameObject.activeInHierarchy && isActiveAndEnabled)
+            {
+                if (_ipv6ProbeRoutine != null) StopCoroutine(_ipv6ProbeRoutine);
+                _ipv6ProbeRoutine = StartCoroutine(ProbePublicIpv6Coroutine());
             }
 #endif
         }
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+        private static void TryProbeRouteAddress(AddressFamily family, string[] targets, out string found)
+        {
+            found = "";
+            for (int i = 0; i < targets.Length; i++)
+            {
+                try
+                {
+                    using (var sock = new Socket(family, SocketType.Dgram, ProtocolType.Udp))
+                    {
+                        sock.Connect(IPAddress.Parse(targets[i]), 53);
+                        var ep = sock.LocalEndPoint as IPEndPoint;
+                        if (ep == null) continue;
+                        if (family == AddressFamily.InterNetworkV6)
+                        {
+                            if (TryExtractGlobalIpv6(ep.Address, out string v6))
+                            {
+                                found = v6;
+                                return;
+                            }
+                        }
+                        else if (!IPAddress.IsLoopback(ep.Address))
+                        {
+                            string s = ep.Address.ToString();
+                            if (!s.StartsWith("0.") && !s.StartsWith("127."))
+                            {
+                                found = s;
+                                return;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private void TryEnumerateAndroidNativeAddresses()
+        {
+            try
+            {
+                using (var niClass = new AndroidJavaClass("java.net.NetworkInterface"))
+                using (var en = niClass.CallStatic<AndroidJavaObject>("getNetworkInterfaces"))
+                {
+                    while (en != null && en.Call<bool>("hasMoreElements"))
+                    {
+                        using (var ni = en.Call<AndroidJavaObject>("nextElement"))
+                        {
+                            if (ni == null) continue;
+                            bool isUp = ni.Call<bool>("isUp");
+                            bool isLoop = ni.Call<bool>("isLoopback");
+                            if (!isUp || isLoop) continue;
+
+                            using (var addrs = ni.Call<AndroidJavaObject>("getInetAddresses"))
+                            {
+                                while (addrs != null && addrs.Call<bool>("hasMoreElements"))
+                                {
+                                    using (var inet = addrs.Call<AndroidJavaObject>("nextElement"))
+                                    {
+                                        if (inet == null) continue;
+                                        if (inet.Call<bool>("isLoopbackAddress") || inet.Call<bool>("isLinkLocalAddress")) continue;
+                                        string hostAddr = inet.Call<string>("getHostAddress");
+                                        if (string.IsNullOrEmpty(hostAddr)) continue;
+                                        int pct = hostAddr.IndexOf('%');
+                                        if (pct >= 0) hostAddr = hostAddr.Substring(0, pct);
+
+                                        if (IPAddress.TryParse(hostAddr, out IPAddress parsed))
+                                        {
+                                            if (parsed.AddressFamily == AddressFamily.InterNetwork && string.IsNullOrEmpty(LanIpv4))
+                                            {
+                                                if (IsPrivateIpv4(hostAddr)) LanIpv4 = hostAddr;
+                                            }
+                                            else if (parsed.AddressFamily == AddressFamily.InterNetworkV6 && string.IsNullOrEmpty(PublicIpv6))
+                                            {
+                                                if (TryExtractGlobalIpv6(parsed, out string v6))
+                                                {
+                                                    PublicIpv6 = v6;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[EmbeddedCoopHostServer] Android native address scan failed: " + ex.Message);
+            }
+        }
+#endif
+
+        private static bool TryExtractGlobalIpv6(IPAddress addr, out string clean)
+        {
+            clean = "";
+            if (addr == null || addr.AddressFamily != AddressFamily.InterNetworkV6) return false;
+            if (IPAddress.IsLoopback(addr) || addr.IsIPv6LinkLocal || addr.IsIPv6SiteLocal || addr.IsIPv6Multicast) return false;
+            byte[] bytes = addr.GetAddressBytes();
+            if (bytes.Length != 16 || (bytes[0] & 0xE0) != 0x20) return false; // 2000::/3 global unicast
+            string s = addr.ToString();
+            int pct = s.IndexOf('%');
+            if (pct >= 0) s = s.Substring(0, pct);
+            clean = s;
+            return true;
+        }
+
+        private static bool IsPrivateIpv4(string ip)
+        {
+            return ip.StartsWith("192.168.") || ip.StartsWith("10.") || IsPrivate172(ip);
+        }
+
+        private IEnumerator ProbePublicIpv6Coroutine()
+        {
+            IsProbingIpv6 = true;
+            OnAddressesUpdated?.Invoke();
+            string[] endpoints = { "https://6.ipw.cn", "https://api6.ipify.org" };
+            for (int i = 0; i < endpoints.Length; i++)
+            {
+                using (var req = UnityWebRequest.Get(endpoints[i]))
+                {
+                    req.timeout = 3;
+                    yield return req.SendWebRequest();
+                    if (req.result == UnityWebRequest.Result.Success)
+                    {
+                        string text = (req.downloadHandler.text ?? "").Trim();
+                        if (IPAddress.TryParse(text, out IPAddress parsed) && TryExtractGlobalIpv6(parsed, out string v6))
+                        {
+                            PublicIpv6 = v6;
+                            Debug.Log($"[EmbeddedCoopHostServer] Discovered Public IPv6 via echo ({endpoints[i]}): {v6}");
+                            break;
+                        }
+                    }
+                }
+            }
+            IsProbingIpv6 = false;
+            _ipv6ProbeRoutine = null;
+            OnAddressesUpdated?.Invoke();
+        }
+#endif
 
         private static bool IsPrivate172(string ip)
         {
@@ -196,12 +364,43 @@ namespace ForgeTax.Multiplayer
             public readonly List<string> Order = new List<string>();
         }
 
+        private struct IncomingFrame
+        {
+            public HostMember Member;
+            public string RawJson;
+        }
+
         private readonly object _stateLock = new object();
         private readonly Dictionary<string, HostRoom> _rooms = new Dictionary<string, HostRoom>();
         private readonly HashSet<HostMember> _clients = new HashSet<HostMember>();
+        private readonly ConcurrentQueue<IncomingFrame> _incomingFrames = new ConcurrentQueue<IncomingFrame>();
+        private readonly ConcurrentQueue<HostMember> _disconnectedMembers = new ConcurrentQueue<HostMember>();
         private readonly System.Random _rng = new System.Random();
         private TcpListener _listener;
         private CancellationTokenSource _cts;
+
+        private void Update()
+        {
+            // Drain incoming WebSocket messages and disconnects strictly on the Unity main thread
+            // so UnityEngine.JsonUtility is NEVER called from background Task.Run threads!
+            while (_incomingFrames.TryDequeue(out IncomingFrame item))
+            {
+                if (item.Member != null && !item.Member.Closed)
+                {
+                    HandleProtocolMessage(item.Member, item.RawJson);
+                }
+            }
+            while (_disconnectedMembers.TryDequeue(out HostMember dead))
+            {
+                if (dead == null) continue;
+                lock (_stateLock)
+                {
+                    _clients.Remove(dead);
+                    RemoveMemberLocked(dead);
+                }
+                dead.Close();
+            }
+        }
 
         public bool StartServer(int port = 8787)
         {
@@ -297,7 +496,7 @@ namespace ForgeTax.Multiplayer
                     return;
                 }
 
-                if (!requestHeader.Contains("Upgrade: websocket") && !requestHeader.Contains("upgrade: websocket"))
+                if (requestHeader.IndexOf("websocket", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     string body = "{\"ok\":true,\"service\":\"forgetax-embedded-host\",\"protocol\":\"v1\"}";
                     string resp = $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
@@ -397,7 +596,10 @@ namespace ForgeTax.Multiplayer
                         {
                             if (fin)
                             {
-                                if (opcode == 0x01) HandleProtocolMessage(member, Encoding.UTF8.GetString(payload));
+                                if (opcode == 0x01)
+                                {
+                                    _incomingFrames.Enqueue(new IncomingFrame { Member = member, RawJson = Encoding.UTF8.GetString(payload) });
+                                }
                             }
                             else
                             {
@@ -416,23 +618,28 @@ namespace ForgeTax.Multiplayer
                                 fragOpcode = 0;
                                 string fullText = wasText ? Encoding.UTF8.GetString(fragMs.ToArray()) : null;
                                 fragMs.SetLength(0);
-                                if (wasText && fullText != null) HandleProtocolMessage(member, fullText);
+                                if (wasText && fullText != null)
+                                {
+                                    _incomingFrames.Enqueue(new IncomingFrame { Member = member, RawJson = fullText });
+                                }
                             }
                         }
                     }
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                if (!ct.IsCancellationRequested)
+                {
+                    LastError = ex.Message;
+                    Debug.LogWarning("[EmbeddedCoopHostServer] Client error: " + ex.Message);
+                }
+            }
             finally
             {
                 if (member != null)
                 {
-                    lock (_stateLock)
-                    {
-                        _clients.Remove(member);
-                        RemoveMemberLocked(member);
-                    }
-                    member.Close();
+                    _disconnectedMembers.Enqueue(member);
                 }
                 else
                 {
