@@ -175,12 +175,7 @@ namespace ForgeTax.Multiplayer
 
         public void Connect(string url)
         {
-            string cleanUrl = string.IsNullOrWhiteSpace(url) ? ForgeSettingsStore.DefaultCoopServerUrl : url.Trim();
-            if (!cleanUrl.StartsWith("ws://", StringComparison.OrdinalIgnoreCase)
-                && !cleanUrl.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
-            {
-                cleanUrl = "ws://" + cleanUrl;
-            }
+            string cleanUrl = NormalizeServerUrl(url, 8787);
             ForgeSettingsStore.SetCoopServerUrl(cleanUrl);
             ServerUrl = cleanUrl;
             _manualDisconnect = false;
@@ -194,6 +189,154 @@ namespace ForgeTax.Multiplayer
 #else
             StartManagedWebSocket(ServerUrl);
 #endif
+        }
+
+        /// <summary>
+        /// Normalizes IPv4, raw IPv6, bracketed IPv6, ws://, or wss:// inputs into a valid WebSocket URL.
+        /// Examples:
+        ///   "240e:390::1"          -> "ws://[240e:390::1]:8787/ws"
+        ///   "[240e:390::1]:8787"   -> "ws://[240e:390::1]:8787/ws"
+        ///   "192.168.1.8"          -> "ws://192.168.1.8:8787/ws"
+        ///   "wss://my.domain/ws"   -> "wss://my.domain/ws"
+        /// </summary>
+        public static string NormalizeServerUrl(string raw, int defaultPort = 8787)
+        {
+            string s = string.IsNullOrWhiteSpace(raw) ? ForgeSettingsStore.DefaultCoopServerUrl : raw.Trim();
+            if (s.StartsWith("ws://", StringComparison.OrdinalIgnoreCase)
+                || s.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+            {
+                return s;
+            }
+            if (s.StartsWith("ft://", StringComparison.OrdinalIgnoreCase))
+            {
+                s = s.Substring(5);
+                int slashIdx = s.IndexOf('/');
+                if (slashIdx >= 0) s = s.Substring(0, slashIdx);
+            }
+
+            if (s.StartsWith("["))
+            {
+                int close = s.IndexOf(']');
+                if (close > 0)
+                {
+                    string hostPart = s.Substring(0, close + 1);
+                    string rest = s.Substring(close + 1);
+                    if (string.IsNullOrEmpty(rest)) return $"ws://{hostPart}:{defaultPort}/ws";
+                    if (rest.StartsWith(":"))
+                    {
+                        if (!rest.Contains("/")) return $"ws://{hostPart}{rest}/ws";
+                        return $"ws://{hostPart}{rest}";
+                    }
+                    return $"ws://{hostPart}:{defaultPort}{rest}";
+                }
+            }
+
+            // Raw IPv6 without brackets contains multiple ':'
+            int firstColon = s.IndexOf(':');
+            if (firstColon >= 0 && s.IndexOf(':', firstColon + 1) >= 0)
+            {
+                string addr = s.Split('/')[0];
+                return $"ws://[{addr}]:{defaultPort}/ws";
+            }
+
+            if (s.Contains("/"))
+            {
+                return "ws://" + s;
+            }
+            if (firstColon >= 0)
+            {
+                return $"ws://{s}/ws";
+            }
+            return $"ws://{s}:{defaultPort}/ws";
+        }
+
+        /// <summary>
+        /// Parses invite codes like "ft://192.168.1.8:8787/HTRM59" or "ft://[240e:...]:8787/HTRM59".
+        /// </summary>
+        public static bool TryParseInviteLink(string input, out string wsUrl, out string roomCode)
+        {
+            wsUrl = "";
+            roomCode = "";
+            string s = (input ?? "").Trim();
+            if (string.IsNullOrEmpty(s)) return false;
+
+            if (s.StartsWith("ft://", StringComparison.OrdinalIgnoreCase))
+            {
+                string body = s.Substring(5);
+                int slash = body.LastIndexOf('/');
+                if (slash > 0 && slash < body.Length - 1)
+                {
+                    string hostPort = body.Substring(0, slash);
+                    string code = body.Substring(slash + 1).Trim().ToUpperInvariant();
+                    if (code.Length == 6)
+                    {
+                        wsUrl = NormalizeServerUrl(hostPort, 8787);
+                        roomCode = code;
+                        return true;
+                    }
+                }
+            }
+            else if (s.StartsWith("ws://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+            {
+                int slash = s.LastIndexOf('/');
+                if (slash > 6 && slash < s.Length - 1)
+                {
+                    string tail = s.Substring(slash + 1).Trim().ToUpperInvariant();
+                    if (tail.Length == 6 && tail != "SOCKET")
+                    {
+                        wsUrl = s.Substring(0, slash) + "/ws";
+                        roomCode = tail;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public void ConnectAndJoinInvite(string input, string nickname = null)
+        {
+            if (!string.IsNullOrWhiteSpace(nickname)) ForgeSettingsStore.SetPlayerNickname(nickname);
+            string s = (input ?? "").Trim();
+            if (TryParseInviteLink(s, out string wsUrl, out string code))
+            {
+                _pendingActionAfterConnect = "join";
+                _pendingJoinCode = code;
+                Connect(wsUrl);
+                return;
+            }
+            JoinRoom(s, nickname);
+        }
+
+        public void HostLocallyAndCreateRoom(string nickname = null, int port = 8787)
+        {
+            if (!string.IsNullOrWhiteSpace(nickname)) ForgeSettingsStore.SetPlayerNickname(nickname);
+            if (!EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
+            {
+                CreateRoom(nickname);
+                return;
+            }
+            var host = EmbeddedCoopHostServer.Ensure();
+            if (!host.StartServer(port))
+            {
+                StatusMessage = "本机开服失败：" + host.LastError;
+                OnErrorReceived?.Invoke(StatusMessage);
+                OnStateChanged?.Invoke();
+                return;
+            }
+            _pendingActionAfterConnect = "create";
+            Connect($"ws://127.0.0.1:{host.Port}/ws");
+        }
+
+        public void StopLocalHost()
+        {
+            if (IsInRoom) LeaveRoom();
+            Disconnect();
+            if (EmbeddedCoopHostServer.Instance != null)
+            {
+                EmbeddedCoopHostServer.Instance.StopServer();
+            }
+            StatusMessage = "已停止本机开服";
+            OnStateChanged?.Invoke();
         }
 
         public void Disconnect()

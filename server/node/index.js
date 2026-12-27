@@ -2,12 +2,37 @@
 
 const http = require('http');
 const crypto = require('crypto');
+const dgram = require('dgram');
+const os = require('os');
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B05';
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_PLAYERS_PER_ROOM = 4;
 const MAX_EMOTE_ID = 5;
 const MAX_PAYLOAD_BYTES = 512 * 1024; // 512 KB cap per JSON frame (snapshots are ~10-40 KB)
+const LAN_DISCOVERY_PORT = 8788;
+
+function detectLocalEndpoints(port) {
+  const ipv4 = [];
+  const ipv6Global = [];
+  const ifaces = os.networkInterfaces();
+  for (const name of Object.keys(ifaces)) {
+    for (const info of ifaces[name] || []) {
+      if (info.internal) continue;
+      if (info.family === 'IPv4' || info.family === 4) {
+        ipv4.push(`ws://${info.address}:${port}/ws`);
+      } else if (info.family === 'IPv6' || info.family === 6) {
+        const addr = String(info.address || '').split('%')[0].toLowerCase();
+        // Global unicast IPv6: 2000::/3 (skip fe80 link-local, fc/fd ULA, ::1)
+        const firstHex = parseInt(addr.split(':')[0] || '0', 16);
+        if (firstHex >= 0x2000 && firstHex <= 0x3fff) {
+          ipv6Global.push(`ws://[${addr}]:${port}/ws`);
+        }
+      }
+    }
+  }
+  return { ipv4, ipv6Global };
+}
 
 function genId(len = 12) {
   return crypto.randomBytes(len).toString('hex').slice(0, len);
@@ -185,10 +210,13 @@ function attachWsClient(socket, onMessage, onClose) {
   };
 }
 
-function createServer() {
+function createServer(opts = {}) {
   const startedAt = Date.now();
   const rooms = new Map(); // code -> { code, hostId, cachedSnapshot, players: Map<playerId, member>, order: [] }
   const clients = new Set();
+  const enableLanBeacon = Boolean(opts.enableLanBeacon);
+  let lanTimer = null;
+  let udpSocket = null;
 
   function buildPlayerList(room) {
     const list = [];
@@ -526,16 +554,77 @@ function createServer() {
     }
   }
 
+  if (enableLanBeacon) {
+    try {
+      udpSocket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      udpSocket.on('error', () => {});
+      udpSocket.bind(() => {
+        try { udpSocket.setBroadcast(true); } catch (_) {}
+      });
+      lanTimer = setInterval(() => {
+        if (!udpSocket || rooms.size === 0) return;
+        const addrObj = server.address();
+        const port = addrObj && typeof addrObj === 'object' ? addrObj.port : 8787;
+        for (const room of rooms.values()) {
+          const host = room.players.get(room.hostId);
+          const payload = Buffer.from(JSON.stringify({
+            app: 'forgetax',
+            v: 1,
+            roomCode: room.code,
+            hostName: host ? host.nickname : '房主',
+            port,
+            players: room.players.size,
+            maxPlayers: MAX_PLAYERS_PER_ROOM,
+          }), 'utf8');
+          try {
+            udpSocket.send(payload, 0, payload.length, LAN_DISCOVERY_PORT, '255.255.255.255');
+          } catch (_) {}
+        }
+      }, 1500);
+      if (lanTimer.unref) lanTimer.unref();
+    } catch (_) {}
+  }
+
+  server.on('close', () => {
+    if (lanTimer) { clearInterval(lanTimer); lanTimer = null; }
+    if (udpSocket) { try { udpSocket.close(); } catch (_) {} udpSocket = null; }
+  });
+
   return server;
 }
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 8787);
-  const host = process.env.HOST || '0.0.0.0';
-  const server = createServer();
-  server.listen(port, host, () => {
-    console.log(`[forgetax-coop-server] listening on ws://${host}:${port}/ws (health: http://${host}:${port}/health)`);
+  const requestedHost = process.env.HOST || '::';
+  const server = createServer({ enableLanBeacon: process.env.DISABLE_LAN_BEACON !== '1' });
+
+  const printEndpoints = (boundHost) => {
+    const { ipv4, ipv6Global } = detectLocalEndpoints(port);
+    console.log(`[forgetax-coop-server] listening on host=${boundHost} port=${port} (dual-stack IPv6+IPv4 when host=::)`);
+    console.log(`[forgetax-coop-server] health check: http://127.0.0.1:${port}/health`);
+    if (ipv4.length > 0) {
+      console.log('[forgetax-coop-server] LAN IPv4 addresses:');
+      for (const u of ipv4) console.log(`  - ${u}`);
+    }
+    if (ipv6Global.length > 0) {
+      console.log('[forgetax-coop-server] Global IPv6 addresses (share directly over 4G/5G/broadband!):');
+      for (const u of ipv6Global) console.log(`  - ${u}`);
+    } else {
+      console.log('[forgetax-coop-server] No global IPv6 (2000::/3) detected on this network.');
+    }
+  };
+
+  server.once('error', (err) => {
+    if (requestedHost === '::' && (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL')) {
+      console.warn(`[forgetax-coop-server] IPv6 dual-stack unavailable (${err.code}), falling back to 0.0.0.0`);
+      server.listen(port, '0.0.0.0', () => printEndpoints('0.0.0.0'));
+      return;
+    }
+    console.error('[forgetax-coop-server] failed to start:', err);
+    process.exit(1);
   });
+
+  server.listen({ port, host: requestedHost, ipv6Only: false }, () => printEndpoints(requestedHost));
 }
 
-module.exports = { createServer };
+module.exports = { createServer, detectLocalEndpoints };

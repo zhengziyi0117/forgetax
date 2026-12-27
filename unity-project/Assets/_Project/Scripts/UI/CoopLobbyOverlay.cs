@@ -7,9 +7,10 @@ using ForgeTax.Platform;
 namespace ForgeTax.UI
 {
     /// <summary>
-    /// Forge-themed 2-4 player Co-op Forge Lobby modal matching SettingsOverlay &amp; ComplianceOverlay.
-    /// Zero free-text chat (WeChat MiniGame compliant), live Ping/RTT display, room code copy,
-    /// and one-click LAN / custom WSS endpoint configuration.
+    /// Zero-deployment Co-op Forge Lobby modal (940 x 590, dark-iron / burnished-brass / crimson theme):
+    /// - Android/Desktop: 1-tap in-app Dual-Stack (IPv6 + IPv4) local host + UDP LAN auto-discovery + ft:// invite codes.
+    /// - WeChat MiniGame: seamlessly falls back to WSS cloud relay room creation/join.
+    /// - Zero free-text chat (WeChat MiniGame compliant).
     /// </summary>
     public sealed class CoopLobbyOverlay : MonoBehaviour
     {
@@ -38,16 +39,19 @@ namespace ForgeTax.UI
         private bool _subscribed;
 
         private Text _statusPillText;
-        private Image _statusPillBorderImg;
         private InputField _nickInput;
         private InputField _urlInput;
-        private InputField _joinCodeInput;
-        private Text _roomCodeText;
+        private InputField _joinInput;
+        private Text _hostInfoText;
+        private Button _hostPrimaryBtn;
+        private Text _hostPrimaryLabel;
+        private Button _copyLanBtn;
+        private Button _copyV6Btn;
+        private Transform _lanListContainer;
         private Text _statusFooterText;
         private Transform _rosterContainer;
         private Button _enterBtn;
         private Button _leaveBtn;
-        private Button _connectBtn;
         private Text _connectBtnLabel;
 
         public static CoopLobbyOverlay EnsureOn(MinimalHudController hud)
@@ -63,6 +67,14 @@ namespace ForgeTax.UI
         {
             ForgeSettingsStore.EnsureLoaded();
             CoopSessionManager.Ensure();
+            if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
+            {
+                EmbeddedCoopHostServer.Ensure().RefreshLocalAddresses();
+            }
+            if (CoopLanDiscovery.IsSupportedOnCurrentPlatform)
+            {
+                CoopLanDiscovery.Ensure().StartListening();
+            }
             EnsureBuilt(MinimalHudController.Instance);
             if (_root == null) return;
             _root.SetActive(true);
@@ -71,11 +83,16 @@ namespace ForgeTax.UI
             if (_urlInput != null) _urlInput.text = ForgeSettingsStore.CoopServerUrl;
             Subscribe(true);
             RefreshUi();
+            RefreshLanList();
         }
 
         public void Hide()
         {
             Subscribe(false);
+            if (CoopLanDiscovery.IsSupportedOnCurrentPlatform && CoopLanDiscovery.Instance != null)
+            {
+                CoopLanDiscovery.Instance.StopListening();
+            }
             if (_root == null || !_root.activeSelf) return;
             _root.SetActive(false);
             OnClosed?.Invoke();
@@ -94,16 +111,24 @@ namespace ForgeTax.UI
             if (sub == _subscribed) return;
             _subscribed = sub;
             var s = CoopSessionManager.Instance;
-            if (s == null) return;
-            if (sub)
+            if (s != null)
             {
-                s.OnStateChanged += RefreshUi;
-                s.OnErrorReceived += OnSessionError;
+                if (sub)
+                {
+                    s.OnStateChanged += RefreshUi;
+                    s.OnErrorReceived += OnSessionError;
+                }
+                else
+                {
+                    s.OnStateChanged -= RefreshUi;
+                    s.OnErrorReceived -= OnSessionError;
+                }
             }
-            else
+            var d = CoopLanDiscovery.Instance;
+            if (d != null)
             {
-                s.OnStateChanged -= RefreshUi;
-                s.OnErrorReceived -= OnSessionError;
+                if (sub) d.OnRoomsChanged += RefreshLanList;
+                else d.OnRoomsChanged -= RefreshLanList;
             }
         }
 
@@ -124,7 +149,7 @@ namespace ForgeTax.UI
             dim.color = DimBg;
             dim.raycastTarget = true;
 
-            GameObject card = CreateRect("CoopLobbyCard", _root.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900f, 570f), new Vector2(0.5f, 0.5f));
+            GameObject card = CreateRect("CoopLobbyCard", _root.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(940f, 590f), new Vector2(0.5f, 0.5f));
             card.AddComponent<Image>().color = PanelBg;
             Outline ol = card.AddComponent<Outline>();
             ol.effectColor = Brass;
@@ -142,12 +167,11 @@ namespace ForgeTax.UI
 
             Text title = AddText(header.transform, "Title", "多人共锻工坊", _font, 26, TextAnchor.MiddleLeft, Parchment);
             title.fontStyle = FontStyle.Bold;
-            SetStretch(title.rectTransform, 26f, 0f, -340f, 0f);
+            SetStretch(title.rectTransform, 26f, 0f, -380f, 0f);
 
             // Status / Ping pill
-            GameObject pill = CreateRect("StatusPill", header.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-148f, 0f), new Vector2(180f, 32f), new Vector2(1f, 0.5f));
+            GameObject pill = CreateRect("StatusPill", header.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-148f, 0f), new Vector2(214f, 32f), new Vector2(1f, 0.5f));
             pill.AddComponent<Image>().color = new Color(0.14f, 0.11f, 0.09f, 0.96f);
-            _statusPillBorderImg = pill.GetComponent<Image>();
             Outline pOl = pill.AddComponent<Outline>();
             pOl.effectColor = Brass;
             pOl.effectDistance = new Vector2(1f, -1f);
@@ -163,9 +187,9 @@ namespace ForgeTax.UI
             cRt.anchoredPosition = new Vector2(-20f, 0f); cRt.sizeDelta = new Vector2(108f, 42f);
             closeBtn.onClick.AddListener(Hide);
 
-            // Body vertical layout stack
+            // Main vertical layout stack
             GameObject stack = CreateRect("BodyStack", card.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
-            SetStretch(stack.GetComponent<RectTransform>(), 24f, 18f, -24f, -80f);
+            SetStretch(stack.GetComponent<RectTransform>(), 24f, 16f, -24f, -80f);
             VerticalLayoutGroup vlg = stack.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 12f;
             vlg.childControlWidth = true;
@@ -173,87 +197,126 @@ namespace ForgeTax.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            // Row 1: Config bar (Nickname + Server URL + Connect)
-            GameObject cfgRow = CreateHRow("ConfigRow", stack.transform, 48f, 10f);
-            _nickInput = CreateInputField(cfgRow.transform, "NickInput", "昵称", ForgeSettingsStore.PlayerNickname, 170f, false);
+            // Row 1: Nickname + optional custom server URL (supports IPv4 / [IPv6] / wss)
+            GameObject cfgRow = CreateHRow("ConfigRow", stack.transform, 46f, 10f);
+            _nickInput = CreateInputField(cfgRow.transform, "NickInput", "昵称", ForgeSettingsStore.PlayerNickname, 160f, false);
             _nickInput.onEndEdit.AddListener(v => ForgeSettingsStore.SetPlayerNickname(v));
 
-            _urlInput = CreateInputField(cfgRow.transform, "UrlInput", "wss://... 或 ws://IP:8787/ws", ForgeSettingsStore.CoopServerUrl, 0f, true);
-            _urlInput.onEndEdit.AddListener(v => ForgeSettingsStore.SetCoopServerUrl(v));
+            _urlInput = CreateInputField(cfgRow.transform, "UrlInput", "可选自建服：IPv4 / [IPv6] / wss://...", ForgeSettingsStore.CoopServerUrl, 0f, true);
+            _urlInput.onEndEdit.AddListener(v => ForgeSettingsStore.SetCoopServerUrl(CoopSessionManager.NormalizeServerUrl(v)));
 
-            _connectBtn = CreateButton(cfgRow.transform, "ConnectBtn", "连接", PrimaryFill, Ember, Color.white, 17);
-            LayoutElement cbLe = _connectBtn.gameObject.AddComponent<LayoutElement>();
-            cbLe.preferredWidth = 104f; cbLe.minWidth = 96f;
-            _connectBtnLabel = _connectBtn.GetComponentInChildren<Text>(true);
-            _connectBtn.onClick.AddListener(OnConnectToggleClicked);
+            Button connectBtn = CreateButton(cfgRow.transform, "ConnectBtn", "连接", CardBg, Brass, Parchment, 16);
+            LayoutElement cbLe = connectBtn.gameObject.AddComponent<LayoutElement>();
+            cbLe.preferredWidth = 96f; cbLe.minWidth = 90f;
+            _connectBtnLabel = connectBtn.GetComponentInChildren<Text>(true);
+            connectBtn.onClick.AddListener(OnConnectToggleClicked);
 
-            // Row 2: Two-column Create / Join cards
-            GameObject cols = CreateHRow("PanelsRow", stack.transform, 212f, 16f);
+            // Row 2: Two-column primary flow (256px)
+            GameObject cols = CreateHRow("PanelsRow", stack.transform, 256f, 16f);
 
-            // Left card: Create room
-            GameObject createCard = CreatePanelCard("CreateCard", cols.transform);
-            AddFlowText(createCard.transform, "CHead", "创建共锻房间（最多 4 人）", 20, FontStyle.Bold, Ember, 28f);
-            AddFlowText(createCard.transform, "CDesc", "支持 2–4 人同屏 3D 挥锤协作、1.8 秒延迟补偿【双锤合鸣】（+8% 成功/大成率 & 双倍入神充能）与合斩终局巨龙。", 14, FontStyle.Normal, Muted, 46f);
+            // Left Card: Local Host (LAN + Dual-Stack IPv6) OR Cloud Create
+            GameObject hostCard = CreatePanelCard("HostCard", cols.transform);
+            bool canHostLocal = EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform;
+            AddFlowText(hostCard.transform, "CHead",
+                canHostLocal ? "本机直接开服（局域网 / IPv6）" : "创建共锻房间（最多 4 人）",
+                19, FontStyle.Bold, Ember, 28f);
 
-            GameObject codeBox = CreateHRow("RoomCodeRow", createCard.transform, 48f, 10f);
-            _roomCodeText = AddText(codeBox.transform, "RoomCode", "房间码：------", _font, 24, TextAnchor.MiddleLeft, Parchment);
-            _roomCodeText.fontStyle = FontStyle.Bold;
-            LayoutElement rcLe = _roomCodeText.gameObject.AddComponent<LayoutElement>();
-            rcLe.flexibleWidth = 1f;
-            Button copyBtn = CreateButton(codeBox.transform, "CopyCodeBtn", "复制", CardBg, Brass, Parchment, 16);
-            LayoutElement cpLe = copyBtn.gameObject.AddComponent<LayoutElement>();
-            cpLe.preferredWidth = 84f;
-            copyBtn.onClick.AddListener(OnCopyCodeClicked);
+            _hostPrimaryBtn = CreateButton(hostCard.transform, "HostPrimaryBtn",
+                canHostLocal ? "本机开服并建房" : "创建房间", PrimaryFill, Ember, Color.white, 19);
+            LayoutElement hpLe = _hostPrimaryBtn.gameObject.AddComponent<LayoutElement>();
+            hpLe.preferredHeight = 48f; hpLe.minHeight = 48f;
+            _hostPrimaryLabel = _hostPrimaryBtn.GetComponentInChildren<Text>(true);
+            _hostPrimaryBtn.onClick.AddListener(OnHostPrimaryClicked);
 
-            Button createBtn = CreateButton(createCard.transform, "CreateRoomBtn", "创建房间", PrimaryFill, Ember, Color.white, 20);
-            LayoutElement crLe = createBtn.gameObject.AddComponent<LayoutElement>();
-            crLe.preferredHeight = 48f; crLe.minHeight = 48f;
-            createBtn.onClick.AddListener(() =>
+            // Detected addresses box
+            GameObject infoBox = new GameObject("HostInfoBox", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(LayoutElement));
+            infoBox.transform.SetParent(hostCard.transform, false);
+            infoBox.GetComponent<Image>().color = new Color(0.068f, 0.056f, 0.048f, 0.96f);
+            infoBox.GetComponent<Image>().raycastTarget = false;
+            Outline iOl = infoBox.GetComponent<Outline>();
+            iOl.effectColor = new Color(Brass.r, Brass.g, Brass.b, 0.35f);
+            iOl.effectDistance = new Vector2(1f, -1f);
+            LayoutElement ibLe = infoBox.GetComponent<LayoutElement>();
+            ibLe.preferredHeight = 82f; ibLe.minHeight = 76f;
+            _hostInfoText = AddText(infoBox.transform, "Info", "", _font, 13, TextAnchor.MiddleLeft, Parchment);
+            SetStretch(_hostInfoText.rectTransform, 12f, 6f, -12f, -6f);
+            _hostInfoText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _hostInfoText.verticalOverflow = VerticalWrapMode.Truncate;
+            _hostInfoText.lineSpacing = 1.25f;
+
+            // One-tap invite copy buttons
+            GameObject copyRow = CreateHRow("CopyInviteRow", hostCard.transform, 42f, 10f);
+            _copyLanBtn = CreateButton(copyRow.transform, "CopyLanBtn", "复制局域网口令", CardBg, Brass, Parchment, 15);
+            _copyLanBtn.onClick.AddListener(OnCopyLanInvite);
+            _copyV6Btn = CreateButton(copyRow.transform, "CopyV6Btn", "复制 IPv6 口令", CardBg, Brass, Ember, 15);
+            _copyV6Btn.onClick.AddListener(OnCopyIpv6Invite);
+
+            // Right Card: Join Friend (LAN Auto-Discovery + Paste Invite / Room Code)
+            GameObject joinCard = CreatePanelCard("JoinCard", cols.transform);
+            AddFlowText(joinCard.transform, "JHead", "加入好友工坊（免部署直连）", 19, FontStyle.Bold, Ember, 28f);
+
+            // LAN Auto-Discovery box
+            GameObject lanBox = new GameObject("LanDiscoveryBox", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            lanBox.transform.SetParent(joinCard.transform, false);
+            lanBox.GetComponent<Image>().color = new Color(0.068f, 0.056f, 0.048f, 0.96f);
+            Outline lbOl = lanBox.GetComponent<Outline>();
+            lbOl.effectColor = new Color(Brass.r, Brass.g, Brass.b, 0.35f);
+            lbOl.effectDistance = new Vector2(1f, -1f);
+            LayoutElement lanLe = lanBox.GetComponent<LayoutElement>();
+            lanLe.preferredHeight = 96f; lanLe.minHeight = 92f;
+            VerticalLayoutGroup lanV = lanBox.GetComponent<VerticalLayoutGroup>();
+            lanV.padding = new RectOffset(8, 8, 6, 6);
+            lanV.spacing = 4f;
+            lanV.childControlWidth = true;
+            lanV.childControlHeight = true;
+            lanV.childForceExpandWidth = true;
+            lanV.childForceExpandHeight = true;
+            _lanListContainer = lanBox.transform;
+
+            // Invite / Room code input row + Paste button
+            GameObject inviteRow = CreateHRow("InviteInputRow", joinCard.transform, 44f, 8f);
+            _joinInput = CreateInputField(inviteRow.transform, "JoinInput", "粘贴 ft:// 口令或 6 位房号", "", 0f, true);
+            _joinInput.characterLimit = 128;
+            Button pasteBtn = CreateButton(inviteRow.transform, "PasteBtn", "粘贴", CardBg, Brass, Parchment, 15);
+            LayoutElement pbLe = pasteBtn.gameObject.AddComponent<LayoutElement>();
+            pbLe.preferredWidth = 74f; pbLe.minWidth = 68f;
+            pasteBtn.onClick.AddListener(() =>
             {
-                SaveInputs();
-                CoopSessionManager.Ensure().CreateRoom(_nickInput.text);
+                string clip = (GUIUtility.systemCopyBuffer ?? "").Trim();
+                if (!string.IsNullOrEmpty(clip) && _joinInput != null) _joinInput.text = clip;
             });
 
-            // Right card: Join room
-            GameObject joinCard = CreatePanelCard("JoinCard", cols.transform);
-            AddFlowText(joinCard.transform, "JHead", "加入好友房间", 20, FontStyle.Bold, Ember, 28f);
-            AddFlowText(joinCard.transform, "JDesc", "输入房主提供的 6 位房间码；若使用 Cloudflare 节点延迟较高，游戏内会自动启用延迟补偿。", 14, FontStyle.Normal, Muted, 46f);
-
-            _joinCodeInput = CreateInputField(joinCard.transform, "JoinCodeInput", "输入 6 位房间码（如 HTRM59）", "", 0f, false);
-            _joinCodeInput.characterLimit = 6;
-            _joinCodeInput.gameObject.AddComponent<LayoutElement>().preferredHeight = 48f;
-
-            Button joinBtn = CreateButton(joinCard.transform, "JoinRoomBtn", "加入房间", CardBg, Brass, Parchment, 20);
+            Button joinBtn = CreateButton(joinCard.transform, "JoinRoomBtn", "一键直连加入", PrimaryFill, Ember, Color.white, 19);
             LayoutElement jrLe = joinBtn.gameObject.AddComponent<LayoutElement>();
-            jrLe.preferredHeight = 48f; jrLe.minHeight = 48f;
+            jrLe.preferredHeight = 46f; jrLe.minHeight = 46f;
             joinBtn.onClick.AddListener(() =>
             {
                 SaveInputs();
-                CoopSessionManager.Ensure().JoinRoom(_joinCodeInput.text, _nickInput.text);
+                CoopSessionManager.Ensure().ConnectAndJoinInvite(_joinInput.text, _nickInput.text);
             });
 
-            // Row 3: Roster panel (110px)
+            // Row 3: Roster panel (96px)
             GameObject rosterBox = CreatePanelCard("RosterCard", stack.transform);
-            rosterBox.GetComponent<LayoutElement>().preferredHeight = 110f;
-            rosterBox.GetComponent<LayoutElement>().minHeight = 104f;
-            AddFlowText(rosterBox.transform, "RHead", "工坊队友（1–4 人）", 16, FontStyle.Bold, Parchment, 24f);
-            GameObject rRow = CreateHRow("RosterRow", rosterBox.transform, 52f, 10f);
+            rosterBox.GetComponent<LayoutElement>().preferredHeight = 96f;
+            rosterBox.GetComponent<LayoutElement>().minHeight = 92f;
+            AddFlowText(rosterBox.transform, "RHead", "工坊队友（1–4 人）", 15, FontStyle.Bold, Parchment, 22f);
+            GameObject rRow = CreateHRow("RosterRow", rosterBox.transform, 46f, 10f);
             _rosterContainer = rRow.transform;
 
-            // Row 4: Footer status + action buttons
-            GameObject footRow = CreateHRow("FooterRow", stack.transform, 48f, 12f);
-            _statusFooterText = AddText(footRow.transform, "StatusText", "提示：局域网可填 ws://电脑IP:8787/ws；正式服推荐微信云托管", _font, 14, TextAnchor.MiddleLeft, Muted);
+            // Row 4: Footer status + actions (46px)
+            GameObject footRow = CreateHRow("FooterRow", stack.transform, 46f, 12f);
+            _statusFooterText = AddText(footRow.transform, "StatusText", "零部署推荐：Android 直接点「本机开服」，同 Wi-Fi 自动发现，异地发 IPv6 口令", _font, 13, TextAnchor.MiddleLeft, Muted);
             _statusFooterText.resizeTextForBestFit = true;
             _statusFooterText.resizeTextMinSize = 11;
-            _statusFooterText.resizeTextMaxSize = 14;
+            _statusFooterText.resizeTextMaxSize = 13;
             _statusFooterText.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
-            _leaveBtn = CreateButton(footRow.transform, "LeaveRoomBtn", "离开房间", DangerFill, DangerBorder, new Color(1f, 0.88f, 0.86f, 1f), 17);
-            _leaveBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 124f;
+            _leaveBtn = CreateButton(footRow.transform, "LeaveRoomBtn", "离开房间", DangerFill, DangerBorder, new Color(1f, 0.88f, 0.86f, 1f), 16);
+            _leaveBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 120f;
             _leaveBtn.onClick.AddListener(() => CoopSessionManager.Ensure().LeaveRoom());
 
-            _enterBtn = CreateButton(footRow.transform, "EnterWorkshopBtn", "进入工坊共锻", PrimaryFill, Ember, Color.white, 19);
-            _enterBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 176f;
+            _enterBtn = CreateButton(footRow.transform, "EnterWorkshopBtn", "进入工坊共锻", PrimaryFill, Ember, Color.white, 18);
+            _enterBtn.gameObject.AddComponent<LayoutElement>().preferredWidth = 172f;
             _enterBtn.onClick.AddListener(() =>
             {
                 Hide();
@@ -266,7 +329,10 @@ namespace ForgeTax.UI
         private void SaveInputs()
         {
             if (_nickInput != null) ForgeSettingsStore.SetPlayerNickname(_nickInput.text);
-            if (_urlInput != null) ForgeSettingsStore.SetCoopServerUrl(_urlInput.text);
+            if (_urlInput != null && !string.IsNullOrWhiteSpace(_urlInput.text))
+            {
+                ForgeSettingsStore.SetCoopServerUrl(CoopSessionManager.NormalizeServerUrl(_urlInput.text));
+            }
         }
 
         private void OnConnectToggleClicked()
@@ -283,26 +349,115 @@ namespace ForgeTax.UI
             }
         }
 
-        private void OnCopyCodeClicked()
+        private void OnHostPrimaryClicked()
+        {
+            SaveInputs();
+            var s = CoopSessionManager.Ensure();
+            if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
+            {
+                var host = EmbeddedCoopHostServer.Instance;
+                if (host != null && host.IsRunning && s.IsInRoom)
+                {
+                    s.StopLocalHost();
+                }
+                else
+                {
+                    s.HostLocallyAndCreateRoom(_nickInput.text, 8787);
+                }
+            }
+            else
+            {
+                s.CreateRoom(_nickInput.text);
+            }
+        }
+
+        private void OnCopyLanInvite()
         {
             var s = CoopSessionManager.Instance;
             if (s == null || !s.IsInRoom)
             {
-                MinimalHudController.Instance?.ShowToast("请先创建或加入一个房间");
+                MinimalHudController.Instance?.ShowToast("请先开服建房后再复制口令");
                 return;
             }
-            GUIUtility.systemCopyBuffer = s.RoomCode;
-            MinimalHudController.Instance?.ShowToast($"已复制房间码：{s.RoomCode}");
+            var host = EmbeddedCoopHostServer.Instance;
+            string code = (host != null && host.IsRunning) ? host.BuildLanInvite(s.RoomCode) : s.RoomCode;
+            if (string.IsNullOrEmpty(code)) code = s.RoomCode;
+            GUIUtility.systemCopyBuffer = code;
+            MinimalHudController.Instance?.ShowToast($"已复制局域网口令：{code}");
+        }
+
+        private void OnCopyIpv6Invite()
+        {
+            var s = CoopSessionManager.Instance;
+            if (s == null || !s.IsInRoom)
+            {
+                MinimalHudController.Instance?.ShowToast("请先开服建房后再复制口令");
+                return;
+            }
+            var host = EmbeddedCoopHostServer.Instance;
+            if (host == null || !host.IsRunning || string.IsNullOrEmpty(host.PublicIpv6))
+            {
+                MinimalHudController.Instance?.ShowToast("当前网络未检测到公网 IPv6（2000::/3），可使用局域网或自建服");
+                return;
+            }
+            string invite = host.BuildIpv6Invite(s.RoomCode);
+            GUIUtility.systemCopyBuffer = invite;
+            MinimalHudController.Instance?.ShowToast($"已复制 IPv6 口令：{invite}");
+        }
+
+        private void RefreshLanList()
+        {
+            if (_lanListContainer == null) return;
+            for (int i = _lanListContainer.childCount - 1; i >= 0; i--)
+                Destroy(_lanListContainer.GetChild(i).gameObject);
+
+            if (!CoopLanDiscovery.IsSupportedOnCurrentPlatform)
+            {
+                Text tip = AddText(_lanListContainer, "LanTip", "微信小游戏端请使用上方 WSS 联机服或直接输入房间码", _font, 13, TextAnchor.MiddleCenter, Muted);
+                tip.horizontalOverflow = HorizontalWrapMode.Wrap;
+                return;
+            }
+
+            var rooms = CoopLanDiscovery.Instance != null ? CoopLanDiscovery.Instance.DiscoveredRooms : null;
+            if (rooms == null || rooms.Count == 0)
+            {
+                Text scanning = AddText(_lanListContainer, "Scanning", "附近局域网工坊：正在自动搜索同 Wi-Fi / 热点房间...", _font, 13, TextAnchor.MiddleCenter, Muted);
+                scanning.horizontalOverflow = HorizontalWrapMode.Wrap;
+                return;
+            }
+
+            int show = Mathf.Min(2, rooms.Count);
+            for (int i = 0; i < show; i++)
+            {
+                var r = rooms[i];
+                string wsUrl = r.WsUrl;
+                string rCode = r.roomCode;
+                Button b = CreateButton(_lanListContainer, $"LanRoom_{i}",
+                    $"⚡ {r.hostName} · {r.roomCode} ({r.players}/{r.maxPlayers}) · 点此加入",
+                    new Color(0.18f, 0.24f, 0.16f, 0.96f), OkGreen, Parchment, 14);
+                b.onClick.AddListener(() =>
+                {
+                    SaveInputs();
+                    CoopSessionManager.Ensure().ConnectAndJoinInvite($"ft://{r.hostIp}:{r.port}/{rCode}", _nickInput.text);
+                });
+            }
         }
 
         private void RefreshUi()
         {
             var s = CoopSessionManager.Instance;
+            var host = EmbeddedCoopHostServer.Instance;
+            bool localRunning = host != null && host.IsRunning;
             if (s == null) return;
 
             if (_statusPillText != null)
             {
-                if (s.IsConnected)
+                if (localRunning && s.IsInRoom)
+                {
+                    _statusPillText.text = $"本机开服中 · {s.RoomCode}";
+                    _statusPillText.color = OkGreen;
+                }
+                else if (s.IsConnected)
                 {
                     _statusPillText.text = s.HasPing ? $"在线 · {Mathf.RoundToInt(s.PingMs)}ms" : "在线 · 测速中";
                     _statusPillText.color = OkGreen;
@@ -322,8 +477,31 @@ namespace ForgeTax.UI
             if (_connectBtnLabel != null)
                 _connectBtnLabel.text = s.IsConnected ? "断开" : "连接";
 
-            if (_roomCodeText != null)
-                _roomCodeText.text = s.IsInRoom ? $"房间码：{s.RoomCode}" : "房间码：------";
+            if (_hostPrimaryLabel != null)
+            {
+                if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
+                    _hostPrimaryLabel.text = (localRunning && s.IsInRoom) ? "停止本机开服" : "本机开服并建房";
+                else
+                    _hostPrimaryLabel.text = s.IsInRoom ? $"房间码：{s.RoomCode}" : "创建房间";
+            }
+
+            if (_hostInfoText != null)
+            {
+                string codeLine = s.IsInRoom ? $"当前房间码：{s.RoomCode}\n" : "点击上方按钮免部署一键建房\n";
+                if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform && host != null)
+                {
+                    string lanLine = string.IsNullOrEmpty(host.LanIpv4) ? "局域网：未连接 Wi-Fi/热点" : $"局域网：{host.LanIpv4}:{host.Port}";
+                    string v6Line = string.IsNullOrEmpty(host.PublicIpv6) ? "IPv6：当前网络未分配公网 IPv6" : $"IPv6：[{host.PublicIpv6}]:{host.Port}";
+                    _hostInfoText.text = codeLine + lanLine + "\n" + v6Line;
+                }
+                else
+                {
+                    _hostInfoText.text = codeLine + "使用上方 WSS 联机服地址创建房间\n支持 1.8s 延迟补偿【双锤合鸣】";
+                }
+            }
+
+            if (_copyLanBtn != null) _copyLanBtn.interactable = s.IsInRoom;
+            if (_copyV6Btn != null) _copyV6Btn.interactable = s.IsInRoom && host != null && host.IsRunning && !string.IsNullOrEmpty(host.PublicIpv6);
 
             if (_statusFooterText != null && !string.IsNullOrEmpty(s.StatusMessage))
                 _statusFooterText.text = s.StatusMessage;
@@ -368,8 +546,8 @@ namespace ForgeTax.UI
             ol.effectColor = new Color(Brass.r, Brass.g, Brass.b, 0.55f);
             ol.effectDistance = new Vector2(1.5f, -1.5f);
             VerticalLayoutGroup v = go.GetComponent<VerticalLayoutGroup>();
-            v.padding = new RectOffset(16, 16, 12, 12);
-            v.spacing = 10f;
+            v.padding = new RectOffset(14, 14, 10, 10);
+            v.spacing = 8f;
             v.childControlWidth = true;
             v.childControlHeight = true;
             v.childForceExpandWidth = true;
@@ -390,13 +568,13 @@ namespace ForgeTax.UI
             if (fixedWidth > 0f) { le.preferredWidth = fixedWidth; le.minWidth = fixedWidth; }
             if (flex) le.flexibleWidth = 1f;
 
-            Text txt = AddText(go.transform, "Text", initial ?? "", _font, 16, TextAnchor.MiddleLeft, Parchment);
-            SetStretch(txt.rectTransform, 12f, 4f, -12f, -4f);
+            Text txt = AddText(go.transform, "Text", initial ?? "", _font, 15, TextAnchor.MiddleLeft, Parchment);
+            SetStretch(txt.rectTransform, 10f, 4f, -10f, -4f);
             txt.supportRichText = false;
             txt.raycastTarget = true;
 
-            Text ph = AddText(go.transform, "Placeholder", placeholder, _font, 15, TextAnchor.MiddleLeft, Muted);
-            SetStretch(ph.rectTransform, 12f, 4f, -12f, -4f);
+            Text ph = AddText(go.transform, "Placeholder", placeholder, _font, 14, TextAnchor.MiddleLeft, Muted);
+            SetStretch(ph.rectTransform, 10f, 4f, -10f, -4f);
 
             InputField field = go.GetComponent<InputField>();
             field.textComponent = txt;
@@ -420,10 +598,10 @@ namespace ForgeTax.UI
             go.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
 
             Text t = AddText(go.transform, "Label", label, _font, maxFontSize, TextAnchor.MiddleCenter, textColor);
-            t.fontStyle = maxFontSize >= 19 ? FontStyle.Bold : FontStyle.Normal;
+            t.fontStyle = maxFontSize >= 18 ? FontStyle.Bold : FontStyle.Normal;
             SetStretch(t.rectTransform, 8f, 3f, -8f, -3f);
             t.resizeTextForBestFit = true;
-            t.resizeTextMinSize = 12;
+            t.resizeTextMinSize = 11;
             t.resizeTextMaxSize = maxFontSize;
             return btn;
         }

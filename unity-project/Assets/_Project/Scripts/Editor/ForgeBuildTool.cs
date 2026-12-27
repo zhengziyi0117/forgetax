@@ -153,8 +153,8 @@ namespace ForgeTax.Editor
             PlayerSettings.companyName = "ForgeTax";
             PlayerSettings.productName = "铁匠造剑铺";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidPackageId);
-            PlayerSettings.bundleVersion = "0.34.0";
-            PlayerSettings.Android.bundleVersionCode = 13;
+            PlayerSettings.bundleVersion = "0.35.0";
+            PlayerSettings.Android.bundleVersionCode = 14;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -498,6 +498,21 @@ public class ForgeTaxApkProvider extends ContentProvider {
                     if (!xml.Contains("android.permission.REQUEST_INSTALL_PACKAGES"))
                     {
                         xml = xml.Replace("<application", "  <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />\n  <application");
+                        changed = true;
+                    }
+                    if (!xml.Contains("android.permission.ACCESS_NETWORK_STATE"))
+                    {
+                        xml = xml.Replace("<application", "  <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />\n  <application");
+                        changed = true;
+                    }
+                    if (!xml.Contains("android.permission.ACCESS_WIFI_STATE"))
+                    {
+                        xml = xml.Replace("<application", "  <uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\" />\n  <application");
+                        changed = true;
+                    }
+                    if (!xml.Contains("android:usesCleartextTraffic"))
+                    {
+                        xml = xml.Replace("<application", "<application android:usesCleartextTraffic=\"true\"");
                         changed = true;
                     }
                     if (!xml.Contains("com.forgetax.blacksmith.apkprovider"))

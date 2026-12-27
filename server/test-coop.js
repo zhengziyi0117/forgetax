@@ -18,7 +18,7 @@ class TestWsClient {
     return new Promise((resolve, reject) => {
       const key = crypto.randomBytes(16).toString('base64');
       const req = http.request({
-        hostname: this.url.hostname,
+        hostname: this.url.hostname.replace(/^\[|\]$/g, ''),
         port: this.url.port,
         path: this.url.pathname || '/ws',
         headers: {
@@ -226,7 +226,43 @@ async function main() {
     const h1 = await getJson(healthUrl);
     assert.strictEqual(h1.rooms, 1);
     assert.strictEqual(h1.players, 1);
-    console.log('\nALL 9 FORGETAX CO-OP SERVER E2E TESTS PASSED!');
+    console.log('✓ health live room count ok');
+
+    // 11. Dual-stack IPv6 (ws://[::1]) test
+    const v6Server = createServer({ enableLanBeacon: false });
+    let v6Supported = true;
+    try {
+      await new Promise((res, rej) => {
+        v6Server.once('error', rej);
+        v6Server.listen({ port: 0, host: '::', ipv6Only: false }, res);
+      });
+    } catch (e) {
+      if (e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL') {
+        v6Supported = false;
+        console.log('⊘ IPv6 dual-stack test skipped (OS lacks ::)');
+      } else {
+        throw e;
+      }
+    }
+    if (v6Supported) {
+      const v6Port = v6Server.address().port;
+      const v6Client = new TestWsClient(`ws://[::1]:${v6Port}/ws`);
+      try {
+        await v6Client.connect();
+        v6Client.send({ type: 'ping', t: 98765 });
+        const v6Pong = await v6Client.waitFor((m) => m.type === 'pong', 'v6 pong');
+        assert.strictEqual(v6Pong.t, 98765);
+        v6Client.send({ type: 'create_room', nickname: 'IPv6铁匠', playerId: 'p_v6' });
+        const v6Room = await v6Client.waitFor((m) => m.type === 'room_joined', 'v6 room_joined');
+        assert.strictEqual(v6Room.isHost, true);
+        console.log(`✓ IPv6 dual-stack ws://[::1] ok (${v6Room.roomCode})`);
+      } finally {
+        v6Client.close();
+        v6Server.close();
+      }
+    }
+
+    console.log('\nALL 10 FORGETAX CO-OP SERVER E2E TESTS PASSED!');
   } finally {
     host.close();
     guest.close();

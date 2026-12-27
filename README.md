@@ -5,7 +5,7 @@
 双平台仓库：
 - **Android 独立 App（`AppHigh` 高精材质版）**：`com.forgetax.blacksmith`，60fps，URP HDR，16KB 页对齐 ARM64 IL2CPP，支持应用内一键检查并下载最新 Release APK。
 - **微信小游戏（AppID: `wx8e52128359dceac9`，横屏 `landscape`）**：`WeChatLite` LDR 渲染，60fps，本地存储走 `SaveService`（`wx.setStorageSync`），内置 CADPA `8+` 适龄提示与用户隐私保护指引，自动屏蔽 Android 更新逻辑与外链。
-- **实时多人共锻工坊（`server/` + `Scripts/Multiplayer/`）**：2–4 人同屏 3D 铁匠化身、1.8 秒延迟补偿「双锤合鸣」（+8% 成功/大成率 & 双倍入神充能）、预设快捷信号、房主自动迁移；内置零依赖 Node.js / Docker（推荐微信云托管，20–50ms）与 Cloudflare Workers 双后端（详见 [`server/README.md`](server/README.md)）。
+- **实时多人共锻工坊（`server/` + `Scripts/Multiplayer/`）**：2–4 人同屏 3D 铁匠化身、1.8 秒延迟补偿「双锤合鸣」、预设快捷信号、房主自动迁移；**支持零部署本机开服（Android 内置双栈 IPv6+IPv4 WebSocket 服务端 + UDP 局域网自动发现 + `ft://` 一键口令）**，同时也保留 Node.js / Docker / Cloudflare Workers 云端方案（详见 [`server/README.md`](server/README.md)）。
 - **轻量预览版：`minigame/` + `web/`**：保留用于浏览器快速试玩与核心引擎规则测试。
 
 ---
