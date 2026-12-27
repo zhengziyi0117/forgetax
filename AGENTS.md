@@ -37,7 +37,7 @@
 ## 3. 强约束（Hard Invariants）
 
 1. **禁止修改 `unity-project/Assets/_Project/Scenes/WorkshopMain.unity`**（一切 UI、灯光、碰撞体改进走运行时脚本）。
-2. **禁止修改已有 `.meta` GUID**；禁止改动 `Models/Sword.obj`、`Textures/VFX/`、`preview-screenshots/`。
+2. **禁止修改已有 `.meta` GUID**；禁止改动 `Models/Sword.obj`、`Textures/VFX/`（`preview-screenshots/` 为本地渲染预览目录，已由 `.gitignore` 忽略，不提交入库）。
 3. **禁止删除 `unity-project/Library/`**；禁止回滚已追踪的 `ForgeTax_URP_Renderer.asset` (+`.meta`) 与 `UniversalRenderPipelineGlobalSettings.asset` (+`.meta`)。
 4. 每个新增 `.cs` / `.jslib` 必须配有唯一 32 位小写十六进制 GUID 的 `.meta` 文件。
 5. 保持 `unity-project/Assets/_Project/Settings/ForgeTax_URP_Asset.asset` 为 `m_SupportsHDR: 0`（微信 WebGL2 LDR 稳定性）。

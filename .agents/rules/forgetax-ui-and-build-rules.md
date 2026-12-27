@@ -2,7 +2,7 @@
 
 ## Protected Assets (Never Modify on Disk)
 - **Never** edit `unity-project/Assets/_Project/Scenes/WorkshopMain.unity` on disk. Apply scene UI/lighting/collider improvements in runtime scripts.
-- **Never** change existing `.meta` file GUIDs, `Models/Sword.obj`, `Textures/VFX/`, or `preview-screenshots/`.
+- **Never** change existing `.meta` file GUIDs, `Models/Sword.obj`, or `Textures/VFX/`. Do not commit `preview-screenshots/` (gitignored local render output).
 - **Never** delete `unity-project/Library/`.
 - **Keep tracked URP assets**: Do not revert `unity-project/Assets/_Project/Settings/ForgeTax_URP_Renderer.asset` (+`.meta`) or `unity-project/Assets/_Project/Settings/UniversalRenderPipelineGlobalSettings.asset` (+`.meta`).
 - Every new `.cs` file MUST be paired with a sibling `.cs.meta` containing a freshly generated unique 32-hex lowercase GUID.
