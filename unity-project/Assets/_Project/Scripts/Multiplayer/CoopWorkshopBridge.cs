@@ -269,7 +269,7 @@ namespace ForgeTax.Multiplayer
             }
             if (av != null)
             {
-                av.ApplyPose(new Vector3(env.x, 0f, env.z), env.yaw, env.holding, env.swordLevel, env.swinging);
+                av.ApplyPose(new Vector3(env.x, 0f, env.z), env.yaw, env.pitch, env.holding, env.swordLevel, env.swordForm, env.swinging);
             }
         }
 

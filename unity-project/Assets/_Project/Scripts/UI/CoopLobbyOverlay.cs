@@ -539,9 +539,10 @@ namespace ForgeTax.UI
                     cOl.effectColor = accent;
                     cOl.effectDistance = new Vector2(1.5f, -1.5f);
 
+                    string archTitle = p != null ? $" · {BlacksmithModelLibrary.GetArchetype(p.slot).DisplayName}" : "";
                     string label = p != null
-                        ? $"{p.nickname}{(p.isHost ? " [房主]" : "")}{(p.playerId == s.LocalPlayerId ? " (你)" : "")}"
-                        : "空位等待加入";
+                        ? $"{p.nickname}{archTitle}{(p.isHost ? " [房主]" : "")}{(p.playerId == s.LocalPlayerId ? " (你)" : "")}"
+                        : $"空位 · {BlacksmithModelLibrary.GetArchetype(slot).DisplayName}";
                     Text t = AddText(chip.transform, "Label", label, _font, 14, TextAnchor.MiddleCenter, p != null ? Parchment : Muted);
                     SetStretch(t.rectTransform, 8f, 2f, -8f, -2f);
                     t.resizeTextForBestFit = true;

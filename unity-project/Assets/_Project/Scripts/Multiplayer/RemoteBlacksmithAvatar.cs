@@ -1,156 +1,173 @@
 using UnityEngine;
+using ForgeTax.Core;
 using ForgeTax.Workshop;
 
 namespace ForgeTax.Multiplayer
 {
     /// <summary>
-    /// Stylized low-poly 3D teammate Blacksmith avatar built purely at runtime
-    /// with ForgeTax/WorkshopLit (guaranteed URP shader on Android &amp; WeChat MiniGame).
-    /// Includes velocity-damped anti-jitter smoothing for 200ms+ RTT connections.
+    /// Articulated 3D Co-op Blacksmith teammate avatar loading one of 4 distinct sculpted
+    /// characters from BlacksmithModelLibrary:
+    ///   0: smith_ember_master (赤焰老铁匠)
+    ///   1: smith_quench_warden (淬火女匠)
+    ///   2: smith_jade_artificer (翠玉机巧匠)
+    ///   3: smith_arcane_runesmith (秘纹龙匠)
+    /// Syncs real 78-sword 3D models (SwordModelLibrary) with tier glow in the left hand,
+    /// opposite-phase walk cycles, head pitch tracking, and 2-phase heavy hammer strikes.
     /// </summary>
     public sealed class RemoteBlacksmithAvatar : MonoBehaviour
     {
         public string PlayerId { get; private set; }
         public string Nickname { get; private set; }
         public int Slot { get; private set; }
+        public string ArchetypeName { get; private set; } = "";
         public Color AccentColor { get; private set; }
         public string ActiveEmoteText { get; private set; } = "";
         public float EmoteExpiresAt { get; private set; }
 
-        public Vector3 HeadWorldPosition => transform.position + Vector3.up * 1.94f;
+        public Vector3 HeadWorldPosition => transform.position + Vector3.up * (1.96f * _archetypeScale);
 
-        private Transform _bodyRoot;
-        private Transform _rightArmPivot;
+        private int _builtSlot = -1;
+        private float _archetypeScale = 1f;
+
+        private Transform _rigRoot;
+        private Transform _torsoPivot;
+        private Transform _headPivot;
         private Transform _leftArmPivot;
-        private GameObject _heldSwordVisual;
-        private Renderer _heldBladeRenderer;
+        private Transform _rightArmPivot;
+        private Transform _leftLegPivot;
+        private Transform _rightLegPivot;
+        private Transform _heldSwordMount;
+        private GameObject _heldSwordObj;
+        private Renderer[] _heldSwordRenderers;
+        private MaterialPropertyBlock _swordMpb;
+        private string _equippedSwordForm = "";
+        private int _equippedSwordLevel = -1;
 
         private Vector3 _targetPos;
         private Vector3 _estimatedVel;
         private float _targetYaw;
+        private float _targetHeadPitch;
         private float _lastPoseTime;
-        private float _bobPhase;
+        private float _walkCycle;
+        private float _idleBreathPhase;
         private float _swingTimer;
         private bool _holdingSword;
-        private int _swordLevel;
-
-        private static Material MakeMat(Color color, float smoothness = 0.25f, float metallic = 0.1f, Color? emission = null)
-        {
-            Shader sh = Shader.Find("ForgeTax/WorkshopLit");
-            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh == null) sh = Shader.Find("Standard");
-            Material m = new Material(sh);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
-            if (m.HasProperty("_Color")) m.SetColor("_Color", color);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-            if (emission.HasValue && m.HasProperty("_EmissionColor"))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
-            }
-            return m;
-        }
-
-        private static GameObject AddPart(Transform parent, string name, PrimitiveType type, Vector3 pos, Vector3 scale, Material mat)
-        {
-            GameObject go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            Collider col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col); // Never block local raycasts!
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localScale = scale;
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null)
-            {
-                r.sharedMaterial = mat;
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
-            return go;
-        }
 
         public void Initialize(string playerId, string nickname, int slot, Vector3 startPos)
         {
             PlayerId = playerId;
             Nickname = string.IsNullOrEmpty(nickname) ? "队友" : nickname;
             Slot = slot;
-            AccentColor = CoopConstants.GetSlotColor(slot);
             _targetPos = new Vector3(startPos.x, 0f, startPos.z);
             transform.position = _targetPos;
             _lastPoseTime = Time.unscaledTime;
+            _swordMpb = new MaterialPropertyBlock();
 
-            BuildGeometry();
+            RebuildArchetype(slot);
         }
 
         public void UpdateMeta(string nickname, int slot)
         {
             if (!string.IsNullOrEmpty(nickname)) Nickname = nickname;
             Slot = slot;
-            AccentColor = CoopConstants.GetSlotColor(slot);
+            if (_builtSlot != slot)
+            {
+                RebuildArchetype(slot);
+            }
         }
 
-        private void BuildGeometry()
+        private void RebuildArchetype(int slot)
         {
-            _bodyRoot = new GameObject("BodyRoot").transform;
-            _bodyRoot.SetParent(transform, false);
+            _builtSlot = slot;
+            ClearHeldSword();
+            if (_rigRoot != null)
+            {
+                _rigRoot.gameObject.SetActive(false);
+                Destroy(_rigRoot.gameObject);
+            }
+            Transform oldRing = transform.Find("FloorRing");
+            if (oldRing != null) Destroy(oldRing.gameObject);
 
-            Material ironMat = MakeMat(new Color(0.22f, 0.21f, 0.23f, 1f), 0.45f, 0.72f);
-            Material leatherMat = MakeMat(new Color(0.36f, 0.22f, 0.13f, 1f), 0.18f, 0.05f);
-            Material accentMat = MakeMat(AccentColor, 0.35f, 0.3f, AccentColor * 0.32f);
-            Material visorMat = MakeMat(AccentColor, 0.8f, 0.1f, AccentColor * 1.4f);
-            Material woodMat = MakeMat(new Color(0.38f, 0.24f, 0.12f, 1f), 0.15f, 0.0f);
-            Material bladeMat = MakeMat(new Color(0.84f, 0.87f, 0.92f, 1f), 0.78f, 0.85f);
+            BlacksmithArchetype arch = BlacksmithModelLibrary.GetArchetype(slot);
+            ArchetypeName = arch.DisplayName;
+            AccentColor = arch.Accent;
+            _archetypeScale = arch.Scale;
 
-            // Legs / boots
-            AddPart(_bodyRoot, "LegL", PrimitiveType.Capsule, new Vector3(-0.14f, 0.42f, 0f), new Vector3(0.18f, 0.42f, 0.18f), leatherMat);
-            AddPart(_bodyRoot, "LegR", PrimitiveType.Capsule, new Vector3(0.14f, 0.42f, 0f), new Vector3(0.18f, 0.42f, 0.18f), leatherMat);
+            // Subtle floor ring tinted by slot color for instant teammate readability
+            GameObject ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            ring.name = "FloorRing";
+            Collider col = ring.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            ring.transform.SetParent(transform, false);
+            ring.transform.localPosition = new Vector3(0f, 0.015f, 0f);
+            ring.transform.localScale = new Vector3(0.84f, 0.01f, 0.84f);
+            Renderer rr = ring.GetComponent<Renderer>();
+            if (rr != null)
+            {
+                Shader sh = Shader.Find("ForgeTax/WorkshopLit") ?? Shader.Find("Standard");
+                Material rm = new Material(sh);
+                Color ringCol = new Color(arch.Accent.r, arch.Accent.g, arch.Accent.b, 0.85f);
+                if (rm.HasProperty("_BaseColor")) rm.SetColor("_BaseColor", ringCol);
+                if (rm.HasProperty("_Color")) rm.SetColor("_Color", ringCol);
+                if (rm.HasProperty("_EmissionColor")) { rm.EnableKeyword("_EMISSION"); rm.SetColor("_EmissionColor", arch.Accent * 0.55f); }
+                rr.sharedMaterial = rm;
+                rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
 
-            // Leather apron torso + belt
-            AddPart(_bodyRoot, "Torso", PrimitiveType.Cube, new Vector3(0f, 1.05f, 0f), new Vector3(0.46f, 0.62f, 0.28f), leatherMat);
-            AddPart(_bodyRoot, "ChestPlate", PrimitiveType.Cube, new Vector3(0f, 1.18f, 0.02f), new Vector3(0.48f, 0.28f, 0.30f), ironMat);
-            AddPart(_bodyRoot, "Belt", PrimitiveType.Cube, new Vector3(0f, 0.86f, 0f), new Vector3(0.50f, 0.09f, 0.31f), accentMat);
+            _rigRoot = new GameObject($"Rig_{arch.Id}").transform;
+            _rigRoot.SetParent(transform, false);
+            _rigRoot.localPosition = new Vector3(0f, 0.82f * arch.Scale, 0f);
+            _rigRoot.localScale = Vector3.one * arch.Scale;
 
-            // Shoulder pauldrons
-            AddPart(_bodyRoot, "PauldronL", PrimitiveType.Sphere, new Vector3(-0.30f, 1.28f, 0f), new Vector3(0.24f, 0.20f, 0.24f), accentMat);
-            AddPart(_bodyRoot, "PauldronR", PrimitiveType.Sphere, new Vector3(0.30f, 1.28f, 0f), new Vector3(0.24f, 0.20f, 0.24f), accentMat);
+            // Torso pivot (waist y=0 -> neck y=0.60)
+            _torsoPivot = new GameObject("TorsoPivot").transform;
+            _torsoPivot.SetParent(_rigRoot, false);
+            BlacksmithModelLibrary.InstantiatePart(arch.Id, "torso", _torsoPivot);
 
-            // Forged smith helm + glowing visor
-            AddPart(_bodyRoot, "Helm", PrimitiveType.Cube, new Vector3(0f, 1.56f, 0f), new Vector3(0.32f, 0.32f, 0.32f), ironMat);
-            AddPart(_bodyRoot, "HelmCrest", PrimitiveType.Cube, new Vector3(0f, 1.74f, 0f), new Vector3(0.08f, 0.09f, 0.36f), accentMat);
-            AddPart(_bodyRoot, "Visor", PrimitiveType.Cube, new Vector3(0f, 1.55f, 0.165f), new Vector3(0.24f, 0.07f, 0.03f), visorMat);
+            // Head pivot (mounted at neck)
+            _headPivot = new GameObject("HeadPivot").transform;
+            _headPivot.SetParent(_torsoPivot, false);
+            _headPivot.localPosition = new Vector3(0f, 0.59f, 0f);
+            BlacksmithModelLibrary.InstantiatePart(arch.Id, "head", _headPivot);
 
-            // Subtle floor ring for instant teammate readability
-            GameObject ring = AddPart(transform, "FloorRing", PrimitiveType.Cylinder, new Vector3(0f, 0.015f, 0f), new Vector3(0.76f, 0.01f, 0.76f), accentMat);
-            ring.transform.SetAsFirstSibling();
-
-            // Right arm + smith hammer
-            _rightArmPivot = new GameObject("RightArmPivot").transform;
-            _rightArmPivot.SetParent(_bodyRoot, false);
-            _rightArmPivot.localPosition = new Vector3(0.30f, 1.24f, 0.04f);
-            AddPart(_rightArmPivot, "ArmR", PrimitiveType.Cube, new Vector3(0f, -0.18f, 0.10f), new Vector3(0.13f, 0.36f, 0.13f), ironMat);
-            AddPart(_rightArmPivot, "HammerHandle", PrimitiveType.Cylinder, new Vector3(0f, -0.26f, 0.36f), new Vector3(0.05f, 0.28f, 0.05f), woodMat)
-                .transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            AddPart(_rightArmPivot, "HammerHead", PrimitiveType.Cube, new Vector3(0f, -0.26f, 0.62f), new Vector3(0.24f, 0.16f, 0.16f), ironMat);
-
-            // Left arm + optional held sword
+            // Left arm pivot (holds real 78-sword 3D models)
             _leftArmPivot = new GameObject("LeftArmPivot").transform;
-            _leftArmPivot.SetParent(_bodyRoot, false);
-            _leftArmPivot.localPosition = new Vector3(-0.30f, 1.24f, 0.04f);
-            AddPart(_leftArmPivot, "ArmL", PrimitiveType.Cube, new Vector3(0f, -0.18f, 0.10f), new Vector3(0.13f, 0.36f, 0.13f), ironMat);
+            _leftArmPivot.SetParent(_torsoPivot, false);
+            _leftArmPivot.localPosition = new Vector3(-arch.ShoulderX, 0.50f, 0.02f);
+            BlacksmithModelLibrary.InstantiatePart(arch.Id, "arm_l", _leftArmPivot);
 
-            _heldSwordVisual = new GameObject("HeldSword");
-            _heldSwordVisual.transform.SetParent(_leftArmPivot, false);
-            _heldSwordVisual.transform.localPosition = new Vector3(0f, -0.26f, 0.42f);
-            _heldSwordVisual.transform.localRotation = Quaternion.Euler(65f, 0f, 0f);
-            AddPart(_heldSwordVisual.transform, "Hilt", PrimitiveType.Cylinder, new Vector3(0f, -0.18f, 0f), new Vector3(0.04f, 0.12f, 0.04f), woodMat);
-            AddPart(_heldSwordVisual.transform, "Guard", PrimitiveType.Cube, new Vector3(0f, -0.05f, 0f), new Vector3(0.22f, 0.04f, 0.05f), accentMat);
-            GameObject blade = AddPart(_heldSwordVisual.transform, "Blade", PrimitiveType.Cube, new Vector3(0f, 0.30f, 0f), new Vector3(0.08f, 0.68f, 0.025f), bladeMat);
-            _heldBladeRenderer = blade.GetComponent<Renderer>();
-            _heldSwordVisual.SetActive(false);
+            _heldSwordMount = new GameObject("HeldSwordMount").transform;
+            _heldSwordMount.SetParent(_leftArmPivot, false);
+            _heldSwordMount.localPosition = new Vector3(-0.02f, -0.45f, 0.22f);
+            // Canonical sword OBJ has +X tip, -X grip -> rotate so tip points up-forward
+            _heldSwordMount.localRotation = Quaternion.Euler(0f, -90f, 62f);
+            _heldSwordMount.localScale = Vector3.one * 0.90f;
+
+            // Right arm pivot (holds distinct sculpted smithing hammer)
+            _rightArmPivot = new GameObject("RightArmPivot").transform;
+            _rightArmPivot.SetParent(_torsoPivot, false);
+            _rightArmPivot.localPosition = new Vector3(arch.ShoulderX, 0.50f, 0.02f);
+            BlacksmithModelLibrary.InstantiatePart(arch.Id, "arm_r", _rightArmPivot);
+
+            Transform hammerMount = new GameObject("HammerMount").transform;
+            hammerMount.SetParent(_rightArmPivot, false);
+            hammerMount.localPosition = new Vector3(0f, -0.45f, 0.14f);
+            hammerMount.localRotation = Quaternion.Euler(-12f, 0f, 0f);
+            BlacksmithModelLibrary.InstantiatePart(arch.Id, "hammer", hammerMount);
+
+            // Legs pivoted from hip root
+            _leftLegPivot = new GameObject("LeftLegPivot").transform;
+            _leftLegPivot.SetParent(_rigRoot, false);
+            _leftLegPivot.localPosition = new Vector3(-arch.HipX, 0f, 0f);
+            BlacksmithModelLibrary.InstantiatePart(arch.Id, "leg_l", _leftLegPivot);
+
+            _rightLegPivot = new GameObject("RightLegPivot").transform;
+            _rightLegPivot.SetParent(_rigRoot, false);
+            _rightLegPivot.localPosition = new Vector3(arch.HipX, 0f, 0f);
+            BlacksmithModelLibrary.InstantiatePart(arch.Id, "leg_r", _rightLegPivot);
         }
 
-        public void ApplyPose(Vector3 pos, float yaw, bool holdingSword, int swordLevel, bool swinging)
+        public void ApplyPose(Vector3 pos, float yaw, float pitch, bool holdingSword, int swordLevel, string swordForm, bool swinging)
         {
             float now = Time.unscaledTime;
             float dt = Mathf.Clamp(now - _lastPoseTime, 0.05f, 0.5f);
@@ -160,24 +177,17 @@ namespace ForgeTax.Multiplayer
             _estimatedVel = vel;
             _targetPos = clamped;
             _targetYaw = yaw;
+            _targetHeadPitch = Mathf.Clamp(pitch > 180f ? pitch - 360f : pitch, -28f, 36f);
             _lastPoseTime = now;
 
             _holdingSword = holdingSword;
-            if (_heldSwordVisual != null && _heldSwordVisual.activeSelf != holdingSword)
-            {
-                _heldSwordVisual.SetActive(holdingSword);
-            }
-            if (holdingSword && _swordLevel != swordLevel)
-            {
-                _swordLevel = swordLevel;
-                UpdateBladeTint(swordLevel);
-            }
+            UpdateHeldSwordVisual(holdingSword, string.IsNullOrEmpty(swordForm) ? "worn_sword" : swordForm, swordLevel);
             if (swinging) PlaySwingAnimation();
         }
 
         public void PlaySwingAnimation()
         {
-            _swingTimer = 0.28f;
+            _swingTimer = 0.34f;
         }
 
         public void ShowEmote(string text, float duration = 3.2f)
@@ -186,30 +196,51 @@ namespace ForgeTax.Multiplayer
             EmoteExpiresAt = Time.unscaledTime + duration;
         }
 
-        private void UpdateBladeTint(int level)
+        private void UpdateHeldSwordVisual(bool holding, string formId, int level)
         {
-            if (_heldBladeRenderer == null) return;
-            Color tint = level >= 20 ? new Color(1.0f, 0.85f, 0.35f)
-                       : level >= 12 ? new Color(0.50f, 0.86f, 1.0f)
-                       : level >= 6 ? new Color(0.95f, 0.65f, 0.38f)
-                       : new Color(0.84f, 0.87f, 0.92f);
-            Material m = _heldBladeRenderer.sharedMaterial;
-            if (m != null)
+            if (_heldSwordMount == null) return;
+            if (!holding)
             {
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
-                if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
-                if (m.HasProperty("_EmissionColor"))
-                {
-                    m.EnableKeyword("_EMISSION");
-                    m.SetColor("_EmissionColor", level >= 6 ? tint * 0.45f : Color.black);
-                }
+                if (_heldSwordObj != null) _heldSwordObj.SetActive(false);
+                return;
             }
+
+            if (_heldSwordObj == null || _equippedSwordForm != formId)
+            {
+                ClearHeldSword();
+                _equippedSwordForm = formId;
+                _equippedSwordLevel = -1;
+                _heldSwordObj = SwordModelLibrary.InstantiateSwordModel(formId, _heldSwordMount, out _heldSwordRenderers);
+            }
+            if (_heldSwordObj != null && !_heldSwordObj.activeSelf)
+            {
+                _heldSwordObj.SetActive(true);
+            }
+            if (_heldSwordObj != null && _equippedSwordLevel != level && _heldSwordRenderers != null)
+            {
+                _equippedSwordLevel = level;
+                var proxySword = new Sword { Level = level, PeakLevel = level };
+                SwordModelLibrary.ApplyForgeState(_heldSwordRenderers, proxySword, false, false, 0f, _swordMpb, out _, out _);
+            }
+        }
+
+        private void ClearHeldSword()
+        {
+            if (_heldSwordObj != null)
+            {
+                _heldSwordObj.SetActive(false);
+                _heldSwordObj.transform.SetParent(null, false);
+                Destroy(_heldSwordObj);
+                _heldSwordObj = null;
+                _heldSwordRenderers = null;
+            }
+            _equippedSwordForm = "";
+            _equippedSwordLevel = -1;
         }
 
         private void Update()
         {
             float dt = Time.unscaledDeltaTime;
-            // Short capped dead-reckoning extrapolation smooths 150-250ms CF RTT cleanly
             float age = Mathf.Clamp(Time.unscaledTime - _lastPoseTime, 0f, 0.15f);
             Vector3 desiredPos = _targetPos + _estimatedVel * age;
             Vector3 prevPos = transform.position;
@@ -220,33 +251,66 @@ namespace ForgeTax.Multiplayer
             transform.rotation = Quaternion.Euler(0f, nextYaw, 0f);
 
             float moveSpeed = (transform.position - prevPos).magnitude / Mathf.Max(0.001f, dt);
-            if (_bodyRoot != null)
+            bool walking = moveSpeed > 0.14f;
+
+            if (_rigRoot != null)
             {
-                if (moveSpeed > 0.12f)
+                if (walking)
                 {
-                    _bobPhase += dt * 11f;
-                    _bodyRoot.localPosition = new Vector3(0f, Mathf.Abs(Mathf.Sin(_bobPhase)) * 0.055f, 0f);
+                    _walkCycle += dt * Mathf.Clamp(moveSpeed * 5.2f, 6.5f, 12.5f);
+                    float stride = Mathf.Sin(_walkCycle);
+                    float bounce = Mathf.Abs(Mathf.Cos(_walkCycle)) * 0.045f;
+                    _rigRoot.localPosition = new Vector3(0f, (0.82f + bounce) * _archetypeScale, 0f);
+
+                    if (_leftLegPivot != null) _leftLegPivot.localRotation = Quaternion.Euler(stride * 34f, 0f, 0f);
+                    if (_rightLegPivot != null) _rightLegPivot.localRotation = Quaternion.Euler(-stride * 34f, 0f, 0f);
+                    if (_leftArmPivot != null && !_holdingSword)
+                        _leftArmPivot.localRotation = Quaternion.Euler(-stride * 22f, 0f, 0f);
                 }
                 else
                 {
-                    _bodyRoot.localPosition = Vector3.Lerp(_bodyRoot.localPosition, Vector3.zero, dt * 8f);
+                    _idleBreathPhase += dt * 2.2f;
+                    float breath = Mathf.Sin(_idleBreathPhase) * 0.012f;
+                    _rigRoot.localPosition = new Vector3(0f, (0.82f + breath) * _archetypeScale, 0f);
+                    if (_leftLegPivot != null) _leftLegPivot.localRotation = Quaternion.Lerp(_leftLegPivot.localRotation, Quaternion.identity, dt * 10f);
+                    if (_rightLegPivot != null) _rightLegPivot.localRotation = Quaternion.Lerp(_rightLegPivot.localRotation, Quaternion.identity, dt * 10f);
                 }
             }
 
-            if (_rightArmPivot != null)
+            if (_leftArmPivot != null && _holdingSword)
             {
-                if (_swingTimer > 0f)
+                _leftArmPivot.localRotation = Quaternion.Lerp(_leftArmPivot.localRotation, Quaternion.Euler(-38f, 10f, 0f), dt * 10f);
+            }
+
+            if (_headPivot != null)
+            {
+                _headPivot.localRotation = Quaternion.Lerp(_headPivot.localRotation, Quaternion.Euler(_targetHeadPitch * 0.55f, 0f, 0f), dt * 9f);
+            }
+
+            if (_swingTimer > 0f)
+            {
+                _swingTimer = Mathf.Max(0f, _swingTimer - dt);
+                float p = 1f - (_swingTimer / 0.34f); // 0 -> 1
+                float armAngle = p < 0.36f
+                    ? Mathf.Lerp(0f, -95f, p / 0.36f)
+                    : Mathf.Lerp(-95f, 58f, (p - 0.36f) / 0.64f);
+                float torsoLean = p < 0.36f
+                    ? Mathf.Lerp(0f, -12f, p / 0.36f)
+                    : Mathf.Lerp(-12f, 16f, (p - 0.36f) / 0.64f);
+                if (_rightArmPivot != null) _rightArmPivot.localRotation = Quaternion.Euler(armAngle, 0f, 0f);
+                if (_torsoPivot != null) _torsoPivot.localRotation = Quaternion.Euler(torsoLean, 0f, 0f);
+            }
+            else
+            {
+                if (_rightArmPivot != null)
                 {
-                    _swingTimer = Mathf.Max(0f, _swingTimer - dt);
-                    float p = 1f - (_swingTimer / 0.28f); // 0 -> 1
-                    float angle = p < 0.35f
-                        ? Mathf.Lerp(0f, -68f, p / 0.35f)
-                        : Mathf.Lerp(-68f, 52f, (p - 0.35f) / 0.65f);
-                    _rightArmPivot.localRotation = Quaternion.Euler(angle, 0f, 0f);
+                    float idleArm = walking ? Mathf.Sin(_walkCycle) * 20f : 0f;
+                    _rightArmPivot.localRotation = Quaternion.Lerp(_rightArmPivot.localRotation, Quaternion.Euler(idleArm, 0f, 0f), dt * 10f);
                 }
-                else
+                if (_torsoPivot != null)
                 {
-                    _rightArmPivot.localRotation = Quaternion.Lerp(_rightArmPivot.localRotation, Quaternion.identity, dt * 10f);
+                    float twist = walking ? Mathf.Sin(_walkCycle) * 6f : 0f;
+                    _torsoPivot.localRotation = Quaternion.Lerp(_torsoPivot.localRotation, Quaternion.Euler(0f, twist, 0f), dt * 8f);
                 }
             }
 

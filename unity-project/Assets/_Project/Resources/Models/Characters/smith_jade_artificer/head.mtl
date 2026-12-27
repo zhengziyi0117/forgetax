@@ -1,0 +1,29 @@
+# ForgeTax Sculpted Materials
+
+newmtl dark_leather
+Kd 0.240 0.140 0.090
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
+
+newmtl cloth_jade
+Kd 0.180 0.460 0.300
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
+
+newmtl brass
+Kd 0.860 0.660 0.280
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2
+
+newmtl glow_emerald
+Kd 0.260 0.940 0.520
+Ka 0.05 0.05 0.05
+Ks 0.45 0.45 0.45
+Ns 48.0
+illum 2

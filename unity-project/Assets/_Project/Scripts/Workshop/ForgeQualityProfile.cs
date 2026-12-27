@@ -160,6 +160,10 @@ namespace ForgeTax.Workshop
             SwordModelLibrary.ApplyVisualProfile(isHigh);
             RelicModelLibrary.ApplyVisualProfile(isHigh);
             FirstPersonHammerRig.ApplyVisualProfile(isHigh);
+            if (PlatformFeatureFlags.SupportsCoopMultiplayer)
+            {
+                ForgeTax.Multiplayer.BlacksmithModelLibrary.ApplyVisualProfile(isHigh);
+            }
 
             OnProfileChanged?.Invoke(_current);
         }
