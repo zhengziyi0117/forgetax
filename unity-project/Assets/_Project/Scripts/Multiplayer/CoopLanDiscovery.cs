@@ -46,17 +46,7 @@ namespace ForgeTax.Multiplayer
     {
         public const int DiscoveryPort = 8788;
 
-        public static bool IsSupportedOnCurrentPlatform
-        {
-            get
-            {
-#if UNITY_WEBGL && !UNITY_EDITOR
-                return false;
-#else
-                return true;
-#endif
-            }
-        }
+        public static bool IsSupportedOnCurrentPlatform => ForgeTax.Platform.PlatformFeatureFlags.SupportsLocalHostAndIpv6;
 
         public static CoopLanDiscovery Instance { get; private set; }
 

@@ -315,31 +315,40 @@ namespace ForgeTax.UI
                     RefreshAllControls();
                 });
 
-            // Segmented Quality row
+            // Segmented Quality row (Android AppHigh switcher; read-only LDR status on WeChat MiniGame)
             GameObject qRow = CreateRowCard(page.transform, -290f, 92f);
             Text qt = AddText(qRow.transform, "Title", "材质与画质模式", _font, 19, TextAnchor.UpperLeft, Parchment);
             qt.fontStyle = FontStyle.Bold;
-            SetAnchored(qt.rectTransform, 0f, 1f, 0f, 1f, 20f, -38f, 320f, 26f);
-            Text qsub = AddText(qRow.transform, "Sub", "实时切换渲染与阴影（保存生效）", _font, 13, TextAnchor.LowerLeft, Muted);
-            SetAnchored(qsub.rectTransform, 0f, 0f, 0f, 0f, 20f, 14f, 320f, 22f);
+            SetAnchored(qt.rectTransform, 0f, 1f, 0f, 1f, 20f, -38f, 360f, 26f);
 
-            _qualHighBtn = CreateBrassButton(qRow.transform, "QualHighBtn", "高精版 (60fps)",
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-268f, 0f), new Vector2(198f, 46f), CardBg, Brass);
-            _qualHighBtn.onClick.AddListener(() =>
+            if (PlatformFeatureFlags.SupportsHighFidelityProfile)
             {
-                ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.AppHigh, savePref: true);
-                RefreshAllControls();
-                MinimalHudController.Instance?.ShowToast("已切换：高精材质（60fps · 高质感）");
-            });
+                Text qsub = AddText(qRow.transform, "Sub", "高精版：HDR + 4xMSAA + 各向异性过滤", _font, 13, TextAnchor.LowerLeft, Muted);
+                SetAnchored(qsub.rectTransform, 0f, 0f, 0f, 0f, 20f, 14f, 360f, 22f);
 
-            _qualLiteBtn = CreateBrassButton(qRow.transform, "QualLiteBtn", "轻量版 (60fps)",
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-58f, 0f), new Vector2(198f, 46f), CardBg, Brass);
-            _qualLiteBtn.onClick.AddListener(() =>
+                _qualHighBtn = CreateBrassButton(qRow.transform, "QualHighBtn", "高精版 (60fps)",
+                    new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-268f, 0f), new Vector2(198f, 46f), CardBg, Brass);
+                _qualHighBtn.onClick.AddListener(() =>
+                {
+                    ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.AppHigh, savePref: true);
+                    RefreshAllControls();
+                    MinimalHudController.Instance?.ShowToast("已切换：高精材质（60fps · HDR + 4xMSAA）");
+                });
+
+                _qualLiteBtn = CreateBrassButton(qRow.transform, "QualLiteBtn", "轻量版 (60fps)",
+                    new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-58f, 0f), new Vector2(198f, 46f), CardBg, Brass);
+                _qualLiteBtn.onClick.AddListener(() =>
+                {
+                    ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.WeChatLite, savePref: true);
+                    RefreshAllControls();
+                    MinimalHudController.Instance?.ShowToast("已切换：轻量材质（60fps · 流畅省电）");
+                });
+            }
+            else
             {
-                ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.WeChatLite, savePref: true);
-                RefreshAllControls();
-                MinimalHudController.Instance?.ShowToast("已切换：轻量材质（60fps · 流畅省电）");
-            });
+                Text qsub = AddText(qRow.transform, "Sub", "微信小游戏轻量版（60fps · LDR 稳定渲染）", _font, 14, TextAnchor.LowerLeft, Ember);
+                SetAnchored(qsub.rectTransform, 0f, 0f, 0f, 0f, 20f, 16f, 520f, 24f);
+            }
 
             return page;
         }

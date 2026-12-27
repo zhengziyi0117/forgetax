@@ -195,11 +195,14 @@ namespace ForgeTax.UI
             Button newGameBtn = CreateMenuButton(col.transform, "NewGameBtn", ForgeUiText.NewGame, font, SecondaryFill, out _, out _);
             newGameBtn.onClick.AddListener(OnNewGameClicked);
 
-            Button coopBtn = CreateMenuButton(col.transform, "CoopBtn", "多人共锻", font, new Color(0.24f, 0.16f, 0.10f, 0.94f), out _, out Text coopSub);
-            coopSub.fontSize = 15;
-            coopSub.color = Brass;
-            coopSub.text = "2–4人实时协作 · 双锤合鸣";
-            coopBtn.onClick.AddListener(() => OnOpenCoopLobby?.Invoke());
+            if (ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer)
+            {
+                Button coopBtn = CreateMenuButton(col.transform, "CoopBtn", "多人共锻", font, new Color(0.24f, 0.16f, 0.10f, 0.94f), out _, out Text coopSub);
+                coopSub.fontSize = 15;
+                coopSub.color = Brass;
+                coopSub.text = "2–4人实时协作 · 本机开服 / IPv6";
+                coopBtn.onClick.AddListener(() => OnOpenCoopLobby?.Invoke());
+            }
 
             Button codexBtn = CreateMenuButton(col.transform, "CodexBtn", ForgeUiText.SwordCodex, font, SecondaryFill, out _, out Text codexSub);
             _codexBadge = codexSub;

@@ -244,12 +244,26 @@ namespace ForgeTax.UI
             _hostInfoText.verticalOverflow = VerticalWrapMode.Truncate;
             _hostInfoText.lineSpacing = 1.25f;
 
-            // One-tap invite copy buttons
-            GameObject copyRow = CreateHRow("CopyInviteRow", hostCard.transform, 42f, 10f);
-            _copyLanBtn = CreateButton(copyRow.transform, "CopyLanBtn", "复制局域网口令", CardBg, Brass, Parchment, 15);
+            // One-tap invite copy + network refresh buttons
+            GameObject copyRow = CreateHRow("CopyInviteRow", hostCard.transform, 42f, 8f);
+            _copyLanBtn = CreateButton(copyRow.transform, "CopyLanBtn", "复制局域网", CardBg, Brass, Parchment, 14);
             _copyLanBtn.onClick.AddListener(OnCopyLanInvite);
-            _copyV6Btn = CreateButton(copyRow.transform, "CopyV6Btn", "复制 IPv6 口令", CardBg, Brass, Ember, 15);
+            _copyV6Btn = CreateButton(copyRow.transform, "CopyV6Btn", "复制 IPv6", CardBg, Brass, Ember, 14);
             _copyV6Btn.onClick.AddListener(OnCopyIpv6Invite);
+            if (canHostLocal)
+            {
+                Button refreshNetBtn = CreateButton(copyRow.transform, "RefreshNetBtn", "刷新网络", CardBg, Brass, Muted, 14);
+                refreshNetBtn.onClick.AddListener(() =>
+                {
+                    var h = EmbeddedCoopHostServer.Ensure();
+                    h.RefreshLocalAddresses();
+                    RefreshUi();
+                    string tip = string.IsNullOrEmpty(h.PublicIpv6)
+                        ? $"已刷新 · 局域网：{(string.IsNullOrEmpty(h.LanIpv4) ? "无" : h.LanIpv4)} · 未检测到公网 IPv6"
+                        : $"已刷新 · 已发现公网 IPv6：{h.PublicIpv6}";
+                    MinimalHudController.Instance?.ShowToast(tip);
+                });
+            }
 
             // Right Card: Join Friend (LAN Auto-Discovery + Paste Invite / Room Code)
             GameObject joinCard = CreatePanelCard("JoinCard", cols.transform);
@@ -491,7 +505,7 @@ namespace ForgeTax.UI
                 if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform && host != null)
                 {
                     string lanLine = string.IsNullOrEmpty(host.LanIpv4) ? "局域网：未连接 Wi-Fi/热点" : $"局域网：{host.LanIpv4}:{host.Port}";
-                    string v6Line = string.IsNullOrEmpty(host.PublicIpv6) ? "IPv6：当前网络未分配公网 IPv6" : $"IPv6：[{host.PublicIpv6}]:{host.Port}";
+                    string v6Line = string.IsNullOrEmpty(host.PublicIpv6) ? "IPv6：未检测到公网 IPv6（可切 4G/5G 或用局域网）" : $"公网 IPv6（可跨网直连）：[{host.PublicIpv6}]:{host.Port}";
                     _hostInfoText.text = codeLine + lanLine + "\n" + v6Line;
                 }
                 else

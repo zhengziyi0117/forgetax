@@ -22,7 +22,9 @@
   - `Scripts/UI/`（统一锻铁黄铜暗金主题：`MainMenuOverlay`、`SettingsOverlay`、`SwordCodexOverlay`、`RelicCodexOverlay`、`ComplianceOverlay`、`MinimalHudController`）
   - `Scripts/Platform/`（`SaveService.cs`、`WeChatAdService.cs`、`AppUpdateManager.cs`）
   - `Scripts/Audio/`、`Scripts/VFX/`、`Shaders/`
-- **项目级 AI 规约与设计 Skill**：
+- **项目级架构指引与 AI 规约**：
+  - [`AGENTS.md`](AGENTS.md) — 双端能力矩阵（单一事实源 `PlatformFeatureFlags.cs`）、硬约束与必跑测试。
+  - [`docs/platform_architecture.md`](docs/platform_architecture.md) — 分层架构图、微信纯单机隔离原则、手机公网 IPv6 直连方案与 Android 高精画质路线。
   - [`.agents/skills/forgetax-game-ui-design/SKILL.md`](.agents/skills/forgetax-game-ui-design/SKILL.md) — UI 视觉 Token、零重叠 `LayoutGroup` 规约、安全区与微信胶囊留白、3D 沉浸交互与合规清单。
   - [`.agents/rules/forgetax-ui-and-build-rules.md`](.agents/rules/forgetax-ui-and-build-rules.md) — 受保护资产、双平台差异与构建验证规则。
 - **微信提审合规材料**：

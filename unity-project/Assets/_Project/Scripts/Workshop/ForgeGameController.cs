@@ -138,7 +138,10 @@ namespace ForgeTax.Workshop
             ForgeQualityProfile.Initialize();
             EnsureEventSystemReady();
             EnsureTrackAComponents();
-            CoopBridge = CoopWorkshopBridge.EnsureOn(this);
+            if (PlatformFeatureFlags.SupportsCoopMultiplayer)
+            {
+                CoopBridge = CoopWorkshopBridge.EnsureOn(this);
+            }
             CacheInteractables();
             CacheSceneTargets();
             EnsureHeldSwordVisual();

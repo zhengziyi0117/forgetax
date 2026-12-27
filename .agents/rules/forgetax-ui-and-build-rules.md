@@ -17,8 +17,9 @@
 - Route persistence through `ForgeTax.Platform.SaveService` instead of raw `PlayerPrefs` so WeChat MiniGame (`wx.setStorageSync`) and Android stay consistent.
 
 ## Dual-Platform & Release Rules
-- Keep `UNITY_WEBGL || WEIXINMINIGAME` strictly free of Android auto-updater UI, update dots, and GitHub download links (`AppUpdateManager.IsSupportedOnCurrentPlatform`).
-- Maintain `m_SupportsHDR: 0` on `unity-project/Assets/_Project/Settings/ForgeTax_URP_Asset.asset` (`WeChatLite` LDR for WebGL2 stability); `ForgeTax_URP_AppHigh.asset` may use HDR for Android.
+- Single source of truth: query `ForgeTax.Platform.PlatformFeatureFlags` (documented in `AGENTS.md` and `docs/platform_architecture.md`) — do not scatter ad-hoc `#if UNITY_WEBGL` / `#if WEIXINMINIGAME` checks in UI or gameplay scripts.
+- **WeChat MiniGame (`WeChatLite`)**: Pure single-player ONLY — zero Co-op buttons/bridges (`SupportsCoopMultiplayer = false`), zero local host/LAN discovery, zero Android auto-updater UI or GitHub links (`SupportsAppAutoUpdate = false`), locked to `m_SupportsHDR: 0` (`ForgeTax_URP_Asset.asset`).
+- **Android App (`AppHigh`)**: Full feature set — 2–4p Co-op, in-app Dual-Stack IPv6+IPv4 host & UDP `8788` LAN discovery, GitHub Releases auto-update, HDR/4xMSAA/Anisotropic graphics.
 - Preserve in-game CADPA `8+` age-rating notice and `隐私保护指引` access on `MainMenuOverlay`, `MenuModal`, and `SettingsOverlay`.
 - Always run before committing:
   1. `node test-engine.js` (must pass 9/9)

@@ -567,6 +567,7 @@ namespace ForgeTax.UI
 
         public void OpenCoopLobbyOverlay()
         {
+            if (!ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer) return;
             EnsureRuntimeUi();
             if (_coopLobbyOverlay == null) _coopLobbyOverlay = CoopLobbyOverlay.EnsureOn(this);
             _coopLobbyOverlay.OnClosed = OnCodexOverlayClosed;
@@ -991,7 +992,10 @@ namespace ForgeTax.UI
             WireMainMenuCallbacks();
             _codexOverlay = SwordCodexOverlay.EnsureOn(this);
             _codexOverlay.OnClosed = OnCodexOverlayClosed;
-            _coopHudOverlay = CoopHudOverlay.EnsureOn(this);
+            if (ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer)
+            {
+                _coopHudOverlay = CoopHudOverlay.EnsureOn(this);
+            }
             _relicPanelOverlay = RelicPanelOverlay.EnsureOn(this);
             _relicPanelOverlay.OnClosed = OnRelicPanelClosed;
             if (_controller != null) _relicPanelOverlay.Bind(_controller);
@@ -1328,14 +1332,22 @@ namespace ForgeTax.UI
             Button relicCodexBtn = CreateMenuRowButton(codexRow.transform, "MenuRelicCodexBtn", ForgeUiText.RelicCodex, font, SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, 18, false);
             relicCodexBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenRelicCodexFromMenu(); });
 
-            // 3. Settings & Co-op row (48px)
-            GameObject utilRow = CreateHorizontalMenuRow("MenuSettingsCoopRow", stackGo.transform, 48f, 12f);
-            Button settingsBtn = CreateMenuRowButton(utilRow.transform, "MenuSettingsBtn_v31", ForgeUiText.Settings, font,
-                new Color(0.24f, 0.17f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 18, true);
+            // 3. Settings (& Co-op on Android/Desktop; pure single-player Settings on WeChat)
+            Transform settingsParent = stackGo.transform;
+            if (ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer)
+            {
+                settingsParent = CreateHorizontalMenuRow("MenuSettingsCoopRow", stackGo.transform, 48f, 12f).transform;
+            }
+            Button settingsBtn = CreateMenuRowButton(settingsParent, "MenuSettingsBtn_v31", ForgeUiText.Settings, font,
+                new Color(0.24f, 0.17f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 18, true,
+                ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer ? 0f : 48f);
             settingsBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenSettingsOverlay(0); });
-            Button coopBtn = CreateMenuRowButton(utilRow.transform, "MenuCoopBtn", "多人共锻", font,
-                new Color(0.18f, 0.14f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 18, true);
-            coopBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenCoopLobbyOverlay(); });
+            if (ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer)
+            {
+                Button coopBtn = CreateMenuRowButton(settingsParent, "MenuCoopBtn", "多人共锻", font,
+                    new Color(0.18f, 0.14f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 18, true);
+                coopBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenCoopLobbyOverlay(); });
+            }
             if (ForgeTax.Platform.AppUpdateManager.IsSupportedOnCurrentPlatform)
             {
                 _menuSettingsUpdateDot = new GameObject("SettingsUpdateDot", typeof(RectTransform), typeof(Image));

@@ -45,17 +45,7 @@ namespace ForgeTax.Platform
         public const string ReleasesPageUrl = "https://github.com/zhengziyi0117/forgetax/releases";
         public const string ApkProviderAuthority = "com.forgetax.blacksmith.apkprovider";
 
-        public static bool IsSupportedOnCurrentPlatform
-        {
-            get
-            {
-#if UNITY_WEBGL || WEIXINMINIGAME
-                return false;
-#else
-                return true;
-#endif
-            }
-        }
+        public static bool IsSupportedOnCurrentPlatform => PlatformFeatureFlags.SupportsAppAutoUpdate;
 
         public static AppUpdateManager Instance { get; private set; }
 

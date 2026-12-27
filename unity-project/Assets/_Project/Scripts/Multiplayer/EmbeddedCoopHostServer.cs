@@ -22,17 +22,7 @@ namespace ForgeTax.Multiplayer
     /// </summary>
     public sealed class EmbeddedCoopHostServer : MonoBehaviour
     {
-        public static bool IsSupportedOnCurrentPlatform
-        {
-            get
-            {
-#if UNITY_WEBGL && !UNITY_EDITOR
-                return false;
-#else
-                return true;
-#endif
-            }
-        }
+        public static bool IsSupportedOnCurrentPlatform => ForgeTax.Platform.PlatformFeatureFlags.SupportsLocalHostAndIpv6;
 
         public static EmbeddedCoopHostServer Instance { get; private set; }
 

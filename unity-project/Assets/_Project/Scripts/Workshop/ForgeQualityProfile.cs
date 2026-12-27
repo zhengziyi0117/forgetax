@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
+using ForgeTax.Platform;
 
 namespace ForgeTax.Workshop
 {
@@ -40,12 +41,12 @@ namespace ForgeTax.Workshop
 
         public static ForgeVisualProfile GetPlatformDefaultProfile()
         {
+            if (!PlatformFeatureFlags.SupportsHighFidelityProfile)
+                return ForgeVisualProfile.WeChatLite;
 #if FORGETAX_FORCE_WECHAT_LITE
             return ForgeVisualProfile.WeChatLite;
 #elif FORGETAX_APP_HIGH
             return ForgeVisualProfile.AppHigh;
-#elif (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
-            return ForgeVisualProfile.WeChatLite;
 #else
             return ForgeVisualProfile.AppHigh;
 #endif
@@ -61,12 +62,14 @@ namespace ForgeTax.Workshop
             _initialized = true;
 
             _litePipeline = QualitySettings.renderPipeline != null ? QualitySettings.renderPipeline : GraphicsSettings.defaultRenderPipeline;
-            _highPipeline = Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh");
+            _highPipeline = PlatformFeatureFlags.SupportsHighFidelityProfile
+                ? Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh")
+                : null;
 
             ForgeVisualProfile target = GetPlatformDefaultProfile();
-            if (PlayerPrefs.HasKey(PrefsKey))
+            if (PlatformFeatureFlags.SupportsHighFidelityProfile)
             {
-                int saved = PlayerPrefs.GetInt(PrefsKey, (int)target);
+                int saved = SaveService.GetInt(PrefsKey, (int)target);
                 if (saved == (int)ForgeVisualProfile.WeChatLite || saved == (int)ForgeVisualProfile.AppHigh)
                 {
                     target = (ForgeVisualProfile)saved;
@@ -87,24 +90,31 @@ namespace ForgeTax.Workshop
 
         public static void ApplyProfile(ForgeVisualProfile profile, bool savePref = false)
         {
+            if (!PlatformFeatureFlags.SupportsHighFidelityProfile)
+            {
+                // Hard lock WeChat MiniGame to WeChatLite LDR so WebGL2 never hits HDR FBO failures.
+                profile = ForgeVisualProfile.WeChatLite;
+            }
+
             if (!_initialized)
             {
                 _initialized = true;
                 _litePipeline = QualitySettings.renderPipeline != null ? QualitySettings.renderPipeline : GraphicsSettings.defaultRenderPipeline;
-                _highPipeline = Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh");
+                _highPipeline = PlatformFeatureFlags.SupportsHighFidelityProfile
+                    ? Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh")
+                    : null;
             }
 
             _current = profile;
-            bool isHigh = profile == ForgeVisualProfile.AppHigh;
+            bool isHigh = profile == ForgeVisualProfile.AppHigh && PlatformFeatureFlags.SupportsHighFidelityProfile;
 
-            if (savePref)
+            if (savePref && PlatformFeatureFlags.SupportsHighFidelityProfile)
             {
                 try
                 {
-                    PlayerPrefs.SetInt(PrefsKey, (int)profile);
-                    PlayerPrefs.Save();
+                    SaveService.SetInt(PrefsKey, (int)profile);
                 }
-                catch { /* Ignore PlayerPrefs error */ }
+                catch { /* Ignore storage error */ }
             }
 
             RenderPipelineAsset targetPipeline = isHigh
@@ -113,6 +123,22 @@ namespace ForgeTax.Workshop
             if (targetPipeline != null && QualitySettings.renderPipeline != targetPipeline)
             {
                 QualitySettings.renderPipeline = targetPipeline;
+            }
+
+            if (isHigh)
+            {
+                QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+                QualitySettings.lodBias = 1.5f;
+                QualitySettings.pixelLightCount = 8;
+                QualitySettings.softParticles = true;
+                QualitySettings.antiAliasing = 4;
+            }
+            else
+            {
+                QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+                QualitySettings.lodBias = 1.0f;
+                QualitySettings.pixelLightCount = 4;
+                QualitySettings.softParticles = false;
             }
 
             QualitySettings.vSyncCount = 0;
