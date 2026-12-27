@@ -202,6 +202,23 @@ namespace ForgeTax.UI
                 }
             }
 
+            // Compliance footer buttons anchored at the bottom of the left TabRail
+            Button ageBtn = CreateBrassButton(rail.transform, "RailAgeRatingBtn", "适龄提示 (8+)",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 74f), new Vector2(188f, 36f), CardBg, new Color(Brass.r, Brass.g, Brass.b, 0.55f));
+            ageBtn.onClick.AddListener(() =>
+            {
+                Hide();
+                if (MinimalHudController.Instance != null) MinimalHudController.Instance.OpenAgeRatingOverlay();
+            });
+
+            Button privacyBtn = CreateBrassButton(rail.transform, "RailPrivacyBtn", "隐私保护指引",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(188f, 36f), CardBg, new Color(Brass.r, Brass.g, Brass.b, 0.55f));
+            privacyBtn.onClick.AddListener(() =>
+            {
+                Hide();
+                if (MinimalHudController.Instance != null) MinimalHudController.Instance.OpenPrivacyPolicyOverlay();
+            });
+
             // Right content root
             GameObject content = CreateRect("ContentRoot", card.transform, new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
             RectTransform cRt = content.GetComponent<RectTransform>();

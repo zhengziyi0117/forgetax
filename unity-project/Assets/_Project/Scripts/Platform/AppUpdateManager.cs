@@ -41,8 +41,8 @@ namespace ForgeTax.Platform
     /// </summary>
     public sealed class AppUpdateManager : MonoBehaviour
     {
-        public const string ReleasesApiUrl = "https://api.github.com/repos/zhengziyi0117/tiejiang-zaojianpu/releases?per_page=6";
-        public const string ReleasesPageUrl = "https://github.com/zhengziyi0117/tiejiang-zaojianpu/releases";
+        public const string ReleasesApiUrl = "https://api.github.com/repos/zhengziyi0117/forgetax/releases?per_page=6";
+        public const string ReleasesPageUrl = "https://github.com/zhengziyi0117/forgetax/releases";
         public const string ApkProviderAuthority = "com.forgetax.blacksmith.apkprovider";
 
         public static bool IsSupportedOnCurrentPlatform

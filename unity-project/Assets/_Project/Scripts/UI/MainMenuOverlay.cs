@@ -35,6 +35,8 @@ namespace ForgeTax.UI
         public Action OnOpenCodex;
         public Action OnOpenRelicCodex;
         public Action OnOpenSettings;
+        public Action OnOpenAgeRating;
+        public Action OnOpenPrivacyPolicy;
 
         public bool IsOpen => _root != null && _root.activeSelf;
 
@@ -211,8 +213,81 @@ namespace ForgeTax.UI
             _settingsBadge.text = "v" + Application.version;
             settingsBtn.onClick.AddListener(() => OnOpenSettings?.Invoke());
 
+            BuildComplianceCorner(font);
             BuildConfirmDialog(font);
             _root.SetActive(false);
+        }
+
+        private void BuildComplianceCorner(Font font)
+        {
+            GameObject cluster = CreateRect("ComplianceCorner", _root.transform,
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-32f, 24f), new Vector2(224f, 76f), new Vector2(1f, 0f));
+            HorizontalLayoutGroup hlg = cluster.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 12f;
+            hlg.childAlignment = TextAnchor.LowerRight;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = false;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            // Privacy policy pill button
+            GameObject privGo = new GameObject("PrivacyPolicyBtn", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button), typeof(LayoutElement));
+            privGo.transform.SetParent(cluster.transform, false);
+            LayoutElement pLe = privGo.GetComponent<LayoutElement>();
+            pLe.preferredWidth = 134f;
+            pLe.minWidth = 120f;
+            pLe.preferredHeight = 42f;
+            pLe.minHeight = 42f;
+            Image pBg = privGo.GetComponent<Image>();
+            pBg.color = new Color(0.10f, 0.085f, 0.072f, 0.88f);
+            Outline pOl = privGo.GetComponent<Outline>();
+            pOl.effectColor = new Color(Brass.r, Brass.g, Brass.b, 0.72f);
+            pOl.effectDistance = new Vector2(1.5f, -1.5f);
+            Button pBtn = privGo.GetComponent<Button>();
+            pBtn.targetGraphic = pBg;
+            privGo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
+            pBtn.onClick.AddListener(() => OnOpenPrivacyPolicy?.Invoke());
+            Text pTxt = AddText(privGo.transform, "Label", "隐私保护指引", font, 14, TextAnchor.MiddleCenter, Parchment);
+            RectTransform pRt = pTxt.rectTransform;
+            pRt.offsetMin = new Vector2(8f, 2f);
+            pRt.offsetMax = new Vector2(-8f, -2f);
+            pTxt.resizeTextForBestFit = true;
+            pTxt.resizeTextMinSize = 12;
+            pTxt.resizeTextMaxSize = 14;
+
+            // CADPA 8+ emerald badge button
+            GameObject ageGo = new GameObject("CadpaAgeBadgeBtn", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button), typeof(LayoutElement));
+            ageGo.transform.SetParent(cluster.transform, false);
+            LayoutElement aLe = ageGo.GetComponent<LayoutElement>();
+            aLe.preferredWidth = 76f;
+            aLe.minWidth = 76f;
+            aLe.preferredHeight = 72f;
+            aLe.minHeight = 72f;
+            Image aBg = ageGo.GetComponent<Image>();
+            aBg.color = new Color(0.118f, 0.518f, 0.286f, 0.96f);
+            Outline aOl = ageGo.GetComponent<Outline>();
+            aOl.effectColor = new Color(0.322f, 0.745f, 0.502f, 1f);
+            aOl.effectDistance = new Vector2(2f, -2f);
+            Button aBtn = ageGo.GetComponent<Button>();
+            aBtn.targetGraphic = aBg;
+            ageGo.AddComponent<ButtonPressFeedback>().pressedScale = 0.94f;
+            aBtn.onClick.AddListener(() => OnOpenAgeRating?.Invoke());
+
+            Text aTop = AddText(ageGo.transform, "AgeText", "8+", font, 28, TextAnchor.MiddleCenter, Color.white);
+            aTop.fontStyle = FontStyle.Bold;
+            RectTransform atRt = aTop.rectTransform;
+            atRt.anchorMin = new Vector2(0f, 0.30f);
+            atRt.anchorMax = new Vector2(1f, 0.95f);
+            atRt.offsetMin = Vector2.zero;
+            atRt.offsetMax = Vector2.zero;
+
+            Text aSub = AddText(ageGo.transform, "AgeSub", "适龄提示", font, 12, TextAnchor.MiddleCenter, new Color(0.92f, 1f, 0.94f, 1f));
+            aSub.fontStyle = FontStyle.Bold;
+            RectTransform asRt = aSub.rectTransform;
+            asRt.anchorMin = new Vector2(0f, 0.05f);
+            asRt.anchorMax = new Vector2(1f, 0.34f);
+            asRt.offsetMin = Vector2.zero;
+            asRt.offsetMax = Vector2.zero;
         }
 
         private void BuildConfirmDialog(Font font)

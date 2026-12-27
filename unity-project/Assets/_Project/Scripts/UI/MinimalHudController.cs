@@ -238,7 +238,8 @@ namespace ForgeTax.UI
             (_mainMenuOverlay != null && _mainMenuOverlay.IsOpen)
             || (_codexOverlay != null && _codexOverlay.IsOpen)
             || (_relicCodexOverlay != null && _relicCodexOverlay.IsOpen)
-            || (_settingsOverlay != null && _settingsOverlay.IsOpen);
+            || (_settingsOverlay != null && _settingsOverlay.IsOpen)
+            || (_complianceOverlay != null && _complianceOverlay.IsOpen);
         public bool IsCrosshairHoverActive => _crosshairHoverActive;
         public string CurrentHoverPromptText => aimPromptRoot != null && aimPromptRoot.activeSelf && aimPromptText != null ? aimPromptText.text : string.Empty;
 
@@ -275,8 +276,12 @@ namespace ForgeTax.UI
         private SwordCodexOverlay _codexOverlay;
         private RelicCodexOverlay _relicCodexOverlay;
         private SettingsOverlay _settingsOverlay;
+        private ComplianceOverlay _complianceOverlay;
         private RelicPanelOverlay _relicPanelOverlay;
         private GameObject _menuUpdateDot;
+        private GameObject _menuSettingsUpdateDot;
+        private Text _menuStatusSubtitle;
+        private Image _menuRestartBg;
         private bool _notifiedUpdateToast;
         private bool _subscribedUpdateMgr;
         private Button _dropButton;
@@ -316,7 +321,7 @@ namespace ForgeTax.UI
         private void Awake()
         {
             Instance = this;
-            AudioMuted = PlayerPrefs.GetInt(AudioMutedPrefsKey, 0) == 1;
+            AudioMuted = ForgeTax.Platform.SaveService.GetInt(AudioMutedPrefsKey, 0) == 1;
             if (crosshairDotSprite == null && crosshairImage != null)
             {
                 crosshairDotSprite = crosshairImage.sprite;
@@ -353,11 +358,13 @@ namespace ForgeTax.UI
             if (!ForgeTax.Platform.AppUpdateManager.IsSupportedOnCurrentPlatform)
             {
                 if (_menuUpdateDot != null) _menuUpdateDot.SetActive(false);
+                if (_menuSettingsUpdateDot != null) _menuSettingsUpdateDot.SetActive(false);
                 return;
             }
             var mgr = ForgeTax.Platform.AppUpdateManager.Instance;
             bool hasUpd = mgr != null && mgr.HasUpdateAvailable;
             if (_menuUpdateDot != null) _menuUpdateDot.SetActive(hasUpd);
+            if (_menuSettingsUpdateDot != null) _menuSettingsUpdateDot.SetActive(hasUpd);
             if (_mainMenuOverlay != null) _mainMenuOverlay.RefreshUpdateBadge(hasUpd, mgr?.LatestInfo?.TagName);
             if (hasUpd && !_notifiedUpdateToast && mgr.LatestInfo != null)
             {
@@ -550,6 +557,28 @@ namespace ForgeTax.UI
             _mainMenuOverlay.OnOpenCodex = OpenCodexFromMenu;
             _mainMenuOverlay.OnOpenRelicCodex = OpenRelicCodexFromMenu;
             _mainMenuOverlay.OnOpenSettings = () => OpenSettingsOverlay(0);
+            _mainMenuOverlay.OnOpenAgeRating = OpenAgeRatingOverlay;
+            _mainMenuOverlay.OnOpenPrivacyPolicy = OpenPrivacyPolicyOverlay;
+        }
+
+        public void OpenAgeRatingOverlay()
+        {
+            EnsureRuntimeUi();
+            if (_complianceOverlay == null) _complianceOverlay = ComplianceOverlay.EnsureOn(this);
+            _complianceOverlay.OnClosed = OnCodexOverlayClosed;
+            _complianceOverlay.ShowAgeRating();
+            ApplyTitleScreenHudVisibility();
+            if (_controller != null) _controller.RefreshAll();
+        }
+
+        public void OpenPrivacyPolicyOverlay()
+        {
+            EnsureRuntimeUi();
+            if (_complianceOverlay == null) _complianceOverlay = ComplianceOverlay.EnsureOn(this);
+            _complianceOverlay.OnClosed = OnCodexOverlayClosed;
+            _complianceOverlay.ShowPrivacyPolicy();
+            ApplyTitleScreenHudVisibility();
+            if (_controller != null) _controller.RefreshAll();
         }
 
         public void OpenSettingsOverlay(int initialTab = 0)
@@ -931,6 +960,9 @@ namespace ForgeTax.UI
             RestyleObjectiveGuideBanner();
             EnsureRelicStripHitTarget();
             EnsureReturnToMainMenuButton();
+            ApplyForgeThemeToSceneModal(shatterRescuePanel);
+            ApplyForgeThemeToSceneModal(bossPanel);
+            ApplyForgeThemeToSceneModal(endRunPanel);
             StyleWorkshopActionButtons();
 
             _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
@@ -1066,125 +1098,289 @@ namespace ForgeTax.UI
         {
             if (_returnToMenuButton != null || menuPanel == null) return;
 
+            Font font = ForgeFontProvider.GetFont();
+            Color panelBg = new Color(0.088f, 0.074f, 0.066f, 0.98f);
+            Color headerBg = new Color(0.066f, 0.056f, 0.050f, 0.98f);
+            Color brass = new Color(0.77f, 0.60f, 0.29f, 1f);
+            Color crimson = new Color(0.725f, 0.11f, 0.11f, 1f);
+            Color parchment = new Color(0.96f, 0.91f, 0.84f, 1f);
+            Color muted = new Color(0.70f, 0.64f, 0.56f, 1f);
+            Color dangerFill = new Color(0.26f, 0.10f, 0.09f, 0.96f);
+            Color dangerBorder = new Color(0.70f, 0.28f, 0.24f, 1f);
+
+            // Consistent dark scrim on backdrop
+            Image scrimImg = menuPanel.GetComponent<Image>();
+            if (scrimImg != null)
+            {
+                scrimImg.color = new Color(0.03f, 0.025f, 0.022f, 0.78f);
+                scrimImg.raycastTarget = true;
+            }
+
             Transform cardBgTf = menuPanel.transform.Find("ModalCardBg");
             Transform modalParent = cardBgTf != null ? cardBgTf : menuPanel.transform;
+
+            // Search both ModalCardBg and backdrop to fix legacy ModalTitle parent bug.
+            Transform titleTf = cardBgTf != null ? cardBgTf.Find("ModalTitle") : null;
+            if (titleTf == null) titleTf = menuPanel.transform.Find("ModalTitle");
+
             if (cardBgTf != null)
             {
                 RectTransform cardRt = cardBgTf.GetComponent<RectTransform>();
-                if (cardRt != null) cardRt.sizeDelta = new Vector2(460f, 490f);
-                Transform titleTf = cardBgTf.Find("ModalTitle");
-                if (titleTf != null)
+                if (cardRt != null) cardRt.sizeDelta = new Vector2(520f, 540f);
+                Image cardImg = cardBgTf.GetComponent<Image>();
+                if (cardImg != null)
                 {
-                    RectTransform titleRt = titleTf.GetComponent<RectTransform>();
-                    if (titleRt != null) titleRt.anchoredPosition = new Vector2(0f, 206f);
+                    cardImg.color = panelBg;
+                    cardImg.raycastTarget = true;
+                }
+                Outline cardOl = cardBgTf.GetComponent<Outline>();
+                if (cardOl == null) cardOl = cardBgTf.gameObject.AddComponent<Outline>();
+                cardOl.effectColor = brass;
+                cardOl.effectDistance = new Vector2(2f, -2f);
+            }
+
+            // Crimson forge top accent bar (4px)
+            if (modalParent.Find("TopAccent") == null)
+            {
+                GameObject topAccent = new GameObject("TopAccent", typeof(RectTransform), typeof(Image));
+                topAccent.transform.SetParent(modalParent, false);
+                RectTransform taRt = topAccent.GetComponent<RectTransform>();
+                taRt.anchorMin = new Vector2(0f, 1f);
+                taRt.anchorMax = new Vector2(1f, 1f);
+                taRt.pivot = new Vector2(0.5f, 1f);
+                taRt.anchoredPosition = Vector2.zero;
+                taRt.sizeDelta = new Vector2(0f, 4f);
+                Image taImg = topAccent.GetComponent<Image>();
+                taImg.color = crimson;
+                taImg.raycastTarget = false;
+            }
+
+            // Header bar (72px) containing title, live run status subtitle, and version pill
+            GameObject headerGo;
+            Transform existingHeader = modalParent.Find("MenuHeaderBar");
+            if (existingHeader != null)
+            {
+                headerGo = existingHeader.gameObject;
+            }
+            else
+            {
+                headerGo = new GameObject("MenuHeaderBar", typeof(RectTransform), typeof(Image));
+                headerGo.transform.SetParent(modalParent, false);
+                RectTransform hRt = headerGo.GetComponent<RectTransform>();
+                hRt.anchorMin = new Vector2(0f, 1f);
+                hRt.anchorMax = new Vector2(1f, 1f);
+                hRt.pivot = new Vector2(0.5f, 1f);
+                hRt.anchoredPosition = new Vector2(0f, -4f);
+                hRt.sizeDelta = new Vector2(0f, 72f);
+                Image hImg = headerGo.GetComponent<Image>();
+                hImg.color = headerBg;
+                hImg.raycastTarget = false;
+            }
+
+            if (titleTf != null)
+            {
+                titleTf.SetParent(headerGo.transform, false);
+                RectTransform tRt = titleTf.GetComponent<RectTransform>();
+                if (tRt != null)
+                {
+                    tRt.anchorMin = new Vector2(0f, 0.5f);
+                    tRt.anchorMax = new Vector2(1f, 1f);
+                    tRt.pivot = new Vector2(0f, 1f);
+                    tRt.offsetMin = new Vector2(26f, 0f);
+                    tRt.offsetMax = new Vector2(-128f, -8f);
+                }
+                Text tTxt = titleTf.GetComponent<Text>();
+                if (tTxt != null)
+                {
+                    tTxt.font = font;
+                    tTxt.text = "工坊暂停";
+                    tTxt.fontSize = 26;
+                    tTxt.fontStyle = FontStyle.Bold;
+                    tTxt.alignment = TextAnchor.MiddleLeft;
+                    tTxt.color = parchment;
+                    tTxt.raycastTarget = false;
+                    tTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    tTxt.verticalOverflow = VerticalWrapMode.Truncate;
+                    tTxt.resizeTextForBestFit = true;
+                    tTxt.resizeTextMinSize = 18;
+                    tTxt.resizeTextMaxSize = 26;
                 }
             }
             else
             {
-                Transform titleTf = menuPanel.transform.Find("ModalTitle");
-                if (titleTf != null)
-                {
-                    RectTransform titleRt = titleTf.GetComponent<RectTransform>();
-                    if (titleRt != null) titleRt.anchoredPosition = new Vector2(0f, 206f);
-                }
+                GameObject newTitle = new GameObject("ModalTitle", typeof(RectTransform), typeof(Text));
+                newTitle.transform.SetParent(headerGo.transform, false);
+                RectTransform tRt = newTitle.GetComponent<RectTransform>();
+                tRt.anchorMin = new Vector2(0f, 0.5f);
+                tRt.anchorMax = new Vector2(1f, 1f);
+                tRt.offsetMin = new Vector2(26f, 0f);
+                tRt.offsetMax = new Vector2(-128f, -8f);
+                Text tTxt = newTitle.GetComponent<Text>();
+                tTxt.font = font;
+                tTxt.text = "工坊暂停";
+                tTxt.fontSize = 26;
+                tTxt.fontStyle = FontStyle.Bold;
+                tTxt.alignment = TextAnchor.MiddleLeft;
+                tTxt.color = parchment;
+                tTxt.raycastTarget = false;
             }
 
-            // Re-parent buttons cleanly inside ModalCardBg and stack evenly (56px step, 46px height).
-            if (menuRestartButton != null)
-            {
-                RectTransform rt = menuRestartButton.GetComponent<RectTransform>();
-                if (rt != null)
-                {
-                    if (rt.parent != modalParent) rt.SetParent(modalParent, false);
-                    rt.anchoredPosition = new Vector2(0f, 142f);
-                    rt.sizeDelta = new Vector2(320f, 46f);
-                }
-            }
-            if (menuAudioToggleButton != null)
-            {
-                RectTransform rt = menuAudioToggleButton.GetComponent<RectTransform>();
-                if (rt != null)
-                {
-                    if (rt.parent != modalParent) rt.SetParent(modalParent, false);
-                    rt.anchoredPosition = new Vector2(0f, 86f);
-                    rt.sizeDelta = new Vector2(320f, 46f);
-                }
-            }
+            // Live run status subtitle
+            GameObject subGo = new GameObject("MenuStatusSubtitle", typeof(RectTransform), typeof(Text));
+            subGo.transform.SetParent(headerGo.transform, false);
+            RectTransform subRt = subGo.GetComponent<RectTransform>();
+            subRt.anchorMin = new Vector2(0f, 0f);
+            subRt.anchorMax = new Vector2(1f, 0.5f);
+            subRt.offsetMin = new Vector2(26f, 8f);
+            subRt.offsetMax = new Vector2(-128f, 2f);
+            _menuStatusSubtitle = subGo.GetComponent<Text>();
+            _menuStatusSubtitle.font = font;
+            _menuStatusSubtitle.fontSize = 14;
+            _menuStatusSubtitle.alignment = TextAnchor.MiddleLeft;
+            _menuStatusSubtitle.color = muted;
+            _menuStatusSubtitle.text = "铸剑纳贡进行中";
+            _menuStatusSubtitle.raycastTarget = false;
+            _menuStatusSubtitle.resizeTextForBestFit = true;
+            _menuStatusSubtitle.resizeTextMinSize = 11;
+            _menuStatusSubtitle.resizeTextMaxSize = 14;
+
+            // Right-aligned version pill
+            GameObject verPill = new GameObject("VersionPill", typeof(RectTransform), typeof(Image), typeof(Outline));
+            verPill.transform.SetParent(headerGo.transform, false);
+            RectTransform vpRt = verPill.GetComponent<RectTransform>();
+            vpRt.anchorMin = new Vector2(1f, 0.5f);
+            vpRt.anchorMax = new Vector2(1f, 0.5f);
+            vpRt.pivot = new Vector2(1f, 0.5f);
+            vpRt.anchoredPosition = new Vector2(-24f, 0f);
+            vpRt.sizeDelta = new Vector2(88f, 28f);
+            Image vpImg = verPill.GetComponent<Image>();
+            vpImg.color = new Color(0.20f, 0.14f, 0.08f, 0.96f);
+            vpImg.raycastTarget = false;
+            Outline vpOl = verPill.GetComponent<Outline>();
+            vpOl.effectColor = brass;
+            vpOl.effectDistance = new Vector2(1f, -1f);
+            GameObject vpLblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            vpLblGo.transform.SetParent(verPill.transform, false);
+            RectTransform vpLblRt = vpLblGo.GetComponent<RectTransform>();
+            vpLblRt.anchorMin = Vector2.zero; vpLblRt.anchorMax = Vector2.one;
+            vpLblRt.offsetMin = new Vector2(4f, 0f); vpLblRt.offsetMax = new Vector2(-4f, 0f);
+            Text vpTxt = vpLblGo.GetComponent<Text>();
+            vpTxt.font = font;
+            vpTxt.fontSize = 13;
+            vpTxt.alignment = TextAnchor.MiddleCenter;
+            vpTxt.color = PrimaryForgeHighlight;
+            vpTxt.text = "v" + Application.version;
+            vpTxt.raycastTarget = false;
+
+            // VerticalLayoutGroup stack for all pause menu actions (zero overlap guarantee)
+            GameObject stackGo = new GameObject("MenuBodyStack", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            stackGo.transform.SetParent(modalParent, false);
+            RectTransform stackRt = stackGo.GetComponent<RectTransform>();
+            stackRt.anchorMin = Vector2.zero;
+            stackRt.anchorMax = Vector2.one;
+            stackRt.offsetMin = new Vector2(28f, 18f);
+            stackRt.offsetMax = new Vector2(-28f, -88f);
+            VerticalLayoutGroup vlg = stackGo.GetComponent<VerticalLayoutGroup>();
+            vlg.spacing = 12f;
+            vlg.childAlignment = TextAnchor.UpperCenter;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            // 1. Primary CTA: 继续锻造 (54px)
             if (menuCloseButton != null)
             {
-                RectTransform rt = menuCloseButton.GetComponent<RectTransform>();
-                if (rt != null)
+                menuCloseButton.transform.SetParent(stackGo.transform, false);
+                LayoutElement le = menuCloseButton.GetComponent<LayoutElement>() ?? menuCloseButton.gameObject.AddComponent<LayoutElement>();
+                le.preferredHeight = 54f;
+                le.minHeight = 54f;
+                StyleMenuButton(menuCloseButton, font, PrimaryForgeFill, PrimaryForgeBorder, PrimaryForgeText, "继续锻造", 22, true, true);
+            }
+
+            // 2. Quick Codex row: 剑图鉴 | 遗物图鉴 (48px)
+            GameObject codexRow = CreateHorizontalMenuRow("MenuCodexRow", stackGo.transform, 48f, 12f);
+            Button swordCodexBtn = CreateMenuRowButton(codexRow.transform, "MenuSwordCodexBtn", ForgeUiText.SwordCodex, font, SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, 18, false);
+            swordCodexBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenCodexFromMenu(); });
+            Button relicCodexBtn = CreateMenuRowButton(codexRow.transform, "MenuRelicCodexBtn", ForgeUiText.RelicCodex, font, SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, 18, false);
+            relicCodexBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenRelicCodexFromMenu(); });
+
+            // 3. Full-width Settings button (48px) with Android update dot
+            Button settingsBtn = CreateMenuRowButton(stackGo.transform, "MenuSettingsBtn_v31", ForgeUiText.Settings, font,
+                new Color(0.24f, 0.17f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 19, true, 48f);
+            settingsBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenSettingsOverlay(0); });
+            if (ForgeTax.Platform.AppUpdateManager.IsSupportedOnCurrentPlatform)
+            {
+                _menuSettingsUpdateDot = new GameObject("SettingsUpdateDot", typeof(RectTransform), typeof(Image));
+                _menuSettingsUpdateDot.transform.SetParent(settingsBtn.transform, false);
+                RectTransform sdrt = _menuSettingsUpdateDot.GetComponent<RectTransform>();
+                sdrt.anchorMin = sdrt.anchorMax = new Vector2(1f, 0.5f);
+                sdrt.pivot = new Vector2(1f, 0.5f);
+                sdrt.anchoredPosition = new Vector2(-16f, 0f);
+                sdrt.sizeDelta = new Vector2(10f, 10f);
+                Image sdImg = _menuSettingsUpdateDot.GetComponent<Image>();
+                sdImg.color = new Color(1.0f, 0.72f, 0.22f, 1f);
+                sdImg.raycastTarget = false;
+                _menuSettingsUpdateDot.SetActive(false);
+            }
+
+            // 4. Full-width Audio toggle button (48px)
+            if (menuAudioToggleButton != null)
+            {
+                menuAudioToggleButton.transform.SetParent(stackGo.transform, false);
+                LayoutElement le = menuAudioToggleButton.GetComponent<LayoutElement>() ?? menuAudioToggleButton.gameObject.AddComponent<LayoutElement>();
+                le.preferredHeight = 48f;
+                le.minHeight = 48f;
+                StyleMenuButton(menuAudioToggleButton, font, SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, null, 18, false, false);
+                if (menuAudioToggleLabel == null) menuAudioToggleLabel = menuAudioToggleButton.GetComponentInChildren<Text>(true);
+            }
+
+            // 5. Subtle brass divider
+            GameObject divGo = new GameObject("MenuDivider", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            divGo.transform.SetParent(stackGo.transform, false);
+            Image divImg = divGo.GetComponent<Image>();
+            divImg.color = new Color(brass.r, brass.g, brass.b, 0.35f);
+            divImg.raycastTarget = false;
+            LayoutElement divLe = divGo.GetComponent<LayoutElement>();
+            divLe.preferredHeight = 1.5f;
+            divLe.minHeight = 1.5f;
+
+            // 6. Danger / exit row: 重新开始本局 | 返回主界面 (46px)
+            GameObject dangerRow = CreateHorizontalMenuRow("MenuDangerRow", stackGo.transform, 46f, 12f);
+            if (menuRestartButton != null)
+            {
+                menuRestartButton.transform.SetParent(dangerRow.transform, false);
+                LayoutElement le = menuRestartButton.GetComponent<LayoutElement>() ?? menuRestartButton.gameObject.AddComponent<LayoutElement>();
+                le.preferredHeight = 46f;
+                le.minHeight = 46f;
+                le.flexibleWidth = 1f;
+                StyleMenuButton(menuRestartButton, font, dangerFill, dangerBorder, new Color(0.99f, 0.88f, 0.86f, 1f), "重新开始本局", 17, false, false);
+                _menuRestartBg = menuRestartButton.GetComponent<Image>();
+                if (menuRestartLabel == null) menuRestartLabel = menuRestartButton.GetComponentInChildren<Text>(true);
+                if (menuRestartLabel != null)
                 {
-                    if (rt.parent != modalParent) rt.SetParent(modalParent, false);
-                    rt.anchoredPosition = new Vector2(0f, -150f);
-                    rt.sizeDelta = new Vector2(240f, 46f);
+                    menuRestartLabel.resizeTextMinSize = 12;
+                    menuRestartLabel.resizeTextMaxSize = 17;
                 }
             }
-
-            Font font = ForgeFontProvider.GetFont();
-
-            // Split Codex row: 剑图鉴 + 遗物图鉴 at Y = +30
-            if (modalParent.Find("MenuSwordCodexBtn") == null)
+            _returnToMenuButton = CreateMenuRowButton(dangerRow.transform, "MenuReturnMainBtn", ForgeUiText.ReturnToMainMenu, font,
+                SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, 17, false);
+            _returnToMenuButton.onClick.AddListener(() =>
             {
-                GameObject sgo = new GameObject("MenuSwordCodexBtn", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
-                sgo.transform.SetParent(modalParent, false);
-                RectTransform srt = sgo.GetComponent<RectTransform>();
-                srt.anchorMin = srt.anchorMax = srt.pivot = new Vector2(0.5f, 0.5f);
-                srt.anchoredPosition = new Vector2(-83f, 30f);
-                srt.sizeDelta = new Vector2(154f, 46f);
-                sgo.GetComponent<Image>().color = SecondaryForgeFill;
-                sgo.GetComponent<Outline>().effectColor = SecondaryForgeBorder;
-                sgo.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
-                sgo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
-                sgo.GetComponent<Button>().onClick.AddListener(() => { CloseMenuPanel(); OpenCodexFromMenu(); });
-                GameObject sl = new GameObject("Label", typeof(RectTransform), typeof(Text));
-                sl.transform.SetParent(sgo.transform, false);
-                RectTransform slrt = sl.GetComponent<RectTransform>();
-                slrt.anchorMin = Vector2.zero; slrt.anchorMax = Vector2.one; slrt.offsetMin = Vector2.zero; slrt.offsetMax = Vector2.zero;
-                Text stxt = sl.GetComponent<Text>();
-                stxt.font = font; stxt.fontSize = 18; stxt.alignment = TextAnchor.MiddleCenter; stxt.color = SecondaryForgeText; stxt.text = ForgeUiText.SwordCodex; stxt.raycastTarget = false;
-            }
-            if (modalParent.Find("MenuRelicCodexBtn") == null)
-            {
-                GameObject rgo = new GameObject("MenuRelicCodexBtn", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
-                rgo.transform.SetParent(modalParent, false);
-                RectTransform rrt = rgo.GetComponent<RectTransform>();
-                rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(0.5f, 0.5f);
-                rrt.anchoredPosition = new Vector2(83f, 30f);
-                rrt.sizeDelta = new Vector2(154f, 46f);
-                rgo.GetComponent<Image>().color = SecondaryForgeFill;
-                rgo.GetComponent<Outline>().effectColor = SecondaryForgeBorder;
-                rgo.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
-                rgo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
-                rgo.GetComponent<Button>().onClick.AddListener(() => { CloseMenuPanel(); OpenRelicCodexFromMenu(); });
-                GameObject rl = new GameObject("Label", typeof(RectTransform), typeof(Text));
-                rl.transform.SetParent(rgo.transform, false);
-                RectTransform rlrt = rl.GetComponent<RectTransform>();
-                rlrt.anchorMin = Vector2.zero; rlrt.anchorMax = Vector2.one; rlrt.offsetMin = Vector2.zero; rlrt.offsetMax = Vector2.zero;
-                Text rtxt = rl.GetComponent<Text>();
-                rtxt.font = font; rtxt.fontSize = 18; rtxt.alignment = TextAnchor.MiddleCenter; rtxt.color = SecondaryForgeText; rtxt.text = ForgeUiText.RelicCodex; rtxt.raycastTarget = false;
-            }
+                CloseMenuPanel();
+                ReturnToMainMenuRequested?.Invoke();
+            });
 
-            if (modalParent.Find("MenuSettingsBtn_v31") == null)
-            {
-                GameObject setGo = new GameObject("MenuSettingsBtn_v31", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
-                setGo.transform.SetParent(modalParent, false);
-                RectTransform stRt = setGo.GetComponent<RectTransform>();
-                stRt.anchorMin = stRt.anchorMax = stRt.pivot = new Vector2(0.5f, 0.5f);
-                stRt.anchoredPosition = new Vector2(0f, -26f);
-                stRt.sizeDelta = new Vector2(320f, 46f);
-                setGo.GetComponent<Image>().color = new Color(0.28f, 0.20f, 0.12f, 0.96f);
-                setGo.GetComponent<Outline>().effectColor = PrimaryForgeHighlight;
-                setGo.GetComponent<Outline>().effectDistance = new Vector2(1.5f, -1.5f);
-                setGo.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
-                setGo.GetComponent<Button>().onClick.AddListener(() => { CloseMenuPanel(); OpenSettingsOverlay(0); });
-                GameObject sl = new GameObject("Label", typeof(RectTransform), typeof(Text));
-                sl.transform.SetParent(setGo.transform, false);
-                RectTransform slrt = sl.GetComponent<RectTransform>();
-                slrt.anchorMin = Vector2.zero; slrt.anchorMax = Vector2.one; slrt.offsetMin = Vector2.zero; slrt.offsetMax = Vector2.zero;
-                Text stxt = sl.GetComponent<Text>();
-                stxt.font = font; stxt.fontSize = 19; stxt.fontStyle = FontStyle.Bold; stxt.alignment = TextAnchor.MiddleCenter; stxt.color = PrimaryForgeText; stxt.text = ForgeUiText.Settings; stxt.raycastTarget = false;
-            }
+            // 7. Compliance footer links (32px)
+            GameObject footerRow = CreateHorizontalMenuRow("MenuComplianceFooter", stackGo.transform, 32f, 16f);
+            Color linkBg = new Color(0.10f, 0.085f, 0.075f, 0.60f);
+            Color linkBorder = new Color(brass.r, brass.g, brass.b, 0.30f);
+            Button ageBtn = CreateMenuRowButton(footerRow.transform, "MenuAgeRatingBtn", "适龄提示 (8+)", font, linkBg, linkBorder, muted, 13, false, 32f);
+            ageBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenAgeRatingOverlay(); });
+            Button privBtn = CreateMenuRowButton(footerRow.transform, "MenuPrivacyBtn", "隐私保护指引", font, linkBg, linkBorder, muted, 13, false, 32f);
+            privBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenPrivacyPolicyOverlay(); });
+
+            // Corner HUD button update dot (Android only)
             if (_qualityToggleButton != null)
             {
                 _qualityToggleButton.gameObject.SetActive(false);
@@ -1203,43 +1399,180 @@ namespace ForgeTax.UI
                 dimg.raycastTarget = false;
                 _menuUpdateDot.SetActive(false);
             }
+            RefreshMenuModalVisuals();
+        }
 
-            GameObject go = new GameObject("MenuReturnMainBtn", typeof(RectTransform));
-            go.transform.SetParent(modalParent, false);
-            RectTransform btnRt = go.GetComponent<RectTransform>();
-            btnRt.anchorMin = new Vector2(0.5f, 0.5f);
-            btnRt.anchorMax = new Vector2(0.5f, 0.5f);
-            btnRt.pivot = new Vector2(0.5f, 0.5f);
-            btnRt.anchoredPosition = new Vector2(0f, -82f);
-            btnRt.sizeDelta = new Vector2(320f, 46f);
-            Image bg = go.AddComponent<Image>();
-            bg.color = SecondaryForgeFill;
-            Outline outline = go.AddComponent<Outline>();
-            outline.effectColor = SecondaryForgeBorder;
-            outline.effectDistance = new Vector2(1.5f, -1.5f);
-            _returnToMenuButton = go.AddComponent<Button>();
-            _returnToMenuButton.targetGraphic = bg;
-            go.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
-            _returnToMenuButton.onClick.AddListener(() =>
+        private static GameObject CreateHorizontalMenuRow(string name, Transform parent, float height, float spacing)
+        {
+            GameObject row = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            row.transform.SetParent(parent, false);
+            LayoutElement le = row.GetComponent<LayoutElement>();
+            le.preferredHeight = height;
+            le.minHeight = height;
+            HorizontalLayoutGroup hlg = row.GetComponent<HorizontalLayoutGroup>();
+            hlg.spacing = spacing;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+            return row;
+        }
+
+        private static Button CreateMenuRowButton(Transform parent, string name, string label, Font font, Color fill, Color border, Color textColor, int maxFontSize, bool bold, float height = 0f)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Outline), typeof(Button));
+            go.transform.SetParent(parent, false);
+            if (height > 0f)
             {
-                CloseMenuPanel();
-                ReturnToMainMenuRequested?.Invoke();
-            });
+                LayoutElement le = go.AddComponent<LayoutElement>();
+                le.preferredHeight = height;
+                le.minHeight = height;
+            }
+            Button btn = go.GetComponent<Button>();
+            btn.targetGraphic = go.GetComponent<Image>();
+            GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            lblGo.transform.SetParent(go.transform, false);
+            StyleMenuButton(btn, font, fill, border, textColor, label, maxFontSize, bold, false);
+            return btn;
+        }
 
-            GameObject labelGo = new GameObject("Label", typeof(RectTransform));
-            labelGo.transform.SetParent(go.transform, false);
-            RectTransform labelRt = labelGo.GetComponent<RectTransform>();
-            labelRt.anchorMin = Vector2.zero;
-            labelRt.anchorMax = Vector2.one;
-            labelRt.offsetMin = Vector2.zero;
-            labelRt.offsetMax = Vector2.zero;
-            Text label = labelGo.AddComponent<Text>();
-            label.font = font;
-            label.fontSize = 20;
-            label.alignment = TextAnchor.MiddleCenter;
-            label.color = SecondaryForgeText;
-            label.raycastTarget = false;
-            label.text = ForgeUiText.ReturnToMainMenu;
+        private static void StyleMenuButton(Button btn, Font font, Color fill, Color border, Color textColor, string labelOverride, int maxFontSize, bool bold, bool topHighlight)
+        {
+            if (btn == null) return;
+            Image bg = btn.GetComponent<Image>();
+            if (bg != null) bg.color = fill;
+            btn.targetGraphic = bg;
+            Outline ol = btn.GetComponent<Outline>();
+            if (ol == null) ol = btn.gameObject.AddComponent<Outline>();
+            ol.effectColor = border;
+            ol.effectDistance = new Vector2(1.5f, -1.5f);
+            ButtonPressFeedback fb = btn.GetComponent<ButtonPressFeedback>();
+            if (fb == null) fb = btn.gameObject.AddComponent<ButtonPressFeedback>();
+            fb.pressedScale = 0.95f;
+            if (topHighlight) EnsureTopHighlight(btn.transform, PrimaryForgeHighlight);
+
+            Text txt = btn.GetComponentInChildren<Text>(true);
+            if (txt != null)
+            {
+                RectTransform lrt = txt.rectTransform;
+                lrt.anchorMin = Vector2.zero;
+                lrt.anchorMax = Vector2.one;
+                lrt.offsetMin = new Vector2(10f, 3f);
+                lrt.offsetMax = new Vector2(-10f, -3f);
+                txt.font = font;
+                txt.color = textColor;
+                txt.fontSize = maxFontSize;
+                txt.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+                txt.alignment = TextAnchor.MiddleCenter;
+                txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+                txt.verticalOverflow = VerticalWrapMode.Truncate;
+                txt.resizeTextForBestFit = true;
+                txt.resizeTextMinSize = Mathf.Min(13, maxFontSize);
+                txt.resizeTextMaxSize = maxFontSize;
+                txt.raycastTarget = false;
+                if (labelOverride != null) txt.text = labelOverride;
+            }
+        }
+
+        /// <summary>
+        /// Applies unified forged dark-iron + brass + crimson accent styling to legacy serialized modals
+        /// without modifying WorkshopMain.unity on disk.
+        /// </summary>
+        private static void ApplyForgeThemeToSceneModal(GameObject panel)
+        {
+            if (panel == null) return;
+            Font font = ForgeFontProvider.GetFont();
+            Color panelBg = new Color(0.088f, 0.074f, 0.066f, 0.98f);
+            Color brass = new Color(0.77f, 0.60f, 0.29f, 1f);
+            Color crimson = new Color(0.725f, 0.11f, 0.11f, 1f);
+            Color parchment = new Color(0.96f, 0.91f, 0.84f, 1f);
+
+            Image scrim = panel.GetComponent<Image>();
+            if (scrim != null)
+            {
+                scrim.color = new Color(0.03f, 0.025f, 0.022f, 0.78f);
+                scrim.raycastTarget = true;
+            }
+
+            Transform cardTf = panel.transform.Find("ModalCardBg");
+            if (cardTf == null) return;
+
+            Image cardImg = cardTf.GetComponent<Image>();
+            if (cardImg != null) cardImg.color = panelBg;
+            Outline cardOl = cardTf.GetComponent<Outline>();
+            if (cardOl == null) cardOl = cardTf.gameObject.AddComponent<Outline>();
+            cardOl.effectColor = brass;
+            cardOl.effectDistance = new Vector2(2f, -2f);
+
+            if (cardTf.Find("TopAccent") == null)
+            {
+                GameObject topAccent = new GameObject("TopAccent", typeof(RectTransform), typeof(Image));
+                topAccent.transform.SetParent(cardTf, false);
+                RectTransform taRt = topAccent.GetComponent<RectTransform>();
+                taRt.anchorMin = new Vector2(0f, 1f);
+                taRt.anchorMax = new Vector2(1f, 1f);
+                taRt.pivot = new Vector2(0.5f, 1f);
+                taRt.anchoredPosition = Vector2.zero;
+                taRt.sizeDelta = new Vector2(0f, 4f);
+                Image taImg = topAccent.GetComponent<Image>();
+                taImg.color = crimson;
+                taImg.raycastTarget = false;
+            }
+
+            // Re-parent stray ModalTitle inside ModalCardBg and anchor cleanly at card top
+            Transform titleTf = cardTf.Find("ModalTitle") ?? panel.transform.Find("ModalTitle");
+            if (titleTf != null)
+            {
+                if (titleTf.parent != cardTf) titleTf.SetParent(cardTf, false);
+                RectTransform tRt = titleTf.GetComponent<RectTransform>();
+                if (tRt != null)
+                {
+                    tRt.anchorMin = new Vector2(0f, 1f);
+                    tRt.anchorMax = new Vector2(1f, 1f);
+                    tRt.pivot = new Vector2(0.5f, 1f);
+                    tRt.anchoredPosition = new Vector2(0f, -14f);
+                    tRt.sizeDelta = new Vector2(-40f, 40f);
+                }
+                Text tTxt = titleTf.GetComponent<Text>();
+                if (tTxt != null)
+                {
+                    tTxt.font = font;
+                    tTxt.fontStyle = FontStyle.Bold;
+                    tTxt.color = parchment;
+                    tTxt.alignment = TextAnchor.MiddleCenter;
+                    tTxt.raycastTarget = false;
+                    tTxt.resizeTextForBestFit = true;
+                    tTxt.resizeTextMinSize = 18;
+                    tTxt.resizeTextMaxSize = 26;
+                }
+            }
+
+            Button[] buttons = panel.GetComponentsInChildren<Button>(true);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                Button b = buttons[i];
+                if (b == null) continue;
+                Outline bol = b.GetComponent<Outline>();
+                if (bol == null) bol = b.gameObject.AddComponent<Outline>();
+                bol.effectColor = new Color(brass.r, brass.g, brass.b, 0.72f);
+                bol.effectDistance = new Vector2(1.5f, -1.5f);
+                Text bl = b.GetComponentInChildren<Text>(true);
+                if (bl != null)
+                {
+                    RectTransform brt = bl.rectTransform;
+                    brt.anchorMin = Vector2.zero;
+                    brt.anchorMax = Vector2.one;
+                    brt.offsetMin = new Vector2(10f, 3f);
+                    brt.offsetMax = new Vector2(-10f, -3f);
+                    bl.font = font;
+                    bl.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    bl.verticalOverflow = VerticalWrapMode.Truncate;
+                    bl.resizeTextForBestFit = true;
+                    bl.resizeTextMinSize = 13;
+                    bl.resizeTextMaxSize = Mathf.Clamp(bl.fontSize, 16, 22);
+                    bl.raycastTarget = false;
+                }
+            }
         }
 
         private void OnQualityToggleClicked()
@@ -1634,10 +1967,9 @@ namespace ForgeTax.UI
             AudioMuted = muted;
             try
             {
-                PlayerPrefs.SetInt(AudioMutedPrefsKey, AudioMuted ? 1 : 0);
-                PlayerPrefs.Save();
+                ForgeTax.Platform.SaveService.SetInt(AudioMutedPrefsKey, AudioMuted ? 1 : 0);
             }
-            catch { /* Ignore PlayerPrefs error */ }
+            catch { /* Ignore storage error */ }
             RefreshMenuAudioLabel();
             OnAudioMutedChanged?.Invoke(AudioMuted);
             ShowToast(AudioMuted ? "已静音音乐与音效" : "已开启音乐与音效");
@@ -1665,7 +1997,19 @@ namespace ForgeTax.UI
             }
             if (menuRestartLabel != null)
             {
-                menuRestartLabel.text = _menuRestartConfirmPending ? "确认重开？（再次点击）" : "重新开始本局";
+                menuRestartLabel.text = _menuRestartConfirmPending ? "再次点击确认重开" : "重新开始本局";
+            }
+            if (_menuRestartBg != null)
+            {
+                _menuRestartBg.color = _menuRestartConfirmPending
+                    ? new Color(0.56f, 0.14f, 0.12f, 0.98f)
+                    : new Color(0.26f, 0.10f, 0.09f, 0.96f);
+            }
+            if (_menuStatusSubtitle != null && _controller != null && _controller.Engine != null && _controller.Engine.State != null)
+            {
+                var st = _controller.Engine.State;
+                int relicCount = st.Relics != null ? st.Relics.Count : 0;
+                _menuStatusSubtitle.text = $"第 {st.Day} 天 · {ForgeUiText.FormatGoldCompact(st.Gold)} G · 遗物 {relicCount}/8";
             }
             RefreshMenuAudioLabel();
         }
@@ -1687,6 +2031,7 @@ namespace ForgeTax.UI
             _pendingDiscardRelicId = null;
             if (_replaceStripRoot != null) _replaceStripRoot.SetActive(false);
             _codexOverlay?.Hide();
+            _complianceOverlay?.Hide();
             _mainMenuOverlay?.Hide();
             SetTouchInterceptionBlocked(false);
         }
@@ -3054,6 +3399,11 @@ namespace ForgeTax.UI
 
         private void HandleAndroidBackButton()
         {
+            if (_complianceOverlay != null && _complianceOverlay.IsOpen)
+            {
+                _complianceOverlay.Hide();
+                return;
+            }
             if (_codexOverlay != null && _codexOverlay.IsOpen)
             {
                 _codexOverlay.Hide();
