@@ -60,6 +60,9 @@ Shader "ForgeTax/WorkshopLit"
             TEXTURE2D(_RoughnessMap);
             SAMPLER(sampler_RoughnessMap);
 
+            half _ForgeSimpleSurface;
+            half _ForgeFinish; // -1 matte, 0 authored, +1 forged
+
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 float4 _BumpMap_ST;
@@ -137,13 +140,13 @@ Shader "ForgeTax/WorkshopLit"
                 half3 N = normalize(IN.normalWS);
                 half tangentLenSq = dot(IN.tangentWS.xyz, IN.tangentWS.xyz);
                 // Guard against meshes without tangents (T == 0) BEFORE normalizing to avoid NaN on WebGL2
-                if (tangentLenSq > 0.0001h)
+                if (_ForgeSimpleSurface < 0.5h && tangentLenSq > 0.0001h)
                 {
                     half3 T = IN.tangentWS.xyz * rsqrt(tangentLenSq);
                     half3 B = normalize(IN.tangentWS.w * cross(N, T));
                     half3x3 tbn = half3x3(T, B, N);
                     half4 nSample = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, IN.uv);
-                    half3 normalTS = UnpackNormalScale(nSample, _BumpScale);
+                    half3 normalTS = UnpackNormalScale(nSample, _BumpScale * (1.0h + 0.35h * _ForgeFinish));
                     N = normalize(mul(normalTS, tbn));
                 }
 
@@ -154,7 +157,7 @@ Shader "ForgeTax/WorkshopLit"
                 half3 albedo = texCol.rgb * _BaseColor.rgb * max(_AlbedoGain, 0.01h);
 
                 half smoothness = _Smoothness;
-                if (_RoughnessMapStrength > 0.001h)
+                if (_ForgeSimpleSurface < 0.5h && _RoughnessMapStrength > 0.001h)
                 {
                     half rough = SAMPLE_TEXTURE2D(_RoughnessMap, sampler_RoughnessMap, IN.uv).r;
                     // roughness map is 0=smooth..1=rough; blend toward (1-rough)
@@ -162,21 +165,25 @@ Shader "ForgeTax/WorkshopLit"
                     smoothness = lerp(_Smoothness, mappedSmooth, _RoughnessMapStrength);
                 }
 
+                // Scale the authored metal response without turning wood, skin or leather into metal.
+                half metallic = saturate(_Metallic * (1.0h + 0.14h * _ForgeFinish));
+                smoothness = saturate(smoothness + _ForgeFinish * lerp(0.04h, 0.16h, _Metallic));
+
                 // Readable ambient floor + procedural metallic studio reflection
                 half3 ambientSky = unity_AmbientSky.rgb;
                 half floorVal = max(_AmbientFloor, 0.055h);
                 half3 ambientEq = max(ambientSky, half3(floorVal, floorVal * 0.90h, floorVal * 0.82h));
-                half3 color = albedo * ambientEq * (1.0h - _Metallic * 0.35h);
-                color += EvalMetalEnv(N, V, albedo, _Metallic, smoothness);
+                half3 color = albedo * ambientEq * (1.0h - metallic * 0.35h);
+                color += EvalMetalEnv(N, V, albedo, metallic, smoothness);
 
                 Light mainLight = GetMainLight();
-                color += EvalLight(mainLight, N, V, albedo, _Metallic, smoothness);
+                color += EvalLight(mainLight, N, V, albedo, metallic, smoothness);
 
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint pixelLightCount = GetAdditionalLightsCount();
                 LIGHT_LOOP_BEGIN(pixelLightCount)
                     Light addLight = GetAdditionalLight(lightIndex, IN.positionWS);
-                    color += EvalLight(addLight, N, V, albedo, _Metallic, smoothness);
+                    color += EvalLight(addLight, N, V, albedo, metallic, smoothness);
                 LIGHT_LOOP_END
                 #endif
 

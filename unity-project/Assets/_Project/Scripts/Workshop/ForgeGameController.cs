@@ -29,6 +29,7 @@ namespace ForgeTax.Workshop
     public sealed class ForgeGameController : MonoBehaviour
     {
         [Header("3D Workshop References")]
+        [HideInInspector] public WorkshopVisualAssets appVisuals;
         public WorkshopCameraRig cameraRig;
         public AnvilSwordVisual anvilSwordVisual;
         public DiegeticWallProbBoard wallProbBoard;
@@ -116,6 +117,7 @@ namespace ForgeTax.Workshop
         {
             Input.simulateMouseWithTouches = true;
             Input.multiTouchEnabled = true;
+            ForgeQualityProfile.Initialize(appVisuals);
 
             Engine = new ForgeEngine();
             string metaJson = SaveService.LoadMetaJson();
@@ -135,14 +137,12 @@ namespace ForgeTax.Workshop
         private void Start()
         {
             DynamicGI.UpdateEnvironment();
-            ForgeQualityProfile.Initialize();
             EnsureEventSystemReady();
             EnsureTrackAComponents();
             if (PlatformFeatureFlags.SupportsCoopMultiplayer)
             {
                 CoopBridge = CoopWorkshopBridge.EnsureOn(this);
             }
-            CacheInteractables();
             CacheSceneTargets();
             EnsureHeldSwordVisual();
             EnsureHoverAndBeacon();
@@ -892,7 +892,8 @@ namespace ForgeTax.Workshop
             }
 
             WorkshopInteractable aimed = RaycastCenterAim();
-            WorkshopInteractable nearby = FindNearestInteractableInRange();
+            // The HUD only uses proximity as a fallback when the crosshair misses.
+            WorkshopInteractable nearby = aimed == null ? FindNearestInteractableInRange() : null;
             UpdateContextualTargets(aimed, nearby);
             UpdateFirstPersonHammerEquipState();
             UpdateOnboardingGuidanceVisuals();
@@ -947,18 +948,19 @@ namespace ForgeTax.Workshop
             for (int i = 0; i < _allInteractables.Count; i++)
             {
                 WorkshopInteractable wi = _allInteractables[i];
-                if (wi == null || !wi.gameObject.activeInHierarchy || !wi.enabled) continue;
+                if (wi == null || !wi.isActiveAndEnabled) continue;
                 if (wi.kind == InteractableKind.StarterRelic && !NeedsStarterRelicChoice()) continue;
 
                 Vector3 p = wi.transform.position;
                 float dx = p.x - playerPos.x;
                 float dz = p.z - playerPos.z;
-                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                float distSq = dx * dx + dz * dz;
                 float maxDist = wi.kind == InteractableKind.SwordRack
                     ? 2.65f
                     : (wi.kind == InteractableKind.StarterRelic ? 1.85f : coneMaxDist);
-                if (dist > maxDist) continue;
+                if (distSq > maxDist * maxDist) continue;
 
+                float dist = Mathf.Sqrt(distSq);
                 float dot = dist > 0.01f ? Vector2.Dot(lookXZ, new Vector2(dx / dist, dz / dist)) : 1f;
                 float minDot = wi.kind == InteractableKind.StarterRelic ? 0.78f : (wi.kind == InteractableKind.SwordRack ? 0.50f : 0.48f);
                 if (dot < minDot) continue;
@@ -1008,7 +1010,8 @@ namespace ForgeTax.Workshop
 
         private void UpdateContextualTargets(WorkshopInteractable aimed, WorkshopInteractable nearby)
         {
-            if (CurrentAimedInteractable == aimed && CurrentProximityInteractable == nearby) return;
+            // A destroyed floor sword compares equal to null but still needs its HUD cleared.
+            if (ReferenceEquals(CurrentAimedInteractable, aimed) && ReferenceEquals(CurrentProximityInteractable, nearby)) return;
             CurrentAimedInteractable = aimed;
             CurrentProximityInteractable = nearby;
             WorkshopInteractable hoverTarget = HasBlockingModalOpen() ? null : aimed;

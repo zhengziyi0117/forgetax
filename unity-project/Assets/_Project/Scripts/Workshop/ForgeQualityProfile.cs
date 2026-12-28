@@ -1,171 +1,144 @@
 using System;
+using ForgeTax.Platform;
 using UnityEngine;
 using UnityEngine.Rendering;
-using ForgeTax.Platform;
+using UnityEngine.Rendering.Universal;
 
 namespace ForgeTax.Workshop
 {
-    public enum ForgeVisualProfile
-    {
-        WeChatLite = 0,
-        AppHigh = 1
-    }
+    // Values 0 and 1 are already persisted in V1 saves.
+    public enum ForgeVisualProfile { WeChatLite = 0, AppHigh = 1, AppBalanced = 2 }
+    public enum ForgeMaterialStyle { Auto, Matte, Forged }
 
-    /// <summary>
-    /// Dual material &amp; rendering profile manager:
-    /// - WeChatLite: matte low-bandwidth PBR, zero real-time shadows, 60fps cap, minimal VRAM.
-    /// - AppHigh: high-contrast metallic/smoothness/normal PBR, soft real-time shadows, 4x MSAA URP, 60fps cap.
-    /// Toggleable live from the pause menu or forced at build time via FORGETAX_FORCE_WECHAT_LITE / FORGETAX_APP_HIGH.
-    /// </summary>
     public static class ForgeQualityProfile
     {
         public const string PrefsKey = "ForgeTax_VisualProfile_V1";
+        private const string MaterialKey = "ForgeTax_MaterialStyle_V1";
+        private static UniversalRenderPipelineAsset _balanced;
+        private static AssetSwapAnchor _anvil;
+        private static AssetSwapAnchor _hammer;
 
-        private static bool _initialized;
-        private static RenderPipelineAsset _litePipeline;
-        private static RenderPipelineAsset _highPipeline;
-        private static ForgeVisualProfile _current = ForgeVisualProfile.AppHigh;
-
-        public static ForgeVisualProfile Current => _current;
-        public static bool IsHighQuality => _current == ForgeVisualProfile.AppHigh;
+        internal static WorkshopVisualAssets AppVisuals { get; private set; }
+        public static ForgeVisualProfile Current { get; private set; }
+        public static ForgeMaterialStyle MaterialStyle { get; private set; }
+        public static bool IsHighQuality => Current == ForgeVisualProfile.AppHigh;
+        public static bool UseDetailedModels => Current != ForgeVisualProfile.WeChatLite;
         public static event Action<ForgeVisualProfile> OnProfileChanged;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticState()
         {
-            _initialized = false;
-            _litePipeline = null;
-            _highPipeline = null;
+            AppVisuals = null;
+            Current = ForgeVisualProfile.WeChatLite;
+            MaterialStyle = ForgeMaterialStyle.Auto;
+            _balanced = null;
+            _anvil = _hammer = null;
             OnProfileChanged = null;
         }
 
         public static ForgeVisualProfile GetPlatformDefaultProfile()
         {
-            if (!PlatformFeatureFlags.SupportsHighFidelityProfile)
-                return ForgeVisualProfile.WeChatLite;
 #if FORGETAX_FORCE_WECHAT_LITE
             return ForgeVisualProfile.WeChatLite;
-#elif FORGETAX_APP_HIGH
-            return ForgeVisualProfile.AppHigh;
 #else
-            return ForgeVisualProfile.AppHigh;
+            return PlatformFeatureFlags.SupportsHighFidelityProfile ? ForgeVisualProfile.AppHigh : ForgeVisualProfile.WeChatLite;
 #endif
         }
 
-        public static void Initialize()
+        public static void Initialize(WorkshopVisualAssets appVisuals)
         {
-            if (_initialized)
-            {
-                ApplyProfile(_current, savePref: false);
-                return;
-            }
-            _initialized = true;
-
-            _litePipeline = QualitySettings.renderPipeline != null ? QualitySettings.renderPipeline : GraphicsSettings.defaultRenderPipeline;
-            _highPipeline = PlatformFeatureFlags.SupportsHighFidelityProfile
-                ? Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh")
-                : null;
-
-            ForgeVisualProfile target = GetPlatformDefaultProfile();
+            var profile = GetPlatformDefaultProfile();
             if (PlatformFeatureFlags.SupportsHighFidelityProfile)
             {
-                int saved = SaveService.GetInt(PrefsKey, (int)target);
-                if (saved == (int)ForgeVisualProfile.WeChatLite || saved == (int)ForgeVisualProfile.AppHigh)
-                {
-                    target = (ForgeVisualProfile)saved;
-                }
-            }
-
-            ApplyProfile(target, savePref: false);
-        }
-
-        public static ForgeVisualProfile ToggleProfile()
-        {
-            ForgeVisualProfile next = _current == ForgeVisualProfile.AppHigh
-                ? ForgeVisualProfile.WeChatLite
-                : ForgeVisualProfile.AppHigh;
-            ApplyProfile(next, savePref: true);
-            return next;
-        }
-
-        public static void ApplyProfile(ForgeVisualProfile profile, bool savePref = false)
-        {
-            if (!PlatformFeatureFlags.SupportsHighFidelityProfile)
-            {
-                // Hard lock WeChat MiniGame to WeChatLite LDR so WebGL2 never hits HDR FBO failures.
-                profile = ForgeVisualProfile.WeChatLite;
-            }
-
-            if (!_initialized)
-            {
-                _initialized = true;
-                _litePipeline = QualitySettings.renderPipeline != null ? QualitySettings.renderPipeline : GraphicsSettings.defaultRenderPipeline;
-                _highPipeline = PlatformFeatureFlags.SupportsHighFidelityProfile
-                    ? Resources.Load<RenderPipelineAsset>("Settings/ForgeTax_URP_AppHigh")
-                    : null;
-            }
-
-            _current = profile;
-            bool isHigh = profile == ForgeVisualProfile.AppHigh && PlatformFeatureFlags.SupportsHighFidelityProfile;
-
-            if (savePref && PlatformFeatureFlags.SupportsHighFidelityProfile)
-            {
-                try
-                {
-                    SaveService.SetInt(PrefsKey, (int)profile);
-                }
-                catch { /* Ignore storage error */ }
-            }
-
-            RenderPipelineAsset targetPipeline = isHigh
-                ? (_highPipeline != null ? _highPipeline : _litePipeline)
-                : (_litePipeline != null ? _litePipeline : _highPipeline);
-            if (targetPipeline != null && QualitySettings.renderPipeline != targetPipeline)
-            {
-                QualitySettings.renderPipeline = targetPipeline;
-            }
-
-            if (isHigh)
-            {
-                QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
-                QualitySettings.lodBias = 1.5f;
-                QualitySettings.pixelLightCount = 8;
-                QualitySettings.softParticles = true;
-                QualitySettings.antiAliasing = 4;
-            }
-            else
-            {
-                QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
-                QualitySettings.lodBias = 1.0f;
-                QualitySettings.pixelLightCount = 4;
-                QualitySettings.softParticles = false;
+#if UNITY_EDITOR
+                appVisuals = WorkshopVisualAssets.LoadForApp();
+#endif
+                AppVisuals = appVisuals;
+                MatSpec.RegisterNormals(appVisuals?.normals);
+                _anvil = GameObject.Find("Anvil")?.GetComponent<AssetSwapAnchor>();
+                _hammer = GameObject.Find("Hammer")?.GetComponent<AssetSwapAnchor>();
+                profile = (ForgeVisualProfile)SaveService.GetInt(PrefsKey, (int)profile);
+                var style = (ForgeMaterialStyle)SaveService.GetInt(MaterialKey);
+                MaterialStyle = IsValidStyle(style) ? style : ForgeMaterialStyle.Auto;
             }
 
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 60;
 #if WEIXINMINIGAME && !UNITY_EDITOR
-            try { WeChatWASM.WX.SetPreferredFramesPerSecond(60); } catch { /* ignore */ }
+            try { WeChatWASM.WX.SetPreferredFramesPerSecond(60); } catch { /* SDK unavailable */ }
 #endif
+            // The enclosed ceiling would put the whole workshop in shadow.
+            foreach (var light in UnityEngine.Object.FindObjectsOfType<Light>(true))
+                if (light.type == LightType.Directional) light.shadows = LightShadows.None;
+            ApplyProfile(profile);
+        }
 
-            Light[] lights = UnityEngine.Object.FindObjectsOfType<Light>(true);
-            for (int i = 0; i < lights.Length; i++)
+        public static void ApplyProfile(ForgeVisualProfile profile, bool savePref = false)
+        {
+            if (!PlatformFeatureFlags.SupportsHighFidelityProfile)
+                profile = ForgeVisualProfile.WeChatLite;
+            else if (profile != ForgeVisualProfile.WeChatLite && profile != ForgeVisualProfile.AppBalanced
+                     && profile != ForgeVisualProfile.AppHigh)
+                profile = GetPlatformDefaultProfile();
+
+            // GraphicsSettings always points to the lightweight asset, even in an AppHigh APK.
+            var lite = GraphicsSettings.defaultRenderPipeline as UniversalRenderPipelineAsset;
+            var pipeline = lite;
+            if (profile == ForgeVisualProfile.AppBalanced && lite != null)
             {
-                Light l = lights[i];
-                if (l == null || l.type != LightType.Directional) continue;
-                // Keep directional fill shadowless so the enclosed workshop ceiling never casts the whole room into shadow.
-                l.shadows = LightShadows.None;
-                l.shadowStrength = 0f;
+                if (_balanced == null)
+                {
+                    _balanced = UnityEngine.Object.Instantiate(lite);
+                    _balanced.renderScale = 1f;
+                    _balanced.msaaSampleCount = 2;
+                    _balanced.maxAdditionalLightsCount = 4;
+                }
+                pipeline = _balanced;
             }
+            else if (profile == ForgeVisualProfile.AppHigh)
+                pipeline = AppVisuals?.highPipeline;
 
-            SwordModelLibrary.ApplyVisualProfile(isHigh);
-            RelicModelLibrary.ApplyVisualProfile(isHigh);
-            FirstPersonHammerRig.ApplyVisualProfile(isHigh);
-            if (PlatformFeatureFlags.SupportsCoopMultiplayer)
+            if (pipeline == null)
             {
-                ForgeTax.Multiplayer.BlacksmithModelLibrary.ApplyVisualProfile(isHigh);
+                Debug.LogWarning("[ForgeTax] Missing render pipeline. Using lightweight graphics.");
+                profile = ForgeVisualProfile.WeChatLite;
+                pipeline = lite;
             }
+            Current = profile;
+            if (savePref && PlatformFeatureFlags.SupportsHighFidelityProfile)
+                SaveService.SetInt(PrefsKey, (int)profile);
 
-            OnProfileChanged?.Invoke(_current);
+            if (QualitySettings.renderPipeline != pipeline) QualitySettings.renderPipeline = pipeline;
+            QualitySettings.anisotropicFiltering = IsHighQuality ? AnisotropicFiltering.ForceEnable :
+                UseDetailedModels ? AnisotropicFiltering.Enable : AnisotropicFiltering.Disable;
+            QualitySettings.lodBias = IsHighQuality ? 1.5f : 1f;
+            QualitySettings.pixelLightCount = pipeline != null ? pipeline.maxAdditionalLightsCount : 2;
+            QualitySettings.softParticles = IsHighQuality;
+            QualitySettings.antiAliasing = UseDetailedModels ? pipeline.msaaSampleCount : 0;
+
+            RefreshMaterials();
+            if (_anvil != null) _anvil.SetDetailModel(UseDetailedModels ? AppVisuals?.anvil : null);
+            if (_hammer != null) _hammer.SetDetailModel(UseDetailedModels ? AppVisuals?.hammer : null);
+            OnProfileChanged?.Invoke(profile);
+        }
+
+        private static bool IsValidStyle(ForgeMaterialStyle style) =>
+            style == ForgeMaterialStyle.Auto || style == ForgeMaterialStyle.Matte || style == ForgeMaterialStyle.Forged;
+
+        public static void SetMaterialStyle(ForgeMaterialStyle style)
+        {
+            if (!PlatformFeatureFlags.SupportsHighFidelityProfile || !IsValidStyle(style) || style == MaterialStyle) return;
+            MaterialStyle = style;
+            SaveService.SetInt(MaterialKey, (int)style);
+            RefreshMaterials();
+        }
+
+        private static void RefreshMaterials()
+        {
+            bool forged = PlatformFeatureFlags.SupportsHighFidelityProfile &&
+                (MaterialStyle == ForgeMaterialStyle.Forged || (MaterialStyle == ForgeMaterialStyle.Auto && UseDetailedModels));
+            Shader.SetGlobalFloat("_ForgeSimpleSurface", !UseDetailedModels && !forged ? 1f : 0f);
+            Shader.SetGlobalFloat("_ForgeFinish", forged ? 1f : -1f);
         }
     }
 }

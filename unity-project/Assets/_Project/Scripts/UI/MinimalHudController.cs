@@ -305,8 +305,6 @@ namespace ForgeTax.UI
         private float _offscreenSeconds;
         private Image _cornerStripBg;
         private Button _returnToMenuButton;
-        private Button _qualityToggleButton;
-        private Text _qualityToggleLabel;
         private float _lastBackPressTime = -10f;
         private Button _relicStripButton;
         private bool _runtimeUiReady;
@@ -607,9 +605,11 @@ namespace ForgeTax.UI
         public void OpenSettingsOverlay(int initialTab = 0)
         {
             EnsureRuntimeUi();
+            _menuRestartConfirmPending = false;
             if (_settingsOverlay == null) _settingsOverlay = SettingsOverlay.EnsureOn(this);
             _settingsOverlay.OnClosed = OnCodexOverlayClosed;
             _settingsOverlay.Show(initialTab);
+            ApplySafeArea();
             ApplyTitleScreenHudVisibility();
             if (_controller != null) _controller.RefreshAll();
         }
@@ -1341,7 +1341,7 @@ namespace ForgeTax.UI
             Button settingsBtn = CreateMenuRowButton(settingsParent, "MenuSettingsBtn_v31", ForgeUiText.Settings, font,
                 new Color(0.24f, 0.17f, 0.11f, 0.96f), PrimaryForgeHighlight, PrimaryForgeText, 18, true,
                 ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer ? 0f : 48f);
-            settingsBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenSettingsOverlay(0); });
+            settingsBtn.onClick.AddListener(() => OpenSettingsOverlay());
             if (ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer)
             {
                 Button coopBtn = CreateMenuRowButton(settingsParent, "MenuCoopBtn", "多人共锻", font,
@@ -1363,15 +1363,22 @@ namespace ForgeTax.UI
                 _menuSettingsUpdateDot.SetActive(false);
             }
 
-            // 4. Full-width Audio toggle button (48px)
+            // 4. Keep the same row height on both platforms.
             if (menuAudioToggleButton != null)
             {
-                menuAudioToggleButton.transform.SetParent(stackGo.transform, false);
+                Transform audioRow = CreateHorizontalMenuRow("MenuAudioRow", stackGo.transform, 48f, 12f).transform;
+                menuAudioToggleButton.transform.SetParent(audioRow, false);
                 LayoutElement le = menuAudioToggleButton.GetComponent<LayoutElement>() ?? menuAudioToggleButton.gameObject.AddComponent<LayoutElement>();
                 le.preferredHeight = 48f;
                 le.minHeight = 48f;
                 StyleMenuButton(menuAudioToggleButton, font, SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, null, 18, false, false);
                 if (menuAudioToggleLabel == null) menuAudioToggleLabel = menuAudioToggleButton.GetComponentInChildren<Text>(true);
+                if (ForgeTax.Platform.PlatformFeatureFlags.SupportsHighFidelityProfile)
+                {
+                    Button graphics = CreateMenuRowButton(audioRow, "MenuGraphicsBtn", "画质与材质", font,
+                        SecondaryForgeFill, SecondaryForgeBorder, SecondaryForgeText, 18, false);
+                    graphics.onClick.AddListener(() => OpenSettingsOverlay(SettingsOverlay.GraphicsTab));
+                }
             }
 
             // 5. Subtle brass divider
@@ -1420,10 +1427,6 @@ namespace ForgeTax.UI
             privBtn.onClick.AddListener(() => { CloseMenuPanel(); OpenPrivacyPolicyOverlay(); });
 
             // Corner HUD button update dot (Android only)
-            if (_qualityToggleButton != null)
-            {
-                _qualityToggleButton.gameObject.SetActive(false);
-            }
             if (menuButton != null && _menuUpdateDot == null)
             {
                 _menuUpdateDot = new GameObject("MenuUpdateDot", typeof(RectTransform), typeof(Image));
@@ -1611,25 +1614,6 @@ namespace ForgeTax.UI
                     bl.resizeTextMaxSize = Mathf.Clamp(bl.fontSize, 16, 22);
                     bl.raycastTarget = false;
                 }
-            }
-        }
-
-        private void OnQualityToggleClicked()
-        {
-            ForgeVisualProfile next = ForgeQualityProfile.ToggleProfile();
-            RefreshQualityToggleLabel();
-            ShowToast(next == ForgeVisualProfile.AppHigh
-                ? "已切换：高精材质（60fps · 高质感）"
-                : "已切换：轻量材质（60fps · 流畅省电）");
-        }
-
-        private void RefreshQualityToggleLabel()
-        {
-            if (_qualityToggleLabel != null)
-            {
-                _qualityToggleLabel.text = ForgeQualityProfile.IsHighQuality
-                    ? "画质材质：高精 App 版"
-                    : "画质材质：轻量小游戏版";
             }
         }
 
@@ -2117,6 +2101,12 @@ namespace ForgeTax.UI
 
             float capsuleRightClearance = QueryWeChatCapsuleRightClearance(canvasW);
             float topRightOffset = Mathf.Max(rightInset + 18f, capsuleRightClearance);
+            if (_settingsOverlay != null && _settingsOverlay.IsOpen)
+            {
+                float top = ForgeTax.Platform.PlatformFeatureFlags.IsWeChatMiniGame ? Mathf.Max(topInset, 88f) : topInset;
+                _settingsOverlay.FitToSafeArea(Rect.MinMaxRect(leftInset - canvasW / 2f, bottomInset - canvasH / 2f,
+                    canvasW / 2f - rightInset, canvasH / 2f - top));
+            }
 
             if (menuButtonRect != null)
             {

@@ -17,15 +17,13 @@ using ForgeTax.Workshop;
 namespace ForgeTax.Editor
 {
     /// <summary>
-    /// One-click &amp; CI/CD Android APK / AAB build helper supporting dual material/quality profiles:
-    /// - AppHigh: high-contrast metallic/normal PBR, soft shadows, 4x MSAA URP, 60fps.
-    /// - WeChatLite: lightweight matte PBR matching WeChat Mini Game performance budget.
+    /// Both Android builds support live quality changes. The build flag selects the first-run preset.
     /// </summary>
     public static class ForgeBuildTool
     {
         private const string MainScenePath = "Assets/_Project/Scenes/WorkshopMain.unity";
         private const string AppIconPath = "Assets/_Project/Textures/UI/AppIcon_512.png";
-        private const string HighUrpPath = "Assets/_Project/Resources/Settings/ForgeTax_URP_AppHigh.asset";
+        private const string HighUrpPath = WorkshopVisualAssets.HighPipelinePath;
         private const string LiteUrpPath = "Assets/_Project/Settings/ForgeTax_URP_Asset.asset";
         private const string RendererDataPath = "Assets/_Project/Settings/ForgeTax_URP_Renderer.asset";
         private const string AndroidPackageId = "com.forgetax.blacksmith";
@@ -33,7 +31,7 @@ namespace ForgeTax.Editor
         [MenuItem("ForgeTax/Build/Sync Android & Build Settings")]
         public static void SyncAndroidBuildSettingsMenu()
         {
-            ApplyCommonAndroidSettings(highProfile: true);
+            ApplyCommonAndroidSettings();
             AssetDatabase.SaveAssets();
             Debug.Log("[ForgeBuildTool] Synced Build Settings & Android PlayerSettings (AppHigh default).");
         }
@@ -93,7 +91,7 @@ namespace ForgeTax.Editor
                 return BuildResult.Failed;
             }
 
-            ApplyCommonAndroidSettings(highProfile);
+            ApplyCommonAndroidSettings();
 
             // Hard pre-build gate: ensure URP Default Renderer is valid (prevents instant post-splash crash)
             if (!(GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset activeUrp))
@@ -143,7 +141,7 @@ namespace ForgeTax.Editor
             return summary.result;
         }
 
-        private static void ApplyCommonAndroidSettings(bool highProfile)
+        private static void ApplyCommonAndroidSettings()
         {
             EditorBuildSettings.scenes = new[]
             {
@@ -171,7 +169,7 @@ namespace ForgeTax.Editor
             PlayerSettings.stripEngineCode = true;
             PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Low);
 
-            EnsureUrpRendererAndPipelines(highProfile);
+            EnsureUrpRendererAndPipelines(includeApp: true);
 
             Texture2D icon = AssetDatabase.LoadAssetAtPath<Texture2D>(AppIconPath);
             if (icon != null)
@@ -190,7 +188,7 @@ namespace ForgeTax.Editor
 
         public static void SyncUrpAssetsForRepoCli()
         {
-            EnsureUrpRendererAndPipelines(highProfile: false);
+            EnsureUrpRendererAndPipelines(includeApp: false);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             var lite = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(LiteUrpPath);
@@ -210,7 +208,7 @@ namespace ForgeTax.Editor
             return elem != null && elem.objectReferenceValue != null ? elem.objectReferenceValue.name : "NULL";
         }
 
-        internal static void EnsureUrpRendererAndPipelines(bool highProfile)
+        internal static void EnsureUrpRendererAndPipelines(bool includeApp)
         {
             const string urpPkgPath = "Packages/com.unity.render-pipelines.universal";
 
@@ -233,24 +231,23 @@ namespace ForgeTax.Editor
 
             UniversalRenderPipelineAsset liteUrp = RepairUrpPipelineAsset(LiteUrpPath, rendererData, urpPkgPath);
             UniversalRenderPipelineAsset highUrp = RepairUrpPipelineAsset(HighUrpPath, rendererData, urpPkgPath);
-            UniversalRenderPipelineAsset chosen = highProfile ? (highUrp ?? liteUrp) : (liteUrp ?? highUrp);
+            if (liteUrp == null || liteUrp.supportsHDR || liteUrp.msaaSampleCount != 1 || liteUrp.renderScale != .8f)
+                throw new BuildFailedException("Invalid WeChatLite pipeline. Expected LDR, 1x MSAA and 0.8 scale.");
+            if (includeApp && (highUrp == null || !highUrp.supportsHDR || highUrp.msaaSampleCount != 4))
+                throw new BuildFailedException("Invalid AppHigh pipeline. Expected HDR and 4x MSAA.");
 
-            if (chosen != null)
+            // Use an explicit lite default. Keep AppHigh visible to URP shader stripping on native targets.
+            GraphicsSettings.defaultRenderPipeline = liteUrp;
+            int previous = QualitySettings.GetQualityLevel();
+            int count = QualitySettings.names.Length;
+            for (int i = 0; i < count; i++)
             {
-                GraphicsSettings.defaultRenderPipeline = chosen;
-                int prevLevel = QualitySettings.GetQualityLevel();
-                int count = QualitySettings.names != null ? QualitySettings.names.Length : 0;
-                for (int i = 0; i < count; i++)
-                {
-                    QualitySettings.SetQualityLevel(i, applyExpensiveChanges: false);
-                    QualitySettings.renderPipeline = chosen;
-                }
-                if (count > 0 && prevLevel >= 0 && prevLevel < count)
-                {
-                    QualitySettings.SetQualityLevel(prevLevel, applyExpensiveChanges: false);
-                }
-                QualitySettings.renderPipeline = chosen;
+                QualitySettings.SetQualityLevel(i, applyExpensiveChanges: false);
+                QualitySettings.renderPipeline = includeApp && i == count - 1 ? highUrp : liteUrp;
             }
+            if (previous >= 0 && previous < count)
+                QualitySettings.SetQualityLevel(previous, applyExpensiveChanges: false);
+            Debug.Log($"[ForgeBuildTool] URP sync verified: liteRenderer={DescribePrimaryRenderer(liteUrp)}, highRenderer={DescribePrimaryRenderer(highUrp)}, native={includeApp}");
         }
 
         private static UniversalRenderPipelineAsset RepairUrpPipelineAsset(
@@ -309,8 +306,7 @@ namespace ForgeTax.Editor
 
         public void OnPreprocessBuild(BuildReport report)
         {
-            bool highProfile = report == null || report.summary.platform != BuildTarget.WebGL;
-            ForgeBuildTool.EnsureUrpRendererAndPipelines(highProfile);
+            ForgeBuildTool.EnsureUrpRendererAndPipelines(includeApp: report.summary.platform != BuildTarget.WebGL);
             AssetDatabase.SaveAssets();
         }
     }
@@ -351,7 +347,12 @@ namespace ForgeTax.Editor
                     {
                         Component comp = comps[c];
                         if (comp == null) continue;
-                        if (comp is ForgeGameController) { hasGameController = true; continue; }
+                        if (comp is ForgeGameController game)
+                        {
+                            hasGameController = true;
+                            game.appVisuals = WorkshopVisualAssets.LoadForApp();
+                            continue;
+                        }
                         if (comp is MinimalHudController) { hasHud = true; continue; }
                         if (comp is WorkshopCameraRig) { hasCameraRig = true; continue; }
                         if (comp is ButtonPressFeedback oldFeedback)

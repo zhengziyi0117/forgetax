@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: "Material & Quality Profile"
+        description: "Android first-run preset (both APKs support all quality levels)"
         required: true
         default: "both"
         type: choice
@@ -30,6 +30,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: true
+
+      - name: Check workshop assets and WeChat exclusions
+        run: python3 tools/verify_workshop_assets.py
 
       - name: Cache Unity Library
         uses: actions/cache@v4
@@ -220,6 +223,7 @@ jobs:
           retention-days: 1
 
       - name: Prune older APK artifacts
+        if: github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

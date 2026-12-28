@@ -18,6 +18,15 @@ namespace ForgeTax.Workshop
         private GameObject _root;
         private readonly List<Material> _ownedMaterials = new List<Material>(8);
         private bool _built;
+        private readonly List<GameObject> _links = new List<GameObject>(6);
+        private GameObject _liteProps;
+        private GameObject _detailedProps;
+        private static readonly Vector3[] LampAnchors =
+        {
+            new Vector3(-.74f, 3.84f, 2.15f),
+            new Vector3(.35f, 3.84f, 0f),
+            new Vector3(-.35f, 3.84f, -2.15f)
+        };
 
         private Material _ironMat;
         private Material _darkTimberMat;
@@ -41,13 +50,20 @@ namespace ForgeTax.Workshop
 
             CreateSharedMaterials();
 
-            BuildHangingLamps();
+            for (int i = 0; i < 6; i++)
+            {
+                var link = GameObject.Find("NW_ChainLink_" + i);
+                if (link == null) continue;
+                if (link.TryGetComponent<Collider>(out var collider)) collider.enabled = false;
+                _links.Add(link);
+            }
+            BuildLampLights();
+            ForgeQualityProfile.OnProfileChanged += RefreshProps;
+            RefreshProps(ForgeQualityProfile.Current);
             BuildCornerPilasters();
             BuildWallBaseboards();
             BuildBeamCorbelBrackets();
-            BuildQuenchBarrel();
             BuildIngotStack();
-            BuildUpgradedNwChain();
             BuildDragonStrikeBackingBlocks();
             BuildCounterCornerMoldings();
             ApplyRuntimeLightingLift();
@@ -55,6 +71,7 @@ namespace ForgeTax.Workshop
 
         private void OnDestroy()
         {
+            ForgeQualityProfile.OnProfileChanged -= RefreshProps;
             for (int i = 0; i < _ownedMaterials.Count; i++)
             {
                 if (_ownedMaterials[i] != null)
@@ -122,43 +139,13 @@ namespace ForgeTax.Workshop
             return go;
         }
 
-        private void BuildHangingLamps()
+        private void BuildLampLights()
         {
-            Vector3[] anchors =
+            for (int i = 0; i < LampAnchors.Length; i++)
             {
-                new Vector3(-0.74f, 3.84f, 2.15f), // Above Anvil
-                new Vector3( 0.35f, 3.84f, 0.00f), // Center aisle
-                new Vector3(-0.35f, 3.84f,-2.15f), // South-West / Vending aisle
-            };
-
-            for (int i = 0; i < anchors.Length; i++)
-            {
-                var lamp = new GameObject("HangingLamp_" + i);
-                lamp.transform.SetParent(_root.transform, false);
-                lamp.transform.position = anchors[i];
-
-                // Beam mount collar + vertical suspension rod (y=0 -> -0.78)
-                AddPrim(PrimitiveType.Cube, lamp.transform, "Mount", new Vector3(0f, -0.04f, 0f), new Vector3(0.11f, 0.08f, 0.11f), Vector3.zero, _ironMat);
-                AddPrim(PrimitiveType.Cylinder, lamp.transform, "Rod", new Vector3(0f, -0.40f, 0f), new Vector3(0.025f, 0.36f, 0.025f), Vector3.zero, _ironMat);
-                // Forged suspension ring
-                AddPrim(PrimitiveType.Cylinder, lamp.transform, "Ring", new Vector3(0f, -0.76f, 0f), new Vector3(0.08f, 0.025f, 0.08f), new Vector3(90f, 0f, 0f), _ironMat);
-                // Flared octagonal-style iron hood
-                AddPrim(PrimitiveType.Cylinder, lamp.transform, "HoodCap", new Vector3(0f, -0.82f, 0f), new Vector3(0.24f, 0.03f, 0.24f), Vector3.zero, _ironMat);
-                AddPrim(PrimitiveType.Cylinder, lamp.transform, "HoodRim", new Vector3(0f, -0.88f, 0f), new Vector3(0.42f, 0.028f, 0.42f), Vector3.zero, _ironMat);
-                // Warm filament core
-                AddPrim(PrimitiveType.Sphere, lamp.transform, "Bulb", new Vector3(0f, -0.96f, 0f), new Vector3(0.15f, 0.18f, 0.15f), Vector3.zero, _lampGlowMat);
-                // 4 cage bars around bulb
-                for (int b = 0; b < 4; b++)
-                {
-                    float ang = (b * 90f + 45f) * Mathf.Deg2Rad;
-                    Vector3 bp = new Vector3(Mathf.Cos(ang) * 0.135f, -0.97f, Mathf.Sin(ang) * 0.135f);
-                    AddPrim(PrimitiveType.Cylinder, lamp.transform, "Cage_" + b, bp, new Vector3(0.016f, 0.11f, 0.016f), Vector3.zero, _ironMat);
-                }
-                AddPrim(PrimitiveType.Cylinder, lamp.transform, "CageBottom", new Vector3(0f, -1.07f, 0f), new Vector3(0.22f, 0.018f, 0.22f), Vector3.zero, _ironMat);
-
                 var lampLightGo = new GameObject("LampLight");
-                lampLightGo.transform.SetParent(lamp.transform, false);
-                lampLightGo.transform.localPosition = new Vector3(0f, -1.12f, 0f);
+                lampLightGo.transform.SetParent(_root.transform, false);
+                lampLightGo.transform.position = LampAnchors[i] + Vector3.down * 1.12f;
                 Light lampLight = lampLightGo.AddComponent<Light>();
                 lampLight.type = LightType.Point;
                 lampLight.color = new Color(1.0f, 0.87f, 0.68f, 1f);
@@ -247,7 +234,7 @@ namespace ForgeTax.Workshop
         private void BuildQuenchBarrel()
         {
             var barrel = new GameObject("QuenchBarrel_v29");
-            barrel.transform.SetParent(_root.transform, false);
+            barrel.transform.SetParent(_liteProps.transform, false);
             barrel.transform.position = new Vector3(0.55f, 0.0f, 2.88f);
 
             // Tapered wooden stave barrel built from 3 stacked smooth sections + recessed dark water surface
@@ -280,47 +267,39 @@ namespace ForgeTax.Workshop
             AddPrim(PrimitiveType.Cube, stack.transform, "Ingot_3", new Vector3( 0.02f, 0.27f, -0.02f), new Vector3(0.17f, 0.07f, 0.28f), new Vector3(0f, 12f, 0f), _steelIngotMat);
         }
 
-        private void BuildUpgradedNwChain()
+        private void RefreshProps(ForgeVisualProfile profile)
         {
-            Transform firstLink = FindTransformByName("NW_ChainLink_0");
-            if (firstLink == null) return;
-
-            Vector3 topPos = firstLink.position;
-            // Hide legacy bare cylinders NW_ChainLink_0..5
-            for (int i = 0; i < 6; i++)
+            var assets = ForgeQualityProfile.AppVisuals;
+            bool detailed = profile != ForgeVisualProfile.WeChatLite && assets != null;
+            if (detailed && _detailedProps == null)
             {
-                Transform t = FindTransformByName("NW_ChainLink_" + i);
-                if (t != null) t.gameObject.SetActive(false);
+                _detailedProps = new GameObject("ArtisanProps");
+                _detailedProps.transform.SetParent(_root.transform, false);
+                var parent = _detailedProps.transform;
+                WorkshopVisualAssets.InstantiateModel(assets.barrel, parent).transform.position = new Vector3(.55f, 0f, 2.88f);
+                foreach (var anchor in LampAnchors)
+                    WorkshopVisualAssets.InstantiateModel(assets.lantern, parent).transform.position = anchor;
+                if (_links.Count > 0)
+                    WorkshopVisualAssets.InstantiateModel(assets.chain, parent).transform.position = _links[0].transform.position + Vector3.up * .10f;
             }
-
-            var chain = new GameObject("NW_ForgedChain_v29");
-            chain.transform.SetParent(_root.transform, false);
-            chain.transform.position = topPos + new Vector3(0f, 0.10f, 0f);
-
-            // Ceiling eye-bolt plate
-            AddPrim(PrimitiveType.Cylinder, chain.transform, "EyePlate", Vector3.zero, new Vector3(0.14f, 0.025f, 0.14f), Vector3.zero, _ironMat);
-
-            // 10 alternating 90°-rotated elongated iron links
-            const int linkCount = 10;
-            const float stepY = 0.135f;
-            for (int i = 0; i < linkCount; i++)
+            if (!detailed && _liteProps == null)
             {
-                var linkGo = new GameObject("Link_" + i);
-                linkGo.transform.SetParent(chain.transform, false);
-                linkGo.transform.localPosition = new Vector3(0f, -0.09f - i * stepY, 0f);
-                linkGo.transform.localEulerAngles = new Vector3(0f, (i % 2 == 0) ? 0f : 90f, 0f);
-
-                AddPrim(PrimitiveType.Cube, linkGo.transform, "SideL", new Vector3(-0.042f, 0f, 0f), new Vector3(0.022f, 0.13f, 0.022f), Vector3.zero, _ironMat);
-                AddPrim(PrimitiveType.Cube, linkGo.transform, "SideR", new Vector3( 0.042f, 0f, 0f), new Vector3(0.022f, 0.13f, 0.022f), Vector3.zero, _ironMat);
-                AddPrim(PrimitiveType.Cube, linkGo.transform, "Top",   new Vector3( 0f,  0.068f, 0f), new Vector3(0.105f, 0.022f, 0.022f), Vector3.zero, _ironMat);
-                AddPrim(PrimitiveType.Cube, linkGo.transform, "Bot",   new Vector3( 0f, -0.068f, 0f), new Vector3(0.105f, 0.022f, 0.022f), Vector3.zero, _ironMat);
+                _liteProps = new GameObject("LiteProps");
+                _liteProps.transform.SetParent(_root.transform, false);
+                BuildQuenchBarrel();
+                foreach (var anchor in LampAnchors)
+                {
+                    var lamp = new GameObject("HangingLamp").transform;
+                    lamp.SetParent(_liteProps.transform, false);
+                    lamp.position = anchor;
+                    AddPrim(PrimitiveType.Cylinder, lamp, "Rod", Vector3.down * .4f, new Vector3(.025f, .4f, .025f), Vector3.zero, _ironMat);
+                    AddPrim(PrimitiveType.Cylinder, lamp, "Hood", Vector3.down * .83f, new Vector3(.38f, .055f, .38f), Vector3.zero, _ironMat);
+                    AddPrim(PrimitiveType.Sphere, lamp, "Bulb", Vector3.down * .96f, new Vector3(.18f, .22f, .18f), Vector3.zero, _lampGlowMat);
+                }
             }
-
-            // Curved iron forge hook at bottom
-            float hookY = -0.09f - linkCount * stepY - 0.04f;
-            AddPrim(PrimitiveType.Cylinder, chain.transform, "HookStem", new Vector3(0f, hookY, 0f), new Vector3(0.028f, 0.08f, 0.028f), Vector3.zero, _ironMat);
-            AddPrim(PrimitiveType.Cube, chain.transform, "HookBend", new Vector3(0.045f, hookY - 0.085f, 0f), new Vector3(0.09f, 0.026f, 0.026f), new Vector3(0f, 0f, -22f), _ironMat);
-            AddPrim(PrimitiveType.Cube, chain.transform, "HookTip", new Vector3(0.095f, hookY - 0.035f, 0f), new Vector3(0.024f, 0.11f, 0.024f), new Vector3(0f, 0f, -12f), _ironMat);
+            foreach (var link in _links) link.SetActive(!detailed);
+            if (_liteProps != null) _liteProps.SetActive(!detailed);
+            if (_detailedProps != null) _detailedProps.SetActive(detailed);
         }
 
         private void BuildDragonStrikeBackingBlocks()

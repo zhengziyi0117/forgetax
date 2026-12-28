@@ -17,31 +17,6 @@ namespace ForgeTax.Workshop
 
         private static readonly Dictionary<string, GameObject> PrefabCache = new Dictionary<string, GameObject>();
         private static readonly Dictionary<string, Material> SharedMatCache = new Dictionary<string, Material>();
-        private static readonly Dictionary<string, Vector3> BaseMatParams = new Dictionary<string, Vector3>(); // (metallic, smoothness, bumpScale)
-        public static bool HighQualityMaterials { get; private set; }
-
-        public static void ApplyVisualProfile(bool highQuality)
-        {
-            HighQualityMaterials = highQuality;
-            foreach (var kv in SharedMatCache)
-            {
-                if (kv.Value == null) continue;
-                if (BaseMatParams.TryGetValue(kv.Key, out Vector3 p))
-                {
-                    ApplyMatProfile(kv.Value, p.x, p.y, p.z, highQuality);
-                }
-            }
-        }
-
-        private static void ApplyMatProfile(Material m, float baseMetal, float baseSmooth, float baseBump, bool highQuality)
-        {
-            float metal = highQuality ? Mathf.Clamp01(baseMetal + 0.08f) : baseMetal;
-            float smooth = highQuality ? Mathf.Clamp01(baseSmooth + 0.14f) : baseSmooth;
-            float bump = highQuality ? Mathf.Clamp(baseBump + 0.22f, 0.1f, 1.3f) : baseBump;
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-            if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", bump);
-        }
         private static Material _slotRingMat;
         private static Mesh _slotRingMesh;
         private static MaterialPropertyBlock _mpb;
@@ -424,9 +399,7 @@ namespace ForgeTax.Workshop
                 if (r == null) continue;
                 string part = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
                 r.sharedMaterial = GetSharedPartMaterial(part);
-                r.shadowCastingMode = HighQualityMaterials
-                    ? UnityEngine.Rendering.ShadowCastingMode.On
-                    : UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 foreach (Collider col in r.GetComponents<Collider>()) col.enabled = false;
             }
         }
@@ -590,32 +563,9 @@ namespace ForgeTax.Workshop
 
             if (SharedMatCache.TryGetValue(kind, out Material m) && m != null) return m;
 
-            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) shader = Shader.Find("Standard");
-            m = new Material(shader);
-            m.name = "Mat_RelicLib_" + kind;
-            if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, tint);
-            if (m.HasProperty(ColorId)) m.SetColor(ColorId, tint);
-
-            float baseBump = kind == "stone" ? 0.8f : 0.6f;
-            if (kind != "ghost_cyan")
-            {
-                Texture2D albedo = Resources.Load<Texture2D>("RelicTex/" + tex + "_albedo");
-                if (albedo != null && m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", albedo);
-                Texture2D normal = Resources.Load<Texture2D>("RelicTex/" + tex + "_normal");
-                if (normal != null && m.HasProperty("_BumpMap"))
-                {
-                    m.SetTexture("_BumpMap", normal);
-                }
-            }
-            BaseMatParams[kind] = new Vector3(metallic, smooth, baseBump);
-            ApplyMatProfile(m, metallic, smooth, baseBump, HighQualityMaterials);
-            if (m.HasProperty(EmissionColorId))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor(EmissionColorId, emission);
-            }
+            var spec = new MatSpec(tint, kind == "ghost_cyan" ? null : tex, metallic, smooth, emission,
+                kind == "stone" ? 0.8f : 0.6f);
+            m = spec.Create("Mat_RelicLib_" + kind);
             SharedMatCache[kind] = m;
             return m;
         }
@@ -790,7 +740,6 @@ namespace ForgeTax.Workshop
                 : null;
         }
 
-
         // ---- v25 review: top slot badge wraps/clips; equipped-relic hover covers shelf models ----
         private RectTransform _pillRect;
         private Vector2 _pillBasePos;
@@ -874,7 +823,6 @@ namespace ForgeTax.Workshop
             // v28: disabled — AimPromptPill placement is owned exclusively by MinimalHudController.
             return;
         }
-
 
         private void HideIfVisible(GameObject go)
         {

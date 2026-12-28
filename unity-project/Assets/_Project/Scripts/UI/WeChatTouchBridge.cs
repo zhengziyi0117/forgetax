@@ -333,6 +333,7 @@ namespace ForgeTax.UI
             if (ped == null) return;
             _raycastBuffer.Clear();
             es.RaycastAll(ped, _raycastBuffer);
+            var hud = MinimalHudController.Instance?.IsMenuModalOpen == true ? transform as RectTransform : null;
             for (int i = 0; i < _raycastBuffer.Count; i++)
             {
                 GameObject go = _raycastBuffer[i].gameObject;
@@ -368,6 +369,9 @@ namespace ForgeTax.UI
                 }
 
                 if (btnObj != null && dragObj != null) return;
+                // RaycastAll also lists controls behind the full-screen modal scrim.
+                if (hud != null && go.transform is RectTransform hit && hit.IsChildOf(hud) && hit.rect.size == hud.rect.size)
+                    return;
             }
         }
 

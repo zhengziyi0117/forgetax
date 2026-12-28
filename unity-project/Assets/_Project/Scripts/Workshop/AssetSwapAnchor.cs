@@ -28,6 +28,25 @@ namespace ForgeTax.Workshop
         [SerializeField, HideInInspector] private GameObject _spawnedInstance;
         [SerializeField, HideInInspector] private GameObject _lastPrefab;
 
+        private GameObject _detailModel;
+
+        internal void SetDetailModel(GameObject prefab)
+        {
+            if (customModelPrefab != null || boundSceneModel == null) return;
+            if (prefab != null && _detailModel == null)
+            {
+                _detailModel = WorkshopVisualAssets.InstantiateModel(prefab, transform);
+                if (prefab == ForgeQualityProfile.AppVisuals.hammer)
+                {
+                    // Lay the hand-held mesh on the 1.152 m anvil without changing the swing pivot.
+                    _detailModel.transform.localPosition = new Vector3(-.12f, .063f, .085f);
+                    _detailModel.transform.localEulerAngles = new Vector3(0, -8, 84);
+                }
+            }
+            if (_detailModel != null) _detailModel.SetActive(prefab != null);
+            boundSceneModel.SetActive(prefab == null);
+        }
+
         private void OnEnable()
         {
             SyncVisual();
@@ -53,11 +72,12 @@ namespace ForgeTax.Workshop
                 _lastPrefab = null;
 
                 bool hasBound = boundSceneModel != null;
-                if (boundSceneModel != null) boundSceneModel.SetActive(true);
+                if (hasBound) boundSceneModel.SetActive(_detailModel == null || !_detailModel.activeSelf);
                 if (placeholderRoot != null) placeholderRoot.SetActive(!hasBound);
                 return;
             }
 
+            if (_detailModel != null) _detailModel.SetActive(false);
             // Override prefab path: hide both placeholder and pre-bound model
             if (placeholderRoot != null) placeholderRoot.SetActive(false);
             if (boundSceneModel != null) boundSceneModel.SetActive(false);

@@ -25,6 +25,7 @@ namespace ForgeTax.UI
         private static readonly Color Parchment = new Color(0.96f, 0.91f, 0.84f, 1f);
         private static readonly Color Muted = new Color(0.70f, 0.64f, 0.56f, 1f);
 
+        internal const int GraphicsTab = 1;
         private static readonly string[] TabNames = { "操控与视角", "画面与音频", "版本与更新" };
         private static bool ShowUpdateTab => AppUpdateManager.IsSupportedOnCurrentPlatform;
         private static int ActiveTabCount => ShowUpdateTab ? 3 : 2;
@@ -35,8 +36,8 @@ namespace ForgeTax.UI
         public bool IsOpen => _root != null && _root.activeSelf;
 
         private GameObject _root;
+        private RectTransform _card;
         private Font _font;
-        private int _activeTab;
         private readonly Button[] _tabBtns = new Button[3];
         private readonly GameObject[] _tabPages = new GameObject[3];
         private GameObject _updateTabDot;
@@ -58,8 +59,9 @@ namespace ForgeTax.UI
         private Text _sfxValue;
         private Text _muteLabel;
         private Image _muteBg;
-        private Button _qualHighBtn;
-        private Button _qualLiteBtn;
+        private Button _liteBtn, _balancedBtn, _highBtn;
+        private Button _autoBtn, _matteBtn, _forgedBtn;
+        private Text _qualityHint, _materialHint;
         private float _lastSfxPreviewTime = -10f;
 
         // Tab 2 update controls
@@ -67,6 +69,7 @@ namespace ForgeTax.UI
         private Image _autoUpdateBg;
         private Text _updateStatusText;
         private Text _updateNotesText;
+        private ReleaseUpdateInfo _displayedRelease;
         private GameObject _progressRow;
         private Image _progressFill;
         private Text _progressLabel;
@@ -91,7 +94,7 @@ namespace ForgeTax.UI
             _root.transform.SetAsLastSibling();
             SubscribeUpdateEvents(true);
             RefreshAllControls();
-            SwitchTab(Mathf.Clamp(initialTab, 0, ActiveTabCount - 1));
+            SwitchTab(initialTab);
         }
 
         public void Hide()
@@ -128,13 +131,12 @@ namespace ForgeTax.UI
             }
         }
 
-        private void Update()
+        internal void FitToSafeArea(Rect area)
         {
-            if (!IsOpen || !ShowUpdateTab) return;
-            if (_activeTab == 2 && AppUpdateManager.Instance != null && AppUpdateManager.Instance.State == UpdateState.Downloading)
-            {
-                RefreshUpdateTab();
-            }
+            if (area.width <= 24f || area.height <= 24f) return;
+            _card.anchoredPosition = area.center;
+            float scale = Mathf.Min((area.width - 24f) / _card.sizeDelta.x, (area.height - 24f) / _card.sizeDelta.y);
+            _card.localScale = Vector3.one * Mathf.Min(1f, scale);
         }
 
         private void EnsureBuilt(MinimalHudController hud)
@@ -150,25 +152,26 @@ namespace ForgeTax.UI
 
             // Main forged dialog card (1080 x 590)
             GameObject card = CreateRect("SettingsCard", _root.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1080f, 590f), new Vector2(0.5f, 0.5f));
-            card.AddComponent<Image>().color = PanelBg;
+            _card = (RectTransform)card.transform;
+            AddBackground(card, PanelBg);
             Outline ol = card.AddComponent<Outline>();
             ol.effectColor = Brass;
             ol.effectDistance = new Vector2(2f, -2f);
 
             // Crimson forge accent line along top edge
             GameObject topAccent = CreateRect("TopAccent", card.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, 4f), new Vector2(0.5f, 1f));
-            topAccent.AddComponent<Image>().color = Crimson;
+            AddBackground(topAccent, Crimson);
 
             // Header bar (64px)
             GameObject header = CreateRect("Header", card.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -4f), new Vector2(0f, 64f), new Vector2(0.5f, 1f));
-            header.AddComponent<Image>().color = RailBg;
+            AddBackground(header, RailBg);
 
             Text title = AddText(header.transform, "Title", ForgeUiText.SettingsTitle, _font, 28, TextAnchor.MiddleLeft, Parchment);
             title.fontStyle = FontStyle.Bold;
-            SetAnchored(title.rectTransform, 0f, 0.5f, 0f, 0.5f, 28f, -18f, 260f, 36f);
+            SetAnchored(title.rectTransform, 0f, 0.5f, 0f, 0.5f, 28f, 0f, 192f, 36f);
 
             GameObject verPill = CreateRect("VerPill", header.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(236f, 0f), new Vector2(96f, 26f), new Vector2(0f, 0.5f));
-            verPill.AddComponent<Image>().color = new Color(0.20f, 0.14f, 0.08f, 0.95f);
+            AddBackground(verPill, new Color(0.20f, 0.14f, 0.08f, 0.95f));
             Outline vOl = verPill.AddComponent<Outline>();
             vOl.effectColor = Brass;
             vOl.effectDistance = new Vector2(1f, -1f);
@@ -176,7 +179,7 @@ namespace ForgeTax.UI
             Stretch(verTxt.rectTransform, 2f, 0f, -2f, 0f);
 
             Button closeBtn = CreateBrassButton(header.transform, "CloseBtn", ForgeUiText.CodexBack,
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-80f, 0f), new Vector2(116f, 40f), CardBg, Brass);
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-80f, 0f), new Vector2(116f, 46f), CardBg, Brass);
             closeBtn.onClick.AddListener(Hide);
 
             // Left tab rail (220px)
@@ -184,7 +187,7 @@ namespace ForgeTax.UI
             RectTransform railRt = rail.GetComponent<RectTransform>();
             railRt.offsetMin = new Vector2(0f, 0f);
             railRt.offsetMax = new Vector2(220f, -68f);
-            rail.AddComponent<Image>().color = RailBg;
+            AddBackground(rail, RailBg);
 
             for (int i = 0; i < ActiveTabCount; i++)
             {
@@ -197,7 +200,7 @@ namespace ForgeTax.UI
                 if (i == 2)
                 {
                     _updateTabDot = CreateRect("UpdateDot", tb.transform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-12f, -12f), new Vector2(12f, 12f), new Vector2(0.5f, 0.5f));
-                    _updateTabDot.AddComponent<Image>().color = new Color(1.0f, 0.72f, 0.22f, 1f);
+                    AddBackground(_updateTabDot, new Color(1.0f, 0.72f, 0.22f, 1f));
                     _updateTabDot.SetActive(false);
                 }
             }
@@ -226,7 +229,7 @@ namespace ForgeTax.UI
             cRt.offsetMax = new Vector2(-24f, -86f);
 
             _tabPages[0] = BuildControlsPage(content.transform);
-            _tabPages[1] = BuildAudioQualityPage(content.transform);
+            _tabPages[GraphicsTab] = BuildAudioQualityPage(content.transform);
             if (ShowUpdateTab)
             {
                 _tabPages[2] = BuildUpdatePage(content.transform);
@@ -240,7 +243,7 @@ namespace ForgeTax.UI
             GameObject page = CreatePageRoot("ControlsPage", parent);
 
             (_sensSlider, _sensValue) = CreateSliderRow(page.transform, "视角灵敏度", "控制滑动旋转镜头的速度",
-                -10f, ForgeSettingsStore.MinLookSensitivity, ForgeSettingsStore.MaxLookSensitivity, false,
+                ForgeSettingsStore.MinLookSensitivity, ForgeSettingsStore.MaxLookSensitivity, false,
                 v =>
                 {
                     ForgeSettingsStore.SetLookSensitivity(v);
@@ -248,7 +251,7 @@ namespace ForgeTax.UI
                 });
 
             (_fovSlider, _fovValue) = CreateSliderRow(page.transform, "视角广角 (FOV)", "视野开阔度（入神时自动 +4°）",
-                -106f, ForgeSettingsStore.MinFieldOfView, ForgeSettingsStore.MaxFieldOfView, true,
+                ForgeSettingsStore.MinFieldOfView, ForgeSettingsStore.MaxFieldOfView, true,
                 v =>
                 {
                     ForgeSettingsStore.SetFieldOfView(v);
@@ -256,20 +259,20 @@ namespace ForgeTax.UI
                 });
 
             (_invertBg, _invertLabel) = CreateToggleRow(page.transform, "反转垂直视角 (Y轴)", "上下拖动屏幕时反向抬头/低头",
-                -202f, () =>
+                () =>
                 {
                     ForgeSettingsStore.SetInvertLookY(!ForgeSettingsStore.InvertLookY);
                     RefreshAllControls();
                 });
 
             (_bobBg, _bobLabel) = CreateToggleRow(page.transform, "行走视角晃动", "移动时的轻微脚步呼吸起伏感",
-                -288f, () =>
+                () =>
                 {
                     ForgeSettingsStore.SetHeadBobEnabled(!ForgeSettingsStore.HeadBobEnabled);
                     RefreshAllControls();
                 });
 
-            Button resetBtn = CreateBrassButton(page.transform, "ResetControlsBtn", "恢复操控默认",
+            Button resetBtn = CreateBrassButton(CreateFooter(page.transform), "ResetControlsBtn", "恢复操控默认",
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-106f, 26f), new Vector2(204f, 46f), CardBg, Brass);
             resetBtn.onClick.AddListener(() =>
             {
@@ -286,8 +289,26 @@ namespace ForgeTax.UI
         {
             GameObject page = CreatePageRoot("AudioQualityPage", parent);
 
+            if (PlatformFeatureFlags.SupportsHighFidelityProfile)
+            {
+                Transform quality = CreateChoiceRow(page.transform, "画质", out _qualityHint);
+                _liteBtn = CreateChoice(quality, "流畅", () => SelectQuality(ForgeVisualProfile.WeChatLite));
+                _balancedBtn = CreateChoice(quality, "均衡", () => SelectQuality(ForgeVisualProfile.AppBalanced));
+                _highBtn = CreateChoice(quality, "精致", () => SelectQuality(ForgeVisualProfile.AppHigh));
+
+                Transform material = CreateChoiceRow(page.transform, "材质", out _materialHint);
+                _autoBtn = CreateChoice(material, "跟随画质", () => ForgeQualityProfile.SetMaterialStyle(ForgeMaterialStyle.Auto));
+                _matteBtn = CreateChoice(material, "哑光", () => ForgeQualityProfile.SetMaterialStyle(ForgeMaterialStyle.Matte));
+                _forgedBtn = CreateChoice(material, "精锻", () => ForgeQualityProfile.SetMaterialStyle(ForgeMaterialStyle.Forged));
+            }
+            else
+            {
+                var row = CreateRowCard(page.transform, 82f);
+                AddRowLabels(row.transform, "画质与材质", "微信小游戏固定使用流畅画质与哑光材质");
+            }
+
             (_bgmSlider, _bgmValue) = CreateSliderRow(page.transform, "背景音乐与炉火音量", "工坊环境 BGM 与熔炉底噪",
-                -10f, 0f, 1f, false,
+                0f, 1f, false,
                 v =>
                 {
                     ForgeSettingsStore.SetBgmVolume(v);
@@ -295,7 +316,7 @@ namespace ForgeTax.UI
                 });
 
             (_sfxSlider, _sfxValue) = CreateSliderRow(page.transform, "锻造与界面音效", "锤击、入神提示、金钟、幽灵音效",
-                -106f, 0f, 1f, false,
+                0f, 1f, false,
                 v =>
                 {
                     ForgeSettingsStore.SetSfxVolume(v);
@@ -308,49 +329,78 @@ namespace ForgeTax.UI
                 });
 
             (_muteBg, _muteLabel) = CreateToggleRow(page.transform, "全局静音", "快速关闭全部音乐与音效",
-                -202f, () =>
+                () =>
                 {
                     bool next = !MinimalHudController.AudioMuted;
                     MinimalHudController.Instance?.SetAudioMuted(next);
                     RefreshAllControls();
                 });
 
-            // Segmented Quality row (Android AppHigh switcher; read-only LDR status on WeChat MiniGame)
-            GameObject qRow = CreateRowCard(page.transform, -290f, 92f);
-            Text qt = AddText(qRow.transform, "Title", "材质与画质模式", _font, 19, TextAnchor.UpperLeft, Parchment);
-            qt.fontStyle = FontStyle.Bold;
-            SetAnchored(qt.rectTransform, 0f, 1f, 0f, 1f, 20f, -38f, 360f, 26f);
-
-            if (PlatformFeatureFlags.SupportsHighFidelityProfile)
-            {
-                Text qsub = AddText(qRow.transform, "Sub", "高精版：HDR + 4xMSAA + 各向异性过滤", _font, 13, TextAnchor.LowerLeft, Muted);
-                SetAnchored(qsub.rectTransform, 0f, 0f, 0f, 0f, 20f, 14f, 360f, 22f);
-
-                _qualHighBtn = CreateBrassButton(qRow.transform, "QualHighBtn", "高精版 (60fps)",
-                    new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-268f, 0f), new Vector2(198f, 46f), CardBg, Brass);
-                _qualHighBtn.onClick.AddListener(() =>
-                {
-                    ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.AppHigh, savePref: true);
-                    RefreshAllControls();
-                    MinimalHudController.Instance?.ShowToast("已切换：高精材质（60fps · HDR + 4xMSAA）");
-                });
-
-                _qualLiteBtn = CreateBrassButton(qRow.transform, "QualLiteBtn", "轻量版 (60fps)",
-                    new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-58f, 0f), new Vector2(198f, 46f), CardBg, Brass);
-                _qualLiteBtn.onClick.AddListener(() =>
-                {
-                    ForgeQualityProfile.ApplyProfile(ForgeVisualProfile.WeChatLite, savePref: true);
-                    RefreshAllControls();
-                    MinimalHudController.Instance?.ShowToast("已切换：轻量材质（60fps · 流畅省电）");
-                });
-            }
-            else
-            {
-                Text qsub = AddText(qRow.transform, "Sub", "微信小游戏轻量版（60fps · LDR 稳定渲染）", _font, 14, TextAnchor.LowerLeft, Ember);
-                SetAnchored(qsub.rectTransform, 0f, 0f, 0f, 0f, 20f, 16f, 520f, 24f);
-            }
-
             return page;
+        }
+
+        private Transform CreateChoiceRow(Transform parent, string title, out Text hint)
+        {
+            var row = CreateRowCard(parent, 82f);
+            hint = AddRowLabels(row.transform, title, "");
+            var group = CreateRect("Choices", row.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+                new Vector2(-18f, 0f), new Vector2(412f, 48f), new Vector2(1f, 0.5f));
+            var layout = group.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 10f;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = layout.childForceExpandHeight = true;
+            return group.transform;
+        }
+
+        private Button CreateChoice(Transform parent, string label, Action apply)
+        {
+            Button button = CreateBrassButton(parent, label, label, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero, CardBg, Brass);
+            button.onClick.AddListener(() =>
+            {
+                apply();
+                RefreshGraphics();
+                WorkshopAudioManager.Instance?.PlayUiClick();
+            });
+            return button;
+        }
+
+        private static void SelectQuality(ForgeVisualProfile profile)
+        {
+            if (profile != ForgeQualityProfile.Current)
+                ForgeQualityProfile.ApplyProfile(profile, savePref: true);
+        }
+
+        private void RefreshGraphics()
+        {
+            if (!PlatformFeatureFlags.SupportsHighFidelityProfile) return;
+            var quality = ForgeQualityProfile.Current;
+            SetSelected(_liteBtn, quality == ForgeVisualProfile.WeChatLite);
+            SetSelected(_balancedBtn, quality == ForgeVisualProfile.AppBalanced);
+            SetSelected(_highBtn, quality == ForgeVisualProfile.AppHigh);
+            _qualityHint.text = quality switch
+            {
+                ForgeVisualProfile.AppBalanced => "精细模型，2× 抗锯齿",
+                ForgeVisualProfile.AppHigh => "精细模型，HDR 与 4× 抗锯齿",
+                _ => "80% 渲染分辨率，轻量模型"
+            };
+
+            var style = ForgeQualityProfile.MaterialStyle;
+            SetSelected(_autoBtn, style == ForgeMaterialStyle.Auto);
+            SetSelected(_matteBtn, style == ForgeMaterialStyle.Matte);
+            SetSelected(_forgedBtn, style == ForgeMaterialStyle.Forged);
+            _materialHint.text = style switch
+            {
+                ForgeMaterialStyle.Matte => "反光柔和，保留表面纹理",
+                ForgeMaterialStyle.Forged => "突出金属光泽与凹凸细节",
+                _ => ForgeQualityProfile.UseDetailedModels ? "跟随画质，当前使用精锻" : "跟随画质，当前使用哑光"
+            };
+        }
+
+        private static void SetSelected(Button button, bool active)
+        {
+            button.image.color = active ? new Color(0.55f, 0.37f, 0.14f, 0.98f) : CardBg;
+            button.GetComponent<Outline>().effectColor = active ? Ember : new Color(0.45f, 0.38f, 0.28f, 0.72f);
+            button.GetComponentInChildren<Text>(true).fontStyle = active ? FontStyle.Bold : FontStyle.Normal;
         }
 
         private GameObject BuildUpdatePage(Transform parent)
@@ -358,53 +408,64 @@ namespace ForgeTax.UI
             GameObject page = CreatePageRoot("UpdatePage", parent);
 
             // Current version card
-            GameObject vRow = CreateRowCard(page.transform, -10f, 76f);
+            GameObject vRow = CreateRowCard(page.transform, 76f);
             Text vt = AddText(vRow.transform, "VerTitle", $"铁匠造剑铺 · 当前版本 v{Application.version}", _font, 20, TextAnchor.MiddleLeft, Parchment);
             vt.fontStyle = FontStyle.Bold;
-            SetAnchored(vt.rectTransform, 0f, 0.5f, 0f, 0.5f, 20f, -14f, 520f, 28f);
+            SetAnchored(vt.rectTransform, 0f, 0.5f, 0f, 0.5f, 20f, 0f, 520f, 28f);
 
             (_autoUpdateBg, _autoUpdateLabel) = CreateToggleRow(page.transform, "启动时自动检查更新", "Android 启动后后台静默检测 GitHub Releases",
-                -98f, () =>
+                () =>
                 {
                     ForgeSettingsStore.SetAutoCheckUpdate(!ForgeSettingsStore.AutoCheckUpdate);
                     RefreshAllControls();
                 });
 
             // Status + release notes box
-            GameObject box = CreateRowCard(page.transform, -186f, 204f);
+            GameObject box = CreateRowCard(page.transform, 204f);
             _updateStatusText = AddText(box.transform, "Status", "尚未检查更新", _font, 17, TextAnchor.UpperLeft, Ember);
             _updateStatusText.fontStyle = FontStyle.Bold;
             SetAnchored(_updateStatusText.rectTransform, 0f, 1f, 1f, 1f, 20f, -42f, -40f, 28f);
             _updateStatusText.rectTransform.offsetMin = new Vector2(20f, -44f);
             _updateStatusText.rectTransform.offsetMax = new Vector2(-20f, -12f);
 
-            _updateNotesText = AddText(box.transform, "Notes", "点击下方「检查更新」即可拉取最新测试版安装包与更新日志。", _font, 14, TextAnchor.UpperLeft, Parchment);
+            var viewport = CreateRect("NotesViewport", box.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Vector2.up);
+            Stretch((RectTransform)viewport.transform, 20f, 44f, -20f, -48f);
+            viewport.AddComponent<Image>().color = Color.clear;
+            viewport.AddComponent<RectMask2D>();
+            var scroll = viewport.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 28f;
+            var notes = CreateRect("Notes", viewport.transform, Vector2.up, Vector2.one, Vector2.zero, Vector2.zero, Vector2.up);
+            var layout = notes.AddComponent<VerticalLayoutGroup>();
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandHeight = false;
+            notes.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll.content = (RectTransform)notes.transform;
+
+            _updateNotesText = AddText(notes.transform, "Body", "点击下方「检查更新」获取最新版本与更新日志。", _font, 14, TextAnchor.UpperLeft, Parchment);
             _updateNotesText.lineSpacing = 1.24f;
-            _updateNotesText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _updateNotesText.verticalOverflow = VerticalWrapMode.Truncate;
-            RectTransform nRt = _updateNotesText.rectTransform;
-            nRt.anchorMin = Vector2.zero;
-            nRt.anchorMax = Vector2.one;
-            nRt.offsetMin = new Vector2(20f, 44f);
-            nRt.offsetMax = new Vector2(-20f, -48f);
+            _updateNotesText.supportRichText = false;
 
             // Download progress bar inside status box
             _progressRow = CreateRect("ProgressRow", box.transform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0f, 12f), new Vector2(-40f, 24f), new Vector2(0.5f, 0f));
-            _progressRow.AddComponent<Image>().color = new Color(0.06f, 0.05f, 0.045f, 0.95f);
+            AddBackground(_progressRow, new Color(0.06f, 0.05f, 0.045f, 0.95f));
             GameObject pFill = CreateRect("Fill", _progressRow.transform, new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Vector2(0f, 0.5f));
             _progressFill = pFill.AddComponent<Image>();
             _progressFill.color = Ember;
+            _progressFill.raycastTarget = false;
             _progressLabel = AddText(_progressRow.transform, "Label", "0%", _font, 13, TextAnchor.MiddleCenter, Parchment);
             Stretch(_progressLabel.rectTransform, 4f, 0f, -4f, 0f);
             _progressRow.SetActive(false);
 
             // Action buttons row
-            _primaryUpdateBtn = CreateBrassButton(page.transform, "PrimaryUpdateBtn", "检查更新",
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(140f, 34f), new Vector2(260f, 52f), new Color(0.64f, 0.41f, 0.14f, 0.98f), Ember);
+            Transform footer = CreateFooter(page.transform);
+            _primaryUpdateBtn = CreateBrassButton(footer, "PrimaryUpdateBtn", "检查更新",
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(140f, 34f), new Vector2(260f, 54f), new Color(0.64f, 0.41f, 0.14f, 0.98f), Ember);
             _primaryUpdateLabel = _primaryUpdateBtn.GetComponentInChildren<Text>();
             _primaryUpdateBtn.onClick.AddListener(OnPrimaryUpdateClicked);
 
-            Button browserBtn = CreateBrassButton(page.transform, "BrowserDownloadBtn", "浏览器下载",
+            Button browserBtn = CreateBrassButton(footer, "BrowserDownloadBtn", "网页下载",
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-116f, 34f), new Vector2(210f, 52f), CardBg, Brass);
             browserBtn.onClick.AddListener(() => AppUpdateManager.Instance?.OpenDownloadInBrowser());
 
@@ -437,18 +498,10 @@ namespace ForgeTax.UI
         private void SwitchTab(int index)
         {
             index = Mathf.Clamp(index, 0, ActiveTabCount - 1);
-            _activeTab = index;
             for (int i = 0; i < ActiveTabCount; i++)
             {
                 if (_tabPages[i] != null) _tabPages[i].SetActive(i == index);
-                if (_tabBtns[i] != null)
-                {
-                    Image img = _tabBtns[i].GetComponent<Image>();
-                    Outline ol = _tabBtns[i].GetComponent<Outline>();
-                    bool active = i == index;
-                    if (img != null) img.color = active ? new Color(0.55f, 0.37f, 0.14f, 0.98f) : CardBg;
-                    if (ol != null) ol.effectColor = active ? Ember : new Color(0.45f, 0.38f, 0.28f, 0.72f);
-                }
+                if (_tabBtns[i] != null) SetSelected(_tabBtns[i], i == index);
             }
             if (ShowUpdateTab && index == 2) RefreshUpdateTab();
         }
@@ -477,18 +530,7 @@ namespace ForgeTax.UI
                 ApplyToggleVisual(_autoUpdateBg, _autoUpdateLabel, ForgeSettingsStore.AutoCheckUpdate);
             }
 
-            bool isHigh = ForgeQualityProfile.IsHighQuality;
-            if (_qualHighBtn != null)
-            {
-                _qualHighBtn.GetComponent<Image>().color = isHigh ? new Color(0.56f, 0.38f, 0.15f, 0.98f) : CardBg;
-                _qualHighBtn.GetComponent<Outline>().effectColor = isHigh ? Ember : new Color(0.45f, 0.38f, 0.28f, 0.7f);
-            }
-            if (_qualLiteBtn != null)
-            {
-                _qualLiteBtn.GetComponent<Image>().color = !isHigh ? new Color(0.56f, 0.38f, 0.15f, 0.98f) : CardBg;
-                _qualLiteBtn.GetComponent<Outline>().effectColor = !isHigh ? Ember : new Color(0.45f, 0.38f, 0.28f, 0.7f);
-            }
-
+            RefreshGraphics();
             if (ShowUpdateTab) RefreshUpdateTab();
         }
 
@@ -500,12 +542,15 @@ namespace ForgeTax.UI
             {
                 _updateTabDot.SetActive(mgr != null && mgr.HasUpdateAvailable);
             }
-            if (mgr == null || _updateStatusText == null) return;
+            if (mgr == null || _updateStatusText == null || !_tabPages[2].activeSelf) return;
 
             _updateStatusText.text = mgr.StatusMessage;
-            if (mgr.LatestInfo != null)
+            if (_displayedRelease != mgr.LatestInfo)
             {
-                _updateNotesText.text = $"{mgr.LatestInfo.Title}\n{mgr.LatestInfo.ReleaseNotes}";
+                _displayedRelease = mgr.LatestInfo;
+                _updateNotesText.text = _displayedRelease == null ? "暂无更新日志"
+                    : $"{_displayedRelease.Title}\n{_displayedRelease.ReleaseNotes}";
+                ((RectTransform)_updateNotesText.transform.parent).anchoredPosition = Vector2.zero;
             }
 
             bool showProgress = mgr.State == UpdateState.Downloading || mgr.State == UpdateState.ReadyToInstall;
@@ -562,55 +607,82 @@ namespace ForgeTax.UI
         private GameObject CreatePageRoot(string name, Transform parent)
         {
             var go = CreateRect(name, parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
+            var layout = go.AddComponent<VerticalLayoutGroup>();
+            layout.padding.top = 10;
+            layout.spacing = 14f;
+            layout.childControlWidth = layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
             return go;
         }
 
-        private GameObject CreateRowCard(Transform parent, float topY, float height)
+        private static Transform CreateFooter(Transform parent)
         {
-            var row = CreateRect("Row", parent, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, topY), new Vector2(0f, height), new Vector2(0.5f, 1f));
-            row.AddComponent<Image>().color = CardBg;
+            var footer = CreateRect("Footer", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Vector2.zero);
+            var size = footer.AddComponent<LayoutElement>();
+            size.minHeight = 64f;
+            size.flexibleHeight = 1f;
+            return footer.transform;
+        }
+
+        private static GameObject CreateRowCard(Transform parent, float height)
+        {
+            var row = CreateRect("Row", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Vector2.up);
+            var size = row.AddComponent<LayoutElement>();
+            size.minHeight = size.preferredHeight = height;
+            AddBackground(row, CardBg);
             Outline ol = row.AddComponent<Outline>();
             ol.effectColor = new Color(0.45f, 0.37f, 0.27f, 0.55f);
             ol.effectDistance = new Vector2(1f, -1f);
             return row;
         }
 
-        private (Slider, Text) CreateSliderRow(Transform parent, string title, string subtitle, float topY, float min, float max, bool whole, Action<float> onChanged)
+        private Text AddRowLabels(Transform row, string title, string subtitle)
         {
-            GameObject row = CreateRowCard(parent, topY, 82f);
-
-            Text t = AddText(row.transform, "Title", title, _font, 19, TextAnchor.UpperLeft, Parchment);
+            Text t = AddText(row, "Title", title, _font, 19, TextAnchor.MiddleLeft, Parchment);
             t.fontStyle = FontStyle.Bold;
-            SetAnchored(t.rectTransform, 0f, 1f, 0f, 1f, 20f, -34f, 320f, 26f);
+            SetAnchored(t.rectTransform, 0f, 0.5f, 0f, 0.5f, 20f, 13f, 340f, 26f);
+            Text sub = AddText(row, "Sub", subtitle, _font, 14, TextAnchor.MiddleLeft, Muted);
+            SetAnchored(sub.rectTransform, 0f, 0.5f, 0f, 0.5f, 20f, -13f, 340f, 22f);
+            sub.resizeTextForBestFit = true;
+            sub.resizeTextMinSize = 12;
+            sub.resizeTextMaxSize = 14;
+            return sub;
+        }
 
-            Text sub = AddText(row.transform, "Sub", subtitle, _font, 13, TextAnchor.LowerLeft, Muted);
-            SetAnchored(sub.rectTransform, 0f, 0f, 0f, 0f, 20f, 12f, 340f, 22f);
+        private (Slider, Text) CreateSliderRow(Transform parent, string title, string subtitle, float min, float max, bool whole, Action<float> onChanged)
+        {
+            GameObject row = CreateRowCard(parent, 82f);
+            AddRowLabels(row.transform, title, subtitle);
 
             // Value readout pill on far right
             GameObject valPill = CreateRect("ValPill", row.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-56f, 0f), new Vector2(84f, 34f), new Vector2(0.5f, 0.5f));
-            valPill.AddComponent<Image>().color = RailBg;
+            AddBackground(valPill, RailBg);
             Text valTxt = AddText(valPill.transform, "Val", "", _font, 16, TextAnchor.MiddleCenter, Ember);
             Stretch(valTxt.rectTransform, 2f, 0f, -2f, 0f);
 
             // Forge Slider
-            GameObject sGo = CreateRect("Slider", row.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-262f, 0f), new Vector2(300f, 32f), new Vector2(0.5f, 0.5f));
+            GameObject sGo = CreateRect("Slider", row.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-262f, 0f), new Vector2(300f, 48f), new Vector2(0.5f, 0.5f));
+            sGo.AddComponent<Image>().color = Color.clear;
             Slider slider = sGo.AddComponent<Slider>();
             slider.minValue = min;
             slider.maxValue = max;
             slider.wholeNumbers = whole;
 
             GameObject track = CreateRect("Track", sGo.transform, new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(0f, 10f), new Vector2(0.5f, 0.5f));
-            track.AddComponent<Image>().color = new Color(0.06f, 0.05f, 0.045f, 1f);
+            AddBackground(track, new Color(0.06f, 0.05f, 0.045f, 1f));
 
             GameObject fillArea = CreateRect("FillArea", sGo.transform, new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(-10f, 10f), new Vector2(0.5f, 0.5f));
             GameObject fill = CreateRect("Fill", fillArea.transform, new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, Vector2.zero, new Vector2(0.5f, 0.5f));
             Image fillImg = fill.AddComponent<Image>();
             fillImg.color = Ember;
+            fillImg.raycastTarget = false;
 
             GameObject handleArea = CreateRect("HandleArea", sGo.transform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(-18f, 0f), new Vector2(0.5f, 0.5f));
             GameObject handle = CreateRect("Handle", handleArea.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(22f, 30f), new Vector2(0.5f, 0.5f));
             Image hImg = handle.AddComponent<Image>();
             hImg.color = Brass;
+            hImg.raycastTarget = false;
             Outline hOl = handle.AddComponent<Outline>();
             hOl.effectColor = Parchment;
             hOl.effectDistance = new Vector2(1f, -1f);
@@ -623,25 +695,26 @@ namespace ForgeTax.UI
             return (slider, valTxt);
         }
 
-        private (Image, Text) CreateToggleRow(Transform parent, string title, string subtitle, float topY, Action onToggle)
+        private (Image, Text) CreateToggleRow(Transform parent, string title, string subtitle, Action onToggle)
         {
-            GameObject row = CreateRowCard(parent, topY, 74f);
-
-            Text t = AddText(row.transform, "Title", title, _font, 19, TextAnchor.UpperLeft, Parchment);
-            t.fontStyle = FontStyle.Bold;
-            SetAnchored(t.rectTransform, 0f, 1f, 0f, 1f, 20f, -32f, 380f, 26f);
-
-            Text sub = AddText(row.transform, "Sub", subtitle, _font, 13, TextAnchor.LowerLeft, Muted);
-            SetAnchored(sub.rectTransform, 0f, 0f, 0f, 0f, 20f, 10f, 440f, 22f);
+            GameObject row = CreateRowCard(parent, 74f);
+            AddRowLabels(row.transform, title, subtitle);
 
             Button btn = CreateBrassButton(row.transform, "ToggleBtn", "已开启",
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-84f, 0f), new Vector2(132f, 42f), CardBg, Brass);
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-84f, 0f), new Vector2(132f, 46f), CardBg, Brass);
             btn.onClick.AddListener(() =>
             {
                 WorkshopAudioManager.Instance?.PlayUiClick();
                 onToggle?.Invoke();
             });
             return (btn.GetComponent<Image>(), btn.GetComponentInChildren<Text>());
+        }
+
+        private static void AddBackground(GameObject target, Color color)
+        {
+            var image = target.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
         }
 
         private static GameObject CreateRect(string name, Transform parent, Vector2 aMin, Vector2 aMax, Vector2 pos, Vector2 size, Vector2 pivot)
@@ -700,7 +773,9 @@ namespace ForgeTax.UI
             btn.targetGraphic = bg;
             go.AddComponent<ButtonPressFeedback>().pressedScale = 0.96f;
             Text txt = AddText(go.transform, "Label", label, _font, 17, TextAnchor.MiddleCenter, Parchment);
-            Stretch(txt.rectTransform, 6f, 0f, -6f, 0f);
+            Stretch(txt.rectTransform, 10f, 3f, -10f, -3f);
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Truncate;
             txt.resizeTextForBestFit = true;
             txt.resizeTextMinSize = 13;
             txt.resizeTextMaxSize = 18;

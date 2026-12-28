@@ -13,64 +13,14 @@ namespace ForgeTax.Workshop
     /// </summary>
     public static class SwordModelLibrary
     {
-        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-        private static readonly int ColorId = Shader.PropertyToID("_Color");
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
-        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
-        private static readonly int BumpMapId = Shader.PropertyToID("_BumpMap");
-        private static readonly int BumpScaleId = Shader.PropertyToID("_BumpScale");
-        private static readonly int MetallicId = Shader.PropertyToID("_Metallic");
-        private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
-        private static readonly int AlbedoGainId = Shader.PropertyToID("_AlbedoGain");
 
         private static readonly Dictionary<string, GameObject> PrefabCache = new Dictionary<string, GameObject>(80);
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>(32);
-        private static readonly Dictionary<string, Texture2D> TextureCache = new Dictionary<string, Texture2D>(8);
-        public static bool HighQualityMaterials { get; private set; }
-
-        public static void ApplyVisualProfile(bool highQuality)
-        {
-            HighQualityMaterials = highQuality;
-            foreach (var kv in MaterialCache)
-            {
-                if (kv.Value == null) continue;
-                if (!Specs.TryGetValue(kv.Key, out MatSpec spec)) spec = Specs["iron"];
-                ApplySpecToMaterial(kv.Value, spec, highQuality);
-            }
-        }
-
-        private static void ApplySpecToMaterial(Material m, MatSpec spec, bool highQuality)
-        {
-            float metallic = highQuality ? Mathf.Clamp01(spec.Metallic + 0.08f) : spec.Metallic;
-            float smooth = highQuality ? Mathf.Clamp01(spec.Smoothness + 0.14f) : spec.Smoothness;
-            float bump = highQuality ? Mathf.Clamp(spec.BumpScale + 0.22f, 0.1f, 1.3f) : spec.BumpScale;
-            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, metallic);
-            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, smooth);
-            if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, bump);
-        }
-
-        private struct MatSpec
-        {
-            public readonly Color Albedo;
-            public readonly string TexPrefix;
-            public readonly float Metallic;
-            public readonly float Smoothness;
-            public readonly Color Emission;
-            public readonly float BumpScale;
-
-            public MatSpec(Color albedo, string texPrefix, float metallic, float smoothness, Color emission, float bumpScale = 0.55f)
-            {
-                Albedo = albedo;
-                TexPrefix = texPrefix;
-                Metallic = metallic;
-                Smoothness = smoothness;
-                Emission = emission;
-                BumpScale = bumpScale;
-            }
-        }
 
         private static readonly Dictionary<string, MatSpec> Specs = new Dictionary<string, MatSpec>
         {
+            { "water",        new MatSpec(new Color(0.08f, 0.14f, 0.19f), "", 0.15f, 0.88f, Color.black, 0f) },
             { "steel",        new MatSpec(new Color(0.76f, 0.80f, 0.86f), "metal", 0.84f, 0.56f, Color.black, 0.35f) },
             { "silver",       new MatSpec(new Color(0.92f, 0.95f, 1.00f), "metal", 0.90f, 0.68f, Color.black, 0.25f) },
             { "iron",         new MatSpec(new Color(0.54f, 0.57f, 0.62f), "metal", 0.72f, 0.40f, Color.black, 0.55f) },
@@ -141,9 +91,7 @@ namespace ForgeTax.Workshop
                 Renderer r = found[i];
                 if (r == null) continue;
                 r.sharedMaterial = GetMaterialForPart(r);
-                r.shadowCastingMode = HighQualityMaterials
-                    ? UnityEngine.Rendering.ShadowCastingMode.On
-                    : UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 foreach (var col in r.GetComponents<Collider>())
                 {
                     col.enabled = false;
@@ -153,20 +101,27 @@ namespace ForgeTax.Workshop
             return inst;
         }
 
+        // Match longest/most-specific keys first (e.g. dark_iron before iron, glow_gold before gold)
+        private static readonly string[] OrderedKeys =
+        {
+            "glow_emerald", "glow_crimson", "glow_arcane", "glow_ember", "glow_gold", "glow_cyan", "glow_soul",
+            "dark_iron", "dark_wood", "wrap_red",
+            "silver", "steel", "brass", "gold", "iron", "rust",
+            "wood", "grip", "stone", "ivory", "bone", "coral", "teal", "fish", "green"
+        };
+
         private static string MatchMatKey(Renderer r)
         {
+            if (r.name.StartsWith("Artisan_", System.StringComparison.Ordinal))
+            {
+                string finish = r.name.Substring("Artisan_".Length);
+                if (finish == "leather") return "wrap_red";
+                if (Specs.ContainsKey(finish)) return finish;
+            }
             string raw = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
-            // Match longest/most-specific keys first (e.g. dark_iron before iron, glow_gold before gold)
-            string[] orderedKeys =
+            for (int i = 0; i < OrderedKeys.Length; i++)
             {
-                "glow_emerald", "glow_crimson", "glow_arcane", "glow_ember", "glow_gold", "glow_cyan", "glow_soul",
-                "dark_iron", "dark_wood", "wrap_red",
-                "silver", "steel", "brass", "gold", "iron", "rust",
-                "wood", "grip", "stone", "ivory", "bone", "coral", "teal", "fish", "green"
-            };
-            for (int i = 0; i < orderedKeys.Length; i++)
-            {
-                if (raw.Contains(orderedKeys[i])) return orderedKeys[i];
+                if (raw.Contains(OrderedKeys[i])) return OrderedKeys[i];
             }
             return "iron";
         }
@@ -185,29 +140,7 @@ namespace ForgeTax.Workshop
             if (!Specs.TryGetValue(key, out MatSpec spec))
                 spec = Specs["iron"];
 
-            Shader sh = Shader.Find("ForgeTax/WorkshopLit");
-            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Lit");
-            Material m = new Material(sh) { name = "Mat_Sword3D_" + key, hideFlags = HideFlags.DontSave };
-
-            if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, spec.Albedo);
-            if (m.HasProperty(ColorId)) m.SetColor(ColorId, spec.Albedo);
-            if (m.HasProperty(AlbedoGainId)) m.SetFloat(AlbedoGainId, ResolveAlbedoGain(key));
-            ApplySpecToMaterial(m, spec, HighQualityMaterials);
-
-            Texture2D albedo = LoadRelicTex(spec.TexPrefix + "_albedo");
-            if (albedo != null && m.HasProperty(BaseMapId)) m.SetTexture(BaseMapId, albedo);
-            Texture2D normal = LoadRelicTex(spec.TexPrefix + "_normal");
-            if (normal != null && m.HasProperty(BumpMapId))
-            {
-                m.SetTexture(BumpMapId, normal);
-            }
-
-            if (m.HasProperty(EmissionColorId))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor(EmissionColorId, spec.Emission);
-            }
-
+            Material m = spec.Create("Mat_Sword3D_" + key, ResolveAlbedoGain(key));
             MaterialCache[key] = m;
             return m;
         }
@@ -230,15 +163,6 @@ namespace ForgeTax.Workshop
                     if (key != null && key.StartsWith("glow_")) return 1.45f;
                     return 1.50f;
             }
-        }
-
-        private static Texture2D LoadRelicTex(string name)
-        {
-            if (TextureCache.TryGetValue(name, out Texture2D cached) && cached != null)
-                return cached;
-            Texture2D tex = Resources.Load<Texture2D>("RelicTex/" + name);
-            if (tex != null) TextureCache[name] = tex;
-            return tex;
         }
 
         /// <summary>

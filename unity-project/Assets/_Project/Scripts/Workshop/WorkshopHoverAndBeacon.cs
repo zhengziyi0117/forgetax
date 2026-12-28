@@ -42,13 +42,14 @@ namespace ForgeTax.Workshop
 
         private void Awake()
         {
-            _pulseBlock = new MaterialPropertyBlock();
+            ForgeQualityProfile.OnProfileChanged += OnProfileChanged;
         }
 
         private void OnDestroy()
         {
-            ClearHoverHighlight();
-            ClearOnboardingGlow();
+            ForgeQualityProfile.OnProfileChanged -= OnProfileChanged;
+            RestoreBlocks(_highlightedRenderers, _savedBlocks);
+            RestoreBlocks(_onboardingGlowRenderers, _onboardingGlowSaved);
             if (_beaconMat != null)
             {
                 Destroy(_beaconMat);
@@ -73,26 +74,27 @@ namespace ForgeTax.Workshop
 
         public void SetHoveredInteractable(WorkshopInteractable target)
         {
-            if (_hoveredTarget == target)
-            {
-                if (_hoveredTarget != null) ApplyHighlightPulse();
-                return;
-            }
-
-            ClearHoverHighlight();
-            if (target == null) return;
-
+            if (ReferenceEquals(_hoveredTarget, target)) return;
             _hoveredTarget = target;
-            CollectRenderers(ResolveHighlightRoot(target), _highlightedRenderers, _savedBlocks);
-            ApplyHighlightPulse();
+            RefreshHighlights();
         }
 
-        public void ClearHoverHighlight()
+        public void ClearHoverHighlight() => SetHoveredInteractable(null);
+
+        private void OnProfileChanged(ForgeVisualProfile _) => RefreshHighlights();
+
+        private void RefreshHighlights()
         {
             RestoreBlocks(_highlightedRenderers, _savedBlocks);
-            _highlightedRenderers.Clear();
-            _savedBlocks.Clear();
-            _hoveredTarget = null;
+            RestoreBlocks(_onboardingGlowRenderers, _onboardingGlowSaved);
+
+            // Swapping meshes keeps the hit volume. Capture both baselines before pulsing either layer.
+            Transform hoverRoot = ResolveHighlightRoot(_hoveredTarget);
+            Transform guideRoot = ResolveHighlightRoot(_onboardingGlowTarget);
+            CollectRenderers(hoverRoot, _highlightedRenderers, _savedBlocks);
+            if (guideRoot != hoverRoot)
+                CollectRenderers(guideRoot, _onboardingGlowRenderers, _onboardingGlowSaved);
+            UpdateHighlights();
         }
 
         private static Transform ResolveHighlightRoot(WorkshopInteractable target)
@@ -123,18 +125,19 @@ namespace ForgeTax.Workshop
         private static void CollectRenderers(Transform root, List<Renderer> into, List<MaterialPropertyBlock> saved)
         {
             if (root == null) return;
-            Renderer[] renderers = root.GetComponentsInChildren<Renderer>(false);
-            for (int i = 0; i < renderers.Length; i++)
+            root.GetComponentsInChildren(false, into);
+            into.RemoveAll(r =>
             {
-                Renderer r = renderers[i];
-                if (r == null || !r.enabled) continue;
-                if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
-                if (r.gameObject.name.Contains("Beacon") || r.gameObject.name.Contains("AnchorRing")) continue;
+                if (r == null || !r.enabled || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) return true;
+                string name = r.gameObject.name;
+                return name.Contains("Beacon") || name.Contains("AnchorRing");
+            });
 
-                var block = new MaterialPropertyBlock();
-                r.GetPropertyBlock(block);
-                into.Add(r);
-                saved.Add(block);
+            // Retain the native blocks across targets. Only the first into.Count entries are active.
+            for (int i = 0; i < into.Count; i++)
+            {
+                if (i == saved.Count) saved.Add(new MaterialPropertyBlock());
+                into[i].GetPropertyBlock(saved[i]);
             }
         }
 
@@ -144,19 +147,17 @@ namespace ForgeTax.Workshop
             {
                 Renderer r = renderers[i];
                 if (r != null) r.SetPropertyBlock(saved[i]);
+                saved[i].Clear();
             }
+            renderers.Clear();
         }
 
-        private void ApplyHighlightPulse()
+        private void UpdateHighlights()
         {
-            ApplyGlowPulse(_highlightedRenderers, _savedBlocks, 1f);
-        }
-
-        private void ApplyOnboardingGlowPulse()
-        {
-            // Skip if the same target is already aim-highlighted (avoid double-bright).
-            if (_onboardingGlowTarget != null && _onboardingGlowTarget == _hoveredTarget) return;
-            ApplyGlowPulse(_onboardingGlowRenderers, _onboardingGlowSaved, 0.5f);
+            if (_onboardingGlowRenderers.Count > 0 && _onboardingGlowTarget != null)
+                ApplyGlowPulse(_onboardingGlowRenderers, _onboardingGlowSaved, 0.5f);
+            if (_highlightedRenderers.Count > 0 && _hoveredTarget != null)
+                ApplyGlowPulse(_highlightedRenderers, _savedBlocks, 1f);
         }
 
         private void ApplyGlowPulse(List<Renderer> renderers, List<MaterialPropertyBlock> saved, float intensityScale)
@@ -169,7 +170,6 @@ namespace ForgeTax.Workshop
             {
                 Renderer r = renderers[i];
                 if (r == null) continue;
-                r.SetPropertyBlock(saved[i]);
                 r.GetPropertyBlock(_pulseBlock);
                 Material shared = r.sharedMaterial;
                 Color baseEmission = saved[i].HasColor(EmissionColorId)
@@ -196,7 +196,7 @@ namespace ForgeTax.Workshop
                 {
                     _beaconRoot.SetActive(false);
                 }
-                ClearOnboardingGlow();
+                SetOnboardingGlowTarget(null);
                 return;
             }
 
@@ -209,32 +209,14 @@ namespace ForgeTax.Workshop
 
         private void SetOnboardingGlowTarget(WorkshopInteractable target)
         {
-            if (_onboardingGlowTarget == target) return;
-            ClearOnboardingGlow();
-            if (target == null) return;
+            if (ReferenceEquals(_onboardingGlowTarget, target)) return;
             _onboardingGlowTarget = target;
-            CollectRenderers(ResolveHighlightRoot(target), _onboardingGlowRenderers, _onboardingGlowSaved);
-            ApplyOnboardingGlowPulse();
-        }
-
-        private void ClearOnboardingGlow()
-        {
-            RestoreBlocks(_onboardingGlowRenderers, _onboardingGlowSaved);
-            _onboardingGlowRenderers.Clear();
-            _onboardingGlowSaved.Clear();
-            _onboardingGlowTarget = null;
+            RefreshHighlights();
         }
 
         private void Update()
         {
-            if (_hoveredTarget != null && _highlightedRenderers.Count > 0)
-            {
-                ApplyHighlightPulse();
-            }
-            if (_onboardingGlowTarget != null && _onboardingGlowRenderers.Count > 0)
-            {
-                ApplyOnboardingGlowPulse();
-            }
+            UpdateHighlights();
             if (_beaconVisible && _beaconRoot != null && _beaconRoot.activeSelf)
             {
                 TickBeaconTransform();

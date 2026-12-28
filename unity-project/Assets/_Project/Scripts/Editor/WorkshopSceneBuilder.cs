@@ -571,9 +571,10 @@ namespace ForgeTax.Editor
             if (urpAsset == null)
             {
                 urpAsset = UniversalRenderPipelineAsset.Create(rendererData);
-                urpAsset.supportsHDR = true;
-                urpAsset.msaaSampleCount = 2;
-                urpAsset.renderScale = 1.0f;
+                urpAsset.supportsHDR = false;
+                urpAsset.msaaSampleCount = 1;
+                urpAsset.renderScale = .8f;
+                urpAsset.maxAdditionalLightsCount = 2;
                 urpAsset.shadowDistance = 16f;
                 AssetDatabase.CreateAsset(urpAsset, urpAssetPath);
             }

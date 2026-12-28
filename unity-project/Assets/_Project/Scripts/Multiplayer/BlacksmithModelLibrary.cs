@@ -26,7 +26,7 @@ namespace ForgeTax.Multiplayer
 
     /// <summary>
     /// Shared runtime library for the 4 distinct sculpted, articulated 3D Co-op Blacksmith characters
-    /// under Resources/Models/Characters/&lt;id&gt;/{torso,head,arm_l,arm_r,hammer,leg_l,leg_r}.obj.
+    /// under Models/Characters/&lt;id&gt;/{torso,head,arm_l,arm_r,hammer,leg_l,leg_r}.obj.
     /// Uses cached ForgeTax/WorkshopLit PBR materials (zero per-instance material leaks).
     /// </summary>
     public static class BlacksmithModelLibrary
@@ -38,35 +38,6 @@ namespace ForgeTax.Multiplayer
             new BlacksmithArchetype("smith_jade_artificer",   "翠玉机巧匠", new Color(0.32f, 0.86f, 0.56f, 1f), 1.00f, 0.31f, 0.135f),
             new BlacksmithArchetype("smith_arcane_runesmith", "秘纹龙匠",   new Color(0.78f, 0.52f, 0.98f, 1f), 1.06f, 0.37f, 0.150f),
         };
-
-        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-        private static readonly int ColorId = Shader.PropertyToID("_Color");
-        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
-        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
-        private static readonly int BumpMapId = Shader.PropertyToID("_BumpMap");
-        private static readonly int BumpScaleId = Shader.PropertyToID("_BumpScale");
-        private static readonly int MetallicId = Shader.PropertyToID("_Metallic");
-        private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
-
-        private struct MatSpec
-        {
-            public readonly Color Albedo;
-            public readonly string TexPrefix;
-            public readonly float Metallic;
-            public readonly float Smoothness;
-            public readonly Color Emission;
-            public readonly float BumpScale;
-
-            public MatSpec(Color albedo, string texPrefix, float metallic, float smoothness, Color emission, float bumpScale = 0.45f)
-            {
-                Albedo = albedo;
-                TexPrefix = texPrefix;
-                Metallic = metallic;
-                Smoothness = smoothness;
-                Emission = emission;
-                BumpScale = bumpScale;
-            }
-        }
 
         private static readonly Dictionary<string, MatSpec> Specs = new Dictionary<string, MatSpec>
         {
@@ -99,10 +70,8 @@ namespace ForgeTax.Multiplayer
             "obsidian", "leather", "silver", "brass", "gold", "iron", "wood", "skin"
         };
 
-        private static readonly Dictionary<string, GameObject> PartCache = new Dictionary<string, GameObject>(32);
+        internal static readonly string[] PartNames = { "torso", "head", "arm_l", "arm_r", "hammer", "leg_l", "leg_r" };
         private static readonly Dictionary<string, Material> MaterialCache = new Dictionary<string, Material>(24);
-        private static readonly Dictionary<string, Texture2D> TextureCache = new Dictionary<string, Texture2D>(8);
-        private static bool _highQuality = true;
 
         public static BlacksmithArchetype GetArchetype(int slot)
         {
@@ -110,32 +79,13 @@ namespace ForgeTax.Multiplayer
             return Archetypes[slot % Archetypes.Length];
         }
 
-        public static void ApplyVisualProfile(bool highQuality)
-        {
-            _highQuality = highQuality;
-            foreach (var kv in MaterialCache)
-            {
-                if (kv.Value == null) continue;
-                if (!Specs.TryGetValue(kv.Key, out MatSpec spec)) spec = Specs["iron"];
-                ApplySpec(kv.Value, spec, highQuality);
-            }
-        }
-
-        private static void ApplySpec(Material m, MatSpec spec, bool highQuality)
-        {
-            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, highQuality ? Mathf.Clamp01(spec.Metallic + 0.06f) : spec.Metallic);
-            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, highQuality ? Mathf.Clamp01(spec.Smoothness + 0.12f) : spec.Smoothness);
-            if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, highQuality ? Mathf.Clamp(spec.BumpScale + 0.18f, 0f, 1.2f) : spec.BumpScale);
-        }
-
         public static GameObject InstantiatePart(string archetypeId, string partName, Transform parent)
         {
-            string resPath = $"Models/Characters/{archetypeId}/{partName}";
-            if (!PartCache.TryGetValue(resPath, out GameObject prefab) || prefab == null)
-            {
-                prefab = Resources.Load<GameObject>(resPath);
-                if (prefab != null) PartCache[resPath] = prefab;
-            }
+            var parts = ForgeQualityProfile.AppVisuals?.smithParts;
+            int smith = System.Array.FindIndex(Archetypes, a => a.Id == archetypeId);
+            int part = System.Array.IndexOf(PartNames, partName);
+            if (parts == null || smith < 0 || part < 0) return null;
+            GameObject prefab = parts[smith * PartNames.Length + part];
             if (prefab == null) return null;
 
             GameObject inst = Object.Instantiate(prefab, parent, false);
@@ -151,9 +101,7 @@ namespace ForgeTax.Multiplayer
                 if (r == null) continue;
                 string key = MatchMatKey(r);
                 r.sharedMaterial = GetOrCreateMaterial(key);
-                r.shadowCastingMode = _highQuality
-                    ? UnityEngine.Rendering.ShadowCastingMode.On
-                    : UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 foreach (var col in r.GetComponents<Collider>()) col.enabled = false;
             }
             return inst;
@@ -183,39 +131,9 @@ namespace ForgeTax.Multiplayer
             if (MaterialCache.TryGetValue(key, out Material cached) && cached != null) return cached;
             if (!Specs.TryGetValue(key, out MatSpec spec)) spec = Specs["iron"];
 
-            Shader sh = Shader.Find("ForgeTax/WorkshopLit");
-            if (sh == null) sh = Shader.Find("Universal Render Pipeline/Lit");
-            if (sh == null) sh = Shader.Find("Standard");
-
-            Material m = new Material(sh) { name = "Mat_Blacksmith_" + key, hideFlags = HideFlags.DontSave };
-            if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, spec.Albedo);
-            if (m.HasProperty(ColorId)) m.SetColor(ColorId, spec.Albedo);
-            ApplySpec(m, spec, _highQuality);
-
-            if (!string.IsNullOrEmpty(spec.TexPrefix))
-            {
-                Texture2D albedo = LoadTex(spec.TexPrefix + "_albedo");
-                if (albedo != null && m.HasProperty(BaseMapId)) m.SetTexture(BaseMapId, albedo);
-                Texture2D normal = LoadTex(spec.TexPrefix + "_normal");
-                if (normal != null && m.HasProperty(BumpMapId)) m.SetTexture(BumpMapId, normal);
-            }
-
-            if (m.HasProperty(EmissionColorId))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor(EmissionColorId, spec.Emission);
-            }
-
+            Material m = spec.Create("Mat_Blacksmith_" + key);
             MaterialCache[key] = m;
             return m;
-        }
-
-        private static Texture2D LoadTex(string name)
-        {
-            if (TextureCache.TryGetValue(name, out Texture2D cached) && cached != null) return cached;
-            Texture2D tex = Resources.Load<Texture2D>("RelicTex/" + name);
-            if (tex != null) TextureCache[name] = tex;
-            return tex;
         }
     }
 }

@@ -7,7 +7,7 @@ namespace ForgeTax.Workshop
 {
     /// <summary>
     /// v24 #3: First-person right-hand blacksmith hammer viewmodel attached dynamically under the player camera.
-    /// - Procedural dark forged-iron square hammerhead + walnut wood handle + 6 red-brown leather cord wrap rings.
+    /// - Swaps only the mesh under the pivot so a quality change cannot interrupt a strike.
     /// - Uses process-wide cached static materials (zero per-instance material leaks, ShadowCastingMode.Off).
     /// - 5-phase weighted swing (Windup -> Apex -> Cubic Ease-In Downswing -> Exact Impact Frame -> Hitstop -> Damped Recoil)
     ///   matching ref_01_anvil.jpg & trailer_frames/frame_018.jpg.
@@ -25,35 +25,8 @@ namespace ForgeTax.Workshop
             Recoil = 5
         }
 
-        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-        private static readonly int ColorId = Shader.PropertyToID("_Color");
-        private static readonly int MetallicId = Shader.PropertyToID("_Metallic");
-        private static readonly int SmoothnessId = Shader.PropertyToID("_Smoothness");
-        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
-        private static readonly int BumpMapId = Shader.PropertyToID("_BumpMap");
-        private static readonly int BumpScaleId = Shader.PropertyToID("_BumpScale");
-
-        private static Material _sharedIronMat;
-        private static Material _sharedWoodMat;
-        private static Material _sharedLeatherMat;
-        private static Material _sharedBrassMat;
-        private static bool _highQualityMats;
-
-        public static void ApplyVisualProfile(bool highQuality)
-        {
-            _highQualityMats = highQuality;
-            if (_sharedIronMat != null) ApplyMatProfile(_sharedIronMat, 0.78f, 0.42f, 0.50f, highQuality);
-            if (_sharedWoodMat != null) ApplyMatProfile(_sharedWoodMat, 0.02f, 0.24f, 0.50f, highQuality);
-            if (_sharedLeatherMat != null) ApplyMatProfile(_sharedLeatherMat, 0.04f, 0.28f, 0.50f, highQuality);
-            if (_sharedBrassMat != null) ApplyMatProfile(_sharedBrassMat, 0.86f, 0.50f, 0.40f, highQuality);
-        }
-
-        private static void ApplyMatProfile(Material m, float baseMetal, float baseSmooth, float baseBump, bool highQuality)
-        {
-            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, highQuality ? Mathf.Clamp01(baseMetal + 0.08f) : baseMetal);
-            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, highQuality ? Mathf.Clamp01(baseSmooth + 0.14f) : baseSmooth);
-            if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, highQuality ? Mathf.Clamp(baseBump + 0.22f, 0.1f, 1.3f) : baseBump);
-        }
+        private GameObject _standard;
+        private GameObject _detailed;
 
         // 20:9 landscape first-person poses matching ref_01_anvil.jpg (idle) & frame_018.jpg (impact)
         private static readonly Vector3 IdleLocalPos = new Vector3(0.36f, -0.25f, 0.62f);
@@ -347,7 +320,7 @@ namespace ForgeTax.Workshop
         private void EnsureHammerBuilt()
         {
             if (_rigRoot != null) return;
-            EnsureSharedMaterials();
+            ForgeQualityProfile.OnProfileChanged += RefreshModel;
 
             GameObject root = new GameObject("FirstPersonHammer_Viewmodel");
             root.transform.SetParent(transform, false);
@@ -363,72 +336,89 @@ namespace ForgeTax.Workshop
             pivot.transform.localScale = Vector3.one;
             _hammerPivot = pivot.transform;
 
-            // Primary path: sculpted multi-material BlacksmithHammer.obj from Resources/Models/Tools/
-            GameObject sculptedPrefab = Resources.Load<GameObject>("Models/Tools/BlacksmithHammer");
-            if (sculptedPrefab != null)
-            {
-                GameObject inst = Instantiate(sculptedPrefab, _hammerPivot, false);
-                inst.name = "BlacksmithHammer3D";
-                inst.transform.localPosition = Vector3.zero;
-                inst.transform.localRotation = Quaternion.identity;
-                inst.transform.localScale = Vector3.one;
-                foreach (Collider col in inst.GetComponentsInChildren<Collider>(true))
-                {
-                    if (Application.isPlaying) Destroy(col);
-                    else DestroyImmediate(col);
-                }
-                foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
-                {
-                    if (r == null) continue;
-                    string key = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
-                    if (key.Contains("brass") || key.Contains("gold")) r.sharedMaterial = _sharedBrassMat;
-                    else if (key.Contains("leather") || key.Contains("wrap")) r.sharedMaterial = _sharedLeatherMat;
-                    else if (key.Contains("wood") || key.Contains("handle")) r.sharedMaterial = _sharedWoodMat;
-                    else r.sharedMaterial = _sharedIronMat;
-                    r.shadowCastingMode = ShadowCastingMode.Off;
-                    r.receiveShadows = false;
-                }
-                _rigRoot.gameObject.SetActive(false);
-                return;
-            }
+            RefreshModel(ForgeQualityProfile.Current);
+            _rigRoot.gameObject.SetActive(false);
+        }
 
+        private void OnDestroy()
+        {
+            ForgeQualityProfile.OnProfileChanged -= RefreshModel;
+        }
+
+        private void RefreshModel(ForgeVisualProfile profile)
+        {
+            var prefab = ForgeQualityProfile.AppVisuals?.hammer;
+            bool detailed = profile != ForgeVisualProfile.WeChatLite && prefab != null;
+            if (detailed && _detailed == null)
+            {
+                _detailed = WorkshopVisualAssets.InstantiateModel(prefab, _hammerPivot);
+            }
+            if (!detailed && _standard == null)
+            {
+                var standard = Resources.Load<GameObject>("Models/Tools/BlacksmithHammer");
+                _standard = standard != null ? Instantiate(standard, _hammerPivot, false) : CreateFallback();
+                _standard.name = "BlacksmithHammer3D";
+                BindStandardMaterials(_standard);
+            }
+            if (_standard != null) _standard.SetActive(!detailed);
+            if (_detailed != null) _detailed.SetActive(detailed);
+        }
+
+        private static void BindStandardMaterials(GameObject model)
+        {
+            foreach (var col in model.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                string key = r.name.ToLowerInvariant();
+                r.sharedMaterial = SwordModelLibrary.GetOrCreateMaterial(
+                    key.Contains("brass") ? "brass" : key.Contains("leather") ? "wrap_red" :
+                    key.Contains("wood") || key == "handle" || key.Contains("tenon") ? "wood" : "dark_iron");
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+        }
+
+        private GameObject CreateFallback()
+        {
+            var model = new GameObject("Fallback");
+            model.transform.SetParent(_hammerPivot, false);
             // Fallback path: primitive forged hammer
             // 1. Walnut wooden handle (length 0.52m, radius 0.026m)
-            CreatePart("Handle", PrimitiveType.Cylinder, _hammerPivot,
-                new Vector3(0f, -0.02f, 0f), Vector3.zero, new Vector3(0.052f, 0.26f, 0.052f), _sharedWoodMat);
+            CreatePart("Handle", PrimitiveType.Cylinder, model.transform,
+                new Vector3(0f, -0.02f, 0f), Vector3.zero, new Vector3(0.052f, 0.26f, 0.052f));
 
             // Pommel iron cap at bottom of handle
-            CreatePart("HandlePommel", PrimitiveType.Cylinder, _hammerPivot,
-                new Vector3(0f, -0.285f, 0f), Vector3.zero, new Vector3(0.058f, 0.014f, 0.058f), _sharedIronMat);
+            CreatePart("HandlePommel", PrimitiveType.Cylinder, model.transform,
+                new Vector3(0f, -0.285f, 0f), Vector3.zero, new Vector3(0.058f, 0.014f, 0.058f));
 
             // 2. Six red-brown leather cord wrap rings around lower half of handle (1:1 ref_01_anvil & frame_018)
             for (int i = 0; i < 6; i++)
             {
                 float y = -0.235f + i * 0.036f;
                 float tilt = (i % 2 == 0) ? 3.5f : -3.5f;
-                CreatePart($"LeatherWrap_{i}", PrimitiveType.Cylinder, _hammerPivot,
-                    new Vector3(0f, y, 0f), new Vector3(tilt, 0f, 2f), new Vector3(0.060f, 0.012f, 0.060f), _sharedLeatherMat);
+                CreatePart($"LeatherWrap_{i}", PrimitiveType.Cylinder, model.transform,
+                    new Vector3(0f, y, 0f), new Vector3(tilt, 0f, 2f), new Vector3(0.060f, 0.012f, 0.060f));
             }
 
             // 3. Forged iron collar ring where head meets handle
-            CreatePart("HeadCollar", PrimitiveType.Cube, _hammerPivot,
-                new Vector3(0f, 0.145f, 0f), Vector3.zero, new Vector3(0.078f, 0.028f, 0.095f), _sharedIronMat);
+            CreatePart("HeadCollar", PrimitiveType.Cube, model.transform,
+                new Vector3(0f, 0.145f, 0f), Vector3.zero, new Vector3(0.078f, 0.028f, 0.095f));
 
             // 4. Heavy forged-iron square hammerhead (~0.17 x 0.16 x 0.28) with beveled striking faces
-            CreatePart("HammerHeadCore", PrimitiveType.Cube, _hammerPivot,
-                new Vector3(0f, 0.235f, 0f), Vector3.zero, new Vector3(0.165f, 0.155f, 0.265f), _sharedIronMat);
+            CreatePart("HammerHeadCore", PrimitiveType.Cube, model.transform,
+                new Vector3(0f, 0.235f, 0f), Vector3.zero, new Vector3(0.165f, 0.155f, 0.265f));
 
             // Front & back beveled striking face caps (slightly narrower & longer for chamfer silhouette)
-            CreatePart("HammerFaceFront", PrimitiveType.Cube, _hammerPivot,
-                new Vector3(0f, 0.235f, 0.140f), Vector3.zero, new Vector3(0.142f, 0.132f, 0.024f), _sharedIronMat);
-            CreatePart("HammerFaceBack", PrimitiveType.Cube, _hammerPivot,
-                new Vector3(0f, 0.235f, -0.140f), Vector3.zero, new Vector3(0.142f, 0.132f, 0.024f), _sharedIronMat);
+            CreatePart("HammerFaceFront", PrimitiveType.Cube, model.transform,
+                new Vector3(0f, 0.235f, 0.140f), Vector3.zero, new Vector3(0.142f, 0.132f, 0.024f));
+            CreatePart("HammerFaceBack", PrimitiveType.Cube, model.transform,
+                new Vector3(0f, 0.235f, -0.140f), Vector3.zero, new Vector3(0.142f, 0.132f, 0.024f));
 
             // Top spine ridge & wood tenon peeking through top of hammer eye
-            CreatePart("HammerTopTenon", PrimitiveType.Cube, _hammerPivot,
-                new Vector3(0f, 0.316f, 0f), Vector3.zero, new Vector3(0.044f, 0.012f, 0.056f), _sharedWoodMat);
+            CreatePart("HammerTopTenon", PrimitiveType.Cube, model.transform,
+                new Vector3(0f, 0.316f, 0f), Vector3.zero, new Vector3(0.044f, 0.012f, 0.056f));
 
-            _rigRoot.gameObject.SetActive(false);
+            return model;
         }
 
         private static void CreatePart(
@@ -437,8 +427,7 @@ namespace ForgeTax.Workshop
             Transform parent,
             Vector3 localPos,
             Vector3 localEuler,
-            Vector3 localScale,
-            Material sharedMat)
+            Vector3 localScale)
         {
             GameObject go = GameObject.CreatePrimitive(primitive);
             go.name = name;
@@ -446,75 +435,6 @@ namespace ForgeTax.Workshop
             go.transform.localPosition = localPos;
             go.transform.localEulerAngles = localEuler;
             go.transform.localScale = localScale;
-
-            Collider col = go.GetComponent<Collider>();
-            if (col != null)
-            {
-                if (Application.isPlaying) Destroy(col);
-                else DestroyImmediate(col);
-            }
-
-            Renderer r = go.GetComponent<Renderer>();
-            if (r != null)
-            {
-                r.sharedMaterial = sharedMat;
-                r.shadowCastingMode = ShadowCastingMode.Off;
-                r.receiveShadows = false;
-            }
-        }
-
-        private static void EnsureSharedMaterials()
-        {
-            Shader sh = Shader.Find("ForgeTax/WorkshopLit")
-                ?? Shader.Find("Universal Render Pipeline/Lit")
-                ?? Shader.Find("Standard");
-
-            if (_sharedIronMat == null)
-            {
-                _sharedIronMat = CreateMat(sh, "Mat_FPHammer_ForgedIron",
-                    new Color(0.18f, 0.168f, 0.165f), 0.78f, 0.42f, "metal");
-            }
-            if (_sharedWoodMat == null)
-            {
-                _sharedWoodMat = CreateMat(sh, "Mat_FPHammer_WalnutWood",
-                    new Color(0.32f, 0.205f, 0.130f), 0.02f, 0.24f, "wood");
-            }
-            if (_sharedLeatherMat == null)
-            {
-                _sharedLeatherMat = CreateMat(sh, "Mat_FPHammer_LeatherWrap",
-                    new Color(0.55f, 0.23f, 0.17f), 0.04f, 0.28f, "wood");
-            }
-            if (_sharedBrassMat == null)
-            {
-                _sharedBrassMat = CreateMat(sh, "Mat_FPHammer_BrassCollar",
-                    new Color(0.86f, 0.66f, 0.26f), 0.86f, 0.50f, "metal");
-            }
-            ApplyVisualProfile(_highQualityMats);
-        }
-
-        private static Material CreateMat(Shader sh, string name, Color color, float metallic, float smoothness, string texPrefix)
-        {
-            Material m = new Material(sh) { name = name, hideFlags = HideFlags.DontSave };
-            if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, color);
-            if (m.HasProperty(ColorId)) m.SetColor(ColorId, color);
-            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, metallic);
-            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, smoothness);
-            int emitId = Shader.PropertyToID("_EmissionColor");
-            if (m.HasProperty(emitId))
-            {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor(emitId, color * 0.22f);
-            }
-
-            Texture2D albedo = Resources.Load<Texture2D>("RelicTex/" + texPrefix + "_albedo");
-            if (albedo != null && m.HasProperty(BaseMapId)) m.SetTexture(BaseMapId, albedo);
-            Texture2D normal = Resources.Load<Texture2D>("RelicTex/" + texPrefix + "_normal");
-            if (normal != null && m.HasProperty(BumpMapId))
-            {
-                m.SetTexture(BumpMapId, normal);
-                if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, 0.50f);
-            }
-            return m;
         }
     }
 }

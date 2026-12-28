@@ -9,7 +9,7 @@ for ForgeTax Co-op Multiplayer (Android / Desktop):
   3. smith_arcane_runesmith - 秘纹龙匠 (horned obsidian helm, dragon-scale pauldrons, twin rune maul)
 
 Each character outputs 7 joint-pivoted OBJ/MTL parts under:
-  unity-project/Assets/_Project/Resources/Models/Characters/<smith_id>/
+  unity-project/Assets/_Project/Models/Characters/<smith_id>/
     torso.obj  (pivot at waist y=0, extends up to neck ~y=0.62)
     head.obj   (pivot at neck y=0, extends up to crown/helm ~y=0.40)
     arm_l.obj  (pivot at shoulder y=0, extends down to wrist ~(-0.02, -0.44, 0.08))
@@ -28,7 +28,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
 import generate_sculpted_relics as gsr
 
-CHAR_ROOT = os.path.join(gsr.REPO, "unity-project/Assets/_Project/Resources/Models/Characters")
+CHAR_ROOT = os.path.join(gsr.REPO, "unity-project/Assets/_Project/Models/Characters")
 ASSETS_DIR = gsr.ASSETS_DIR
 
 CHAR_MTL_COLORS = {
