@@ -316,6 +316,153 @@ namespace ForgeTax.Editor
     }
 
     /// <summary>
+    /// WeChat MiniGame (WebGL) never enables Co-op or AppHigh. Temporarily park those Resources
+    /// assets outside Resources/ during the WebGL build so they are not forced into __APP__/__FULL__,
+    /// then restore them afterward (and on Editor load if a previous build crashed mid-flight).
+    /// GUIDs are preserved via AssetDatabase.MoveAsset. Android / Desktop builds are untouched.
+    /// </summary>
+    public sealed class WeChatCoopResourceStripper : IPreprocessBuildWithReport, IPostprocessBuildWithReport
+    {
+        public int callbackOrder => -5;
+
+        private const string CharactersSrc = "Assets/_Project/Resources/Models/Characters";
+        private const string CharactersDst = "Assets/_Project/CoopOnly/Models/Characters";
+        private const string AppHighSrc = "Assets/_Project/Resources/Settings/ForgeTax_URP_AppHigh.asset";
+        private const string AppHighDst = "Assets/_Project/CoopOnly/Settings/ForgeTax_URP_AppHigh.asset";
+
+        private static bool _webGlStripActive;
+
+        [InitializeOnLoadMethod]
+        private static void RestoreOnEditorLoad()
+        {
+            // Safety net: if a previous WebGL build aborted after moving assets, put them back.
+            if (AssetDatabase.IsValidFolder(CharactersDst) && !AssetDatabase.IsValidFolder(CharactersSrc))
+            {
+                EnsureFolder("Assets/_Project/Resources/Models");
+                string err = AssetDatabase.MoveAsset(CharactersDst, CharactersSrc);
+                if (!string.IsNullOrEmpty(err))
+                    Debug.LogWarning("[WeChatCoopResourceStripper] Editor restore Characters failed: " + err);
+            }
+            if (File.Exists(AppHighDst) && !File.Exists(AppHighSrc))
+            {
+                EnsureFolder("Assets/_Project/Resources/Settings");
+                string err = AssetDatabase.MoveAsset(AppHighDst, AppHighSrc);
+                if (!string.IsNullOrEmpty(err))
+                    Debug.LogWarning("[WeChatCoopResourceStripper] Editor restore AppHigh URP failed: " + err);
+            }
+            CleanupEmptyCoopOnlyTree();
+        }
+
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            _webGlStripActive = false;
+            if (report == null || report.summary.platform != BuildTarget.WebGL) return;
+
+            int moved = 0;
+            if (AssetDatabase.IsValidFolder(CharactersSrc))
+            {
+                EnsureFolder("Assets/_Project/CoopOnly/Models");
+                if (AssetDatabase.IsValidFolder(CharactersDst))
+                    AssetDatabase.DeleteAsset(CharactersDst);
+                string err = AssetDatabase.MoveAsset(CharactersSrc, CharactersDst);
+                if (string.IsNullOrEmpty(err)) moved++;
+                else Debug.LogWarning("[WeChatCoopResourceStripper] Move Characters failed: " + err);
+            }
+
+            if (File.Exists(AppHighSrc))
+            {
+                EnsureFolder("Assets/_Project/CoopOnly/Settings");
+                if (File.Exists(AppHighDst))
+                    AssetDatabase.DeleteAsset(AppHighDst);
+                string err = AssetDatabase.MoveAsset(AppHighSrc, AppHighDst);
+                if (string.IsNullOrEmpty(err)) moved++;
+                else Debug.LogWarning("[WeChatCoopResourceStripper] Move AppHigh URP failed: " + err);
+            }
+
+            if (moved > 0)
+            {
+                _webGlStripActive = true;
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+                Debug.Log($"[WeChatCoopResourceStripper] Parked {moved} Co-op/AppHigh Resource group(s) outside Resources for WebGL/WeChat package.");
+            }
+        }
+
+        public void OnPostprocessBuild(BuildReport report)
+        {
+            if (!_webGlStripActive && report != null && report.summary.platform != BuildTarget.WebGL)
+            {
+                return;
+            }
+            RestoreParkedAssets();
+            _webGlStripActive = false;
+        }
+
+        private static void RestoreParkedAssets()
+        {
+            int restored = 0;
+            if (AssetDatabase.IsValidFolder(CharactersDst) && !AssetDatabase.IsValidFolder(CharactersSrc))
+            {
+                EnsureFolder("Assets/_Project/Resources/Models");
+                string err = AssetDatabase.MoveAsset(CharactersDst, CharactersSrc);
+                if (string.IsNullOrEmpty(err)) restored++;
+                else Debug.LogWarning("[WeChatCoopResourceStripper] Restore Characters failed: " + err);
+            }
+            if (File.Exists(AppHighDst) && !File.Exists(AppHighSrc))
+            {
+                EnsureFolder("Assets/_Project/Resources/Settings");
+                string err = AssetDatabase.MoveAsset(AppHighDst, AppHighSrc);
+                if (string.IsNullOrEmpty(err)) restored++;
+                else Debug.LogWarning("[WeChatCoopResourceStripper] Restore AppHigh URP failed: " + err);
+            }
+            CleanupEmptyCoopOnlyTree();
+            if (restored > 0)
+            {
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
+                Debug.Log($"[WeChatCoopResourceStripper] Restored {restored} parked Resource group(s) after WebGL build.");
+            }
+        }
+
+        /// <summary>
+        /// After parking/restore, delete leftover empty CoopOnly folders so they are not left
+        /// as untracked empty trees in the working copy.
+        /// </summary>
+        private static void CleanupEmptyCoopOnlyTree()
+        {
+            DeleteFolderIfEmpty(CharactersDst);
+            DeleteFolderIfEmpty("Assets/_Project/CoopOnly/Models");
+            DeleteFolderIfEmpty("Assets/_Project/CoopOnly/Settings");
+            DeleteFolderIfEmpty("Assets/_Project/CoopOnly");
+        }
+
+        private static void DeleteFolderIfEmpty(string assetPath)
+        {
+            if (!AssetDatabase.IsValidFolder(assetPath)) return;
+            if (AssetDatabase.GetSubFolders(assetPath).Length > 0) return;
+            string[] remaining = AssetDatabase.FindAssets(string.Empty, new[] { assetPath });
+            if (remaining != null && remaining.Length > 0) return;
+            AssetDatabase.DeleteAsset(assetPath);
+        }
+
+        private static void EnsureFolder(string path)
+        {
+            if (AssetDatabase.IsValidFolder(path)) return;
+            string[] parts = path.Split('/');
+            string cur = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = cur + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next))
+                {
+                    AssetDatabase.CreateFolder(cur, parts[i]);
+                }
+                cur = next;
+            }
+        }
+    }
+
+    /// <summary>
     /// Strips WeChat Mini Game runtime-only components (e.g. WXTouchInputOverride) and any
     /// broken/missing-script behaviours from exported scenes on non-WebGL player builds.
     /// Does NOT modify WorkshopMain.unity on disk and does NOT affect WebGL/WeChat builds.

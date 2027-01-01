@@ -30,6 +30,8 @@ namespace ForgeTax.Multiplayer
         public static CoopSessionManager Ensure()
         {
             if (Instance != null) return Instance;
+            // WeChat MiniGame is pure single-player — never spawn the WS session manager there.
+            if (!PlatformFeatureFlags.SupportsCoopMultiplayer) return null;
             var existing = FindObjectOfType<CoopSessionManager>();
             if (existing != null)
             {

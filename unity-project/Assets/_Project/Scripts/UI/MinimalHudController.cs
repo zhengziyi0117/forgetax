@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using ForgeTax.Core;
+using ForgeTax.Platform;
 using ForgeTax.Workshop;
 
 namespace ForgeTax.UI
@@ -316,6 +317,9 @@ namespace ForgeTax.UI
         private Image _frenzyStripBorder;
         private Image _frenzyStripFill;
         private Text _frenzyStripText;
+        private int _lastFrenzyTextTenths = int.MinValue;
+        private bool _lastFrenzyTextUrgent;
+        private bool _lastFrenzyStripLockout;
         private GameObject _replaceStripRoot;
         private Text _replaceStripText;
         private string _pendingDiscardRelicId;
@@ -857,10 +861,12 @@ namespace ForgeTax.UI
 
             if (active)
             {
+                _lastFrenzyStripLockout = false;
                 float rem = Mathf.Max(0f, (float)st.Frenzy.TimeLeft);
                 float total = Mathf.Max(0.5f, _controller.Engine.GetFrenzyDuration());
                 float frac = Mathf.Clamp01(rem / total);
                 bool urgent = rem <= 1.25f;
+                int tenths = Mathf.RoundToInt(rem * 10f);
 
                 if (_frenzyStripFill != null)
                 {
@@ -875,7 +881,12 @@ namespace ForgeTax.UI
                     if (_frenzyStripFill != null) _frenzyStripFill.color = new Color(warn.r, warn.g, warn.b, 0.52f);
                     if (_frenzyStripText != null)
                     {
-                        _frenzyStripText.text = $"⚠ 即将结束  {rem:0.0}s ⚠";
+                        if (tenths != _lastFrenzyTextTenths || !_lastFrenzyTextUrgent)
+                        {
+                            _frenzyStripText.text = $"⚠ 即将结束  {rem:0.0}s ⚠";
+                            _lastFrenzyTextTenths = tenths;
+                            _lastFrenzyTextUrgent = true;
+                        }
                         _frenzyStripText.color = Color.Lerp(new Color(1f, 0.95f, 0.78f, 1f), new Color(1f, 0.74f, 0.72f, 1f), pulse);
                     }
                 }
@@ -885,7 +896,12 @@ namespace ForgeTax.UI
                     if (_frenzyStripFill != null) _frenzyStripFill.color = new Color(0.22f, 0.78f, 0.48f, 0.50f);
                     if (_frenzyStripText != null)
                     {
-                        _frenzyStripText.text = $"✦ 入神免碎  {rem:0.0}s ✦";
+                        if (tenths != _lastFrenzyTextTenths || _lastFrenzyTextUrgent)
+                        {
+                            _frenzyStripText.text = $"✦ 入神免碎  {rem:0.0}s ✦";
+                            _lastFrenzyTextTenths = tenths;
+                            _lastFrenzyTextUrgent = false;
+                        }
                         _frenzyStripText.color = new Color(0.84f, 1.0f, 0.90f, 1f);
                     }
                 }
@@ -897,10 +913,12 @@ namespace ForgeTax.UI
                     _frenzyStripFill.rectTransform.anchorMax = new Vector2(0f, 1f);
                 }
                 if (_frenzyStripBorder != null) _frenzyStripBorder.color = new Color(0.78f, 0.60f, 0.32f, 0.85f);
-                if (_frenzyStripText != null)
+                if (_frenzyStripText != null && !_lastFrenzyStripLockout)
                 {
                     _frenzyStripText.text = "入神结束 · 已自动停锤";
                     _frenzyStripText.color = new Color(0.95f, 0.84f, 0.62f, 1f);
+                    _lastFrenzyStripLockout = true;
+                    _lastFrenzyTextTenths = int.MinValue;
                 }
             }
         }
@@ -2581,7 +2599,13 @@ namespace ForgeTax.UI
             UpdateReplaceStrip();
 
             // Detect activity so the 30s idle banner resets.
-            if (Input.anyKey || Input.touchCount > 0 || Input.GetMouseButton(0) || Input.GetAxisRaw("Horizontal") != 0f || Input.GetAxisRaw("Vertical") != 0f)
+            // Skip keyboard axes on WeChat MiniGame — they never fire and avoid useless Input Manager lookups.
+            bool moved = Input.touchCount > 0 || Input.GetMouseButton(0) || Input.anyKey;
+            if (!moved && !PlatformFeatureFlags.IsWeChatMiniGame)
+            {
+                moved = Input.GetAxisRaw("Horizontal") != 0f || Input.GetAxisRaw("Vertical") != 0f;
+            }
+            if (moved)
             {
                 NotifyPlayerActivity();
             }
@@ -2672,13 +2696,23 @@ namespace ForgeTax.UI
 
         public static bool IsOnboardingDone()
         {
-            return PlayerPrefs.GetInt(OnboardingDonePrefsKey, 0) == 1;
+            if (SaveService.GetInt(OnboardingDonePrefsKey, 0) == 1) return true;
+            // One-time migrate legacy raw PlayerPrefs written before SaveService routing.
+            try
+            {
+                if (PlayerPrefs.GetInt(OnboardingDonePrefsKey, 0) == 1)
+                {
+                    SaveService.SetInt(OnboardingDonePrefsKey, 1);
+                    return true;
+                }
+            }
+            catch { /* ignore storage errors */ }
+            return false;
         }
 
         public static void MarkOnboardingDone()
         {
-            PlayerPrefs.SetInt(OnboardingDonePrefsKey, 1);
-            PlayerPrefs.Save();
+            SaveService.SetInt(OnboardingDonePrefsKey, 1);
         }
 
         /// <summary>v26: short toast when a greyed-out contextual button is tapped (touch already swallowed).</summary>

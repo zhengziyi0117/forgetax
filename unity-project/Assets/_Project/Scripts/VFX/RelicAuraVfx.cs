@@ -20,6 +20,9 @@ namespace ForgeTax.VFX
         private ParticleSystem[] _dust;
         private Light _sharedRimLight;
         private Renderer[] _glowRenderers;
+        private Color[] _baseEmission;
+        private bool _emissionKeywordsArmed;
+        private float _lastWrittenPulse = -1f;
         private MaterialPropertyBlock _mpb;
 
         private void Awake()
@@ -97,7 +100,20 @@ namespace ForgeTax.VFX
                 _sharedRimLight.shadows = LightShadows.None;
             }
 
-            _glowRenderers = renderers.ToArray();
+            // Keep only emission-capable renderers so Update never re-checks material properties.
+            var emissionCapable = new System.Collections.Generic.List<Renderer>(renderers.Count);
+            var bases = new System.Collections.Generic.List<Color>(renderers.Count);
+            for (int i = 0; i < renderers.Count; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+                Material shared = r.sharedMaterial;
+                if (shared == null || !shared.HasProperty(EmissionColorId)) continue;
+                emissionCapable.Add(r);
+                bases.Add(shared.GetColor(EmissionColorId));
+            }
+            _glowRenderers = emissionCapable.ToArray();
+            _baseEmission = bases.ToArray();
         }
 
         private void Update()
@@ -128,17 +144,31 @@ namespace ForgeTax.VFX
             }
 
             if (_glowRenderers == null || _glowRenderers.Length == 0) return;
+            // Throttle MPB writes — rim pulse is slow; skip sub-pixel intensity changes.
+            if (Mathf.Abs(pulse - _lastWrittenPulse) < 0.012f) return;
+            _lastWrittenPulse = pulse;
+
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            if (!_emissionKeywordsArmed)
+            {
+                for (int i = 0; i < _glowRenderers.Length; i++)
+                {
+                    Renderer r = _glowRenderers[i];
+                    if (r == null) continue;
+                    Material shared = r.sharedMaterial;
+                    if (shared != null) shared.EnableKeyword("_EMISSION");
+                }
+                _emissionKeywordsArmed = true;
+            }
+
             Color emit = Color.Lerp(auraColor, arcaneTint, 0.25f + 0.25f * Mathf.Sin(Time.time * 0.7f)) * (0.28f * pulse);
             for (int i = 0; i < _glowRenderers.Length; i++)
             {
                 Renderer r = _glowRenderers[i];
                 if (r == null || !r.gameObject.activeInHierarchy) continue;
-                Material shared = r.sharedMaterial;
-                if (shared == null || !shared.HasProperty(EmissionColorId)) continue;
-                shared.EnableKeyword("_EMISSION");
+                Color baseEmit = _baseEmission != null && i < _baseEmission.Length ? _baseEmission[i] : Color.black;
+                // Preserve any existing per-renderer MPB values (tint/color); only overwrite emission.
                 r.GetPropertyBlock(_mpb);
-                Color baseEmit = shared.GetColor(EmissionColorId);
                 _mpb.SetColor(EmissionColorId, baseEmit + emit);
                 r.SetPropertyBlock(_mpb);
             }
