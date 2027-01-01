@@ -567,6 +567,7 @@ namespace ForgeTax.Editor
 
             RunP01SaveRoundTripReflectionProbe();
 
+            RunP02MerchantSwordValueProbe();
             RunP1AnvilGeometryProbe();
 
             SwordRackClipProbe.RunChecks(ctrl, Check, Info);
@@ -3208,6 +3209,100 @@ private static string ResolveProbeOutPath(string defaultFileName)
                 fieldsChecked++;
                 P01CompareFields(f.GetValue(expected), f.GetValue(actual), path + "." + f.Name, mismatches, ref fieldsChecked);
             }
+        }
+
+        [MenuItem("ForgeTax/Run P0-2 Merchant Sword Value Probe")]
+        public static void RunP02MerchantSwordProbeCli()
+        {
+            _pass = _fail = 0;
+            Log.Length = 0;
+            RunP02MerchantSwordValueProbe();
+            string summary = $"[P0-2 Probe] SUMMARY: {_pass} passed, {_fail} failed";
+            Log.AppendLine(summary);
+            Debug.Log(summary);
+            File.WriteAllText(ResolveProbeOutPath("p0_2_merchant_probe.log"), Log.ToString());
+            if (_fail > 0) throw new Exception(summary);
+        }
+
+        private static void RunP02MerchantSwordValueProbe()
+        {
+            long[] specialSwordValue = {
+                640, 960, 1440, 2160, 3240, 4860, 7290, 10935, 16403, 24604,
+                36906, 55358, 83038, 124556, 186835, 280252, 420378, 630567, 945851, 1418776,
+                2128164, 3192246, 4788370, 7182555, 10773832, 16160748, 24241122, 36361682, 54542524, 81813785,
+                122720678
+            };
+            int okLevels = 0, okRoundTrip = 0;
+            for (int lv = 0; lv <= 30; lv++)
+            {
+                var eng = new ForgeEngine(new SystemRng(500 + lv));
+                eng.StartNewRun();
+                var ms = eng.SpawnNewSword(lv, null, SwordSource.Merchant);
+                if (ms.BaseValue == 640 && Math.Abs(ms.ValueMult - 1.0) < 1e-9 && eng.GetSwordValue(ms) == specialSwordValue[lv])
+                    okLevels++;
+                var eng2 = new ForgeEngine(new SystemRng(600 + lv));
+                if (eng2.LoadFromJson(eng.SaveToJson()))
+                {
+                    var ms2 = eng2.State.Swords.Find(x => x.Id == ms.Id);
+                    if (ms2 != null && eng2.GetSwordValue(ms2) == specialSwordValue[lv]) okRoundTrip++;
+                }
+            }
+            Check(okLevels == 31, $"p0-2 merchant sword +0..+30 matches grades.json specialSwordValue ({okLevels}/31)");
+            Check(okRoundTrip == 31, $"p0-2 merchant sword +0..+30 preserved after save/load round-trip ({okRoundTrip}/31)");
+
+            var engBuy = new ForgeEngine(new SystemRng(777));
+            engBuy.StartNewRun();
+            engBuy.State.Day = 3;
+            engBuy.State.Gold = 50000;
+            engBuy.State.GhostMerchant.Active = true;
+            engBuy.State.GhostMerchant.Offers.Add("merchant_sword");
+            engBuy.State.GhostMerchant.Stock["merchant_sword"] = 1;
+            bool boughtOk = engBuy.BuyGhostItemById("merchant_sword").Ok;
+            var boughtSw = engBuy.State.Swords[engBuy.State.Swords.Count - 1];
+            Check(boughtOk && engBuy.GetSwordValue(boughtSw) == 640 && boughtSw.BaseValue == 640 && Math.Abs(boughtSw.ValueMult - 1.0) < 1e-9,
+                $"p0-2 BuyGhostItem(merchant_sword) spawns +0 sword worth 640G (actual={engBuy.GetSwordValue(boughtSw)}G)");
+            // 3-format save migration checks: a88a76b old save, PR #9 (85e25e0) save, and v2 versioned save
+            const string a88Save = "{\"day\":4,\"phase\":0,\"gold\":3000,\"dragonRage\":0,\"nextSwordId\":3,\"selectedSwordId\":1,\"vendingSwordCoins\":0,\"rerollsToday\":0,\"chaliceTributeToday\":0,\"giantSpineCharge\":0,\"giantSpineShields\":0,\"wireSheathUsedToday\":false,\"twinCountToday\":0,\"smithWillLeft\":2,\"pendingInheritLevel\":0,\"dragonDefeated\":false,\"endlessMode\":false,\"gameOver\":false,\"adRageForgiveUsedInRun\":false,\"relics\":[],\"starterRelics\":[],\"shopRelics\":[],\"swords\":[{\"id\":1,\"level\":0,\"baseValue\":640,\"greatMult\":1,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"painBuff\":false,\"unyieldingUsed\":false,\"peakValue\":640,\"peakLevel\":0,\"source\":1,\"lane\":255,\"familyBranch\":1,\"family\":21,\"onAltar\":false,\"inherited\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0},{\"id\":2,\"level\":8,\"baseValue\":640,\"greatMult\":1,\"strikes\":8,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"painBuff\":false,\"unyieldingUsed\":false,\"peakValue\":16403,\"peakLevel\":8,\"source\":1,\"lane\":255,\"familyBranch\":0,\"family\":20,\"onAltar\":false,\"inherited\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0}],\"items\":{\"dragon_scale\":0,\"regret_clock\":0,\"cool_stardust\":0},\"dragonsPardonUsed\":false,\"extraRelicSlots\":0,\"crystalBallCharges\":0,\"crystalBallReveal\":-1,\"crystalBallSig\":\"\",\"crystalBallSwordId\":0,\"frenziesEntered\":0,\"endlessTributesMet\":0,\"ghostActive\":false,\"ghostDisplaySlots\":4,\"ghostTicketBought\":false,\"ghostStock\":{},\"ghostOffers\":[],\"shopSeenToday\":{},\"unlockedRelics\":[],\"boss\":{\"active\":false,\"victory\":false,\"defeat\":false,\"hp\":0,\"maxHp\":0,\"playerHp\":0,\"playerMaxHp\":0,\"shield\":0,\"dragonAtkTimer\":0,\"timeLeft\":0,\"swordId\":0,\"ultCooldown\":0,\"slashes\":0,\"totalDamage\":0}}";
+            var engA88 = new ForgeEngine(new SystemRng(801));
+            bool a88Ok = engA88.LoadFromJson(a88Save);
+            var a0 = engA88.State.Swords.Find(x => x.Id == 1);
+            var a8 = engA88.State.Swords.Find(x => x.Id == 2);
+            Check(a88Ok && a0 != null && engA88.GetSwordValue(a0) == 640 && a0.PeakValue == 640
+                  && a8 != null && engA88.GetSwordValue(a8) == 16403 && a8.PeakValue == 16403,
+                $"p0-2 save migration (a88a76b): +0=640G/peak=640G, +8=16403G/peak=16403G");
+
+            const string pr9Save = "{\"day\":5,\"phase\":0,\"gold\":12000,\"dragonRage\":0,\"nextSwordId\":8,\"selectedSwordId\":1,\"vendingSwordCoins\":0,\"rerollsToday\":0,\"adRerollUsedToday\":false,\"adRescueUsedToday\":false,\"adRageForgiveUsedInRun\":false,\"chaliceTributeToday\":0,\"giantSpineCharge\":0,\"giantSpineShields\":0,\"wireSheathUsedToday\":false,\"twinCountToday\":0,\"wornVoucherRerollsLeft\":0,\"collectorsHookUsedToday\":0,\"extraSwordsTomorrow\":0,\"undertakerLedgerExtra\":0,\"dragonsPardonUsed\":false,\"ossuaryTicketDamage\":0,\"ossuaryTicketMaintain\":0,\"ossuaryTicketSuccess\":0,\"ossuaryTicketGreat\":0,\"fateKnifeRemoved\":0,\"merchantExtraOffers\":0,\"extraRelicSlots\":0,\"ghostTicketBought\":false,\"royalChangeCredit\":0,\"taxTallyCredits\":0,\"chrysalisDaysLeft\":0,\"twoFacedAltarBreak\":false,\"pendingTwoFacedForce\":false,\"crystalBallCharges\":0,\"crystalBallReveal\":-1,\"crystalBallSig\":\"\",\"crystalBallSwordId\":0,\"splitTwinMirrorCount\":0,\"lastRelicValueBonus\":0,\"smithWillLeft\":2,\"pendingInheritLevel\":0,\"pendingInheritPips\":0,\"pendingDawnBreakLevels\":0,\"pendingHungryMolar\":false,\"twinMoldUsedToday\":false,\"mirrorAnvilUsedRun\":false,\"dragonDefeated\":false,\"endlessMode\":false,\"gameOver\":false,\"relics\":[\"double_knot\"],\"starterRelics\":[\"black_knot\",\"worn_whetstone\",\"undertakers_chalice\"],\"shopRelics\":[],\"swords\":[{\"id\":1,\"level\":0,\"peakLevel\":0,\"baseValue\":320,\"flatBonusValue\":0,\"greatMult\":1,\"valueMult\":2.2999999999999998,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"storedGreatLevels\":0,\"consecutiveSuccesses\":0,\"phoenixAshUsed\":false,\"unyieldingUsed\":false,\"hungryMolarBuff\":false,\"blindDieGreatBoost\":false,\"closedThirdEyeBoost\":false,\"heavyPaperweightBoost\":false,\"scorchedStacks\":0,\"consecutiveGreats\":0,\"consecutiveHolds\":0,\"consecutiveSame\":0,\"lastOutcome\":2,\"littleWindBellStored\":0,\"sealingStoneHoldCount\":0,\"bronzeCogSuccesses\":0,\"ceaselessSuccesses\":0,\"eternalSeedHolds\":0,\"eternalSeedShields\":0,\"firstStrikeDone\":false,\"boundIdolTriggered\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0,\"boundIdolMask\":0,\"strikesResolved\":0,\"skipNextEternalSeedHold\":false,\"echoPending\":0,\"peakValue\":736,\"onAltar\":false,\"inherited\":false,\"source\":0,\"lane\":2,\"familyBranch\":1,\"family\":0},{\"id\":2,\"level\":0,\"peakLevel\":0,\"baseValue\":320,\"flatBonusValue\":0,\"greatMult\":1,\"valueMult\":1,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"storedGreatLevels\":0,\"consecutiveSuccesses\":0,\"phoenixAshUsed\":false,\"unyieldingUsed\":false,\"hungryMolarBuff\":false,\"blindDieGreatBoost\":false,\"closedThirdEyeBoost\":false,\"heavyPaperweightBoost\":false,\"scorchedStacks\":0,\"consecutiveGreats\":0,\"consecutiveHolds\":0,\"consecutiveSame\":0,\"lastOutcome\":2,\"littleWindBellStored\":0,\"sealingStoneHoldCount\":0,\"bronzeCogSuccesses\":0,\"ceaselessSuccesses\":0,\"eternalSeedHolds\":0,\"eternalSeedShields\":0,\"firstStrikeDone\":false,\"boundIdolTriggered\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0,\"boundIdolMask\":0,\"strikesResolved\":0,\"skipNextEternalSeedHold\":false,\"echoPending\":0,\"peakValue\":320,\"onAltar\":false,\"inherited\":false,\"source\":0,\"lane\":0,\"familyBranch\":0,\"family\":0},{\"id\":3,\"level\":0,\"peakLevel\":0,\"baseValue\":320,\"flatBonusValue\":0,\"greatMult\":1,\"valueMult\":1,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"storedGreatLevels\":0,\"consecutiveSuccesses\":0,\"phoenixAshUsed\":false,\"unyieldingUsed\":false,\"hungryMolarBuff\":false,\"blindDieGreatBoost\":false,\"closedThirdEyeBoost\":false,\"heavyPaperweightBoost\":false,\"scorchedStacks\":0,\"consecutiveGreats\":0,\"consecutiveHolds\":0,\"consecutiveSame\":0,\"lastOutcome\":2,\"littleWindBellStored\":0,\"sealingStoneHoldCount\":0,\"bronzeCogSuccesses\":0,\"ceaselessSuccesses\":0,\"eternalSeedHolds\":0,\"eternalSeedShields\":0,\"firstStrikeDone\":false,\"boundIdolTriggered\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0,\"boundIdolMask\":0,\"strikesResolved\":0,\"skipNextEternalSeedHold\":false,\"echoPending\":0,\"peakValue\":320,\"onAltar\":false,\"inherited\":false,\"source\":0,\"lane\":1,\"familyBranch\":1,\"family\":0},{\"id\":4,\"level\":0,\"peakLevel\":0,\"baseValue\":640,\"flatBonusValue\":0,\"greatMult\":1,\"valueMult\":2,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"storedGreatLevels\":0,\"consecutiveSuccesses\":0,\"phoenixAshUsed\":false,\"unyieldingUsed\":false,\"hungryMolarBuff\":false,\"blindDieGreatBoost\":false,\"closedThirdEyeBoost\":false,\"heavyPaperweightBoost\":false,\"scorchedStacks\":0,\"consecutiveGreats\":0,\"consecutiveHolds\":0,\"consecutiveSame\":0,\"lastOutcome\":2,\"littleWindBellStored\":0,\"sealingStoneHoldCount\":0,\"bronzeCogSuccesses\":0,\"ceaselessSuccesses\":0,\"eternalSeedHolds\":0,\"eternalSeedShields\":0,\"firstStrikeDone\":false,\"boundIdolTriggered\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0,\"boundIdolMask\":0,\"strikesResolved\":0,\"skipNextEternalSeedHold\":false,\"echoPending\":0,\"peakValue\":1280,\"onAltar\":false,\"inherited\":false,\"source\":1,\"lane\":255,\"familyBranch\":1,\"family\":21},{\"id\":5,\"level\":8,\"peakLevel\":8,\"baseValue\":640,\"flatBonusValue\":0,\"greatMult\":1,\"valueMult\":2,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"storedGreatLevels\":0,\"consecutiveSuccesses\":0,\"phoenixAshUsed\":false,\"unyieldingUsed\":false,\"hungryMolarBuff\":false,\"blindDieGreatBoost\":false,\"closedThirdEyeBoost\":false,\"heavyPaperweightBoost\":false,\"scorchedStacks\":0,\"consecutiveGreats\":0,\"consecutiveHolds\":0,\"consecutiveSame\":0,\"lastOutcome\":2,\"littleWindBellStored\":0,\"sealingStoneHoldCount\":0,\"bronzeCogSuccesses\":0,\"ceaselessSuccesses\":0,\"eternalSeedHolds\":0,\"eternalSeedShields\":0,\"firstStrikeDone\":false,\"boundIdolTriggered\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0,\"boundIdolMask\":0,\"strikesResolved\":0,\"skipNextEternalSeedHold\":false,\"echoPending\":0,\"peakValue\":32805,\"onAltar\":false,\"inherited\":false,\"source\":1,\"lane\":255,\"familyBranch\":0,\"family\":20},{\"id\":6,\"level\":0,\"peakLevel\":0,\"baseValue\":640,\"flatBonusValue\":0,\"greatMult\":1,\"valueMult\":2.2999999999999998,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"storedGreatLevels\":0,\"consecutiveSuccesses\":0,\"phoenixAshUsed\":false,\"unyieldingUsed\":false,\"hungryMolarBuff\":false,\"blindDieGreatBoost\":false,\"closedThirdEyeBoost\":false,\"heavyPaperweightBoost\":false,\"scorchedStacks\":0,\"consecutiveGreats\":0,\"consecutiveHolds\":0,\"consecutiveSame\":0,\"lastOutcome\":2,\"littleWindBellStored\":0,\"sealingStoneHoldCount\":0,\"bronzeCogSuccesses\":0,\"ceaselessSuccesses\":0,\"eternalSeedHolds\":0,\"eternalSeedShields\":0,\"firstStrikeDone\":false,\"boundIdolTriggered\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0,\"boundIdolMask\":0,\"strikesResolved\":0,\"skipNextEternalSeedHold\":false,\"echoPending\":0,\"peakValue\":1472,\"onAltar\":false,\"inherited\":false,\"source\":1,\"lane\":255,\"familyBranch\":1,\"family\":22},{\"id\":7,\"level\":8,\"peakLevel\":8,\"baseValue\":640,\"flatBonusValue\":0,\"greatMult\":1,\"valueMult\":2.2999999999999998,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"storedGreatLevels\":0,\"consecutiveSuccesses\":0,\"phoenixAshUsed\":false,\"unyieldingUsed\":false,\"hungryMolarBuff\":false,\"blindDieGreatBoost\":false,\"closedThirdEyeBoost\":false,\"heavyPaperweightBoost\":false,\"scorchedStacks\":0,\"consecutiveGreats\":0,\"consecutiveHolds\":0,\"consecutiveSame\":0,\"lastOutcome\":2,\"littleWindBellStored\":0,\"sealingStoneHoldCount\":0,\"bronzeCogSuccesses\":0,\"ceaselessSuccesses\":0,\"eternalSeedHolds\":0,\"eternalSeedShields\":0,\"firstStrikeDone\":false,\"boundIdolTriggered\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0,\"boundIdolMask\":0,\"strikesResolved\":0,\"skipNextEternalSeedHold\":false,\"echoPending\":0,\"peakValue\":37726,\"onAltar\":false,\"inherited\":false,\"source\":1,\"lane\":255,\"familyBranch\":1,\"family\":21}],\"items\":{\"dragon_scale\":0,\"regret_clock\":0,\"cool_stardust\":0},\"stats\":{\"totalStrikes\":0,\"totalGreat\":0,\"totalShatters\":0,\"maxSwordLevel\":8,\"maxSwordValue\":32805,\"tributesMet\":0,\"frenziesEntered\":0,\"endlessTributesMet\":0},\"frenzy\":{\"active\":false,\"swordId\":0,\"timeLeft\":0,\"duration\":0,\"tookDamage\":false,\"strikesInFrenzy\":0},\"ghostActive\":false,\"ghostDisplaySlots\":4,\"ghostStock\":{},\"ghostOffers\":[],\"shopSeenToday\":{},\"unlockedRelics\":[],\"boss\":{\"active\":false,\"victory\":false,\"defeat\":false,\"hp\":0,\"maxHp\":0,\"playerHp\":0,\"playerMaxHp\":0,\"shield\":0,\"dragonAtkTimer\":0,\"timeLeft\":0,\"swordId\":0,\"ultCooldown\":0,\"slashes\":0,\"totalDamage\":0},\"pendingShatter\":null,\"prevStrikeSnapshot\":null}";
+            var engPr9 = new ForgeEngine(new SystemRng(802));
+            bool pr9Ok = engPr9.LoadFromJson(pr9Save);
+            var ord = engPr9.State.Swords.Find(x => x.Id == 1);
+            var m0 = engPr9.State.Swords.Find(x => x.Id == 4);
+            var m8 = engPr9.State.Swords.Find(x => x.Id == 5);
+            var m0dk = engPr9.State.Swords.Find(x => x.Id == 6);
+            var m8dk = engPr9.State.Swords.Find(x => x.Id == 7);
+            Check(pr9Ok
+                  && ord != null && Math.Abs(ord.ValueMult - 2.3) < 1e-9 && engPr9.GetSwordValue(ord) == 736 && ord.PeakValue == 736
+                  && m0 != null && Math.Abs(m0.ValueMult - 1.0) < 1e-9 && engPr9.GetSwordValue(m0) == 640 && m0.PeakValue == 640
+                  && m8 != null && Math.Abs(m8.ValueMult - 1.0) < 1e-9 && engPr9.GetSwordValue(m8) == 16403 && m8.PeakValue == 16403
+                  && m0dk != null && Math.Abs(m0dk.ValueMult - 1.15) < 1e-9 && engPr9.GetSwordValue(m0dk) == 736 && m0dk.PeakValue == 736
+                  && m8dk != null && Math.Abs(m8dk.ValueMult - 1.15) < 1e-9 && engPr9.GetSwordValue(m8dk) == 18863 && m8dk.PeakValue == 18863,
+                "p0-2 save migration (PR #9 85e25e0): +0/+8 merchant (with & without double_knot) & peakValue halved cleanly; ordinary ValueMult=2.3 untouched");
+
+            var mStacked = engPr9.SpawnNewSword(8, null, SwordSource.Merchant);
+            mStacked.ValueMult = 2.3;
+            mStacked.PeakValue = engPr9.GetSwordValue(mStacked);
+            string v2Json = engPr9.SaveToJson();
+            var engV2 = new ForgeEngine(new SystemRng(803));
+            bool v2Ok = v2Json.Contains("\"saveVersion\":2") && engV2.LoadFromJson(v2Json);
+            var v2m0 = engV2.State.Swords.Find(x => x.Id == 4);
+            var v2m8 = engV2.State.Swords.Find(x => x.Id == 5);
+            var v2m8dk = engV2.State.Swords.Find(x => x.Id == 7);
+            var v2st = engV2.State.Swords.Find(x => x.Id == mStacked.Id);
+            Check(v2Ok
+                  && v2m0 != null && engV2.GetSwordValue(v2m0) == 640 && v2m0.PeakValue == 640
+                  && v2m8 != null && engV2.GetSwordValue(v2m8) == 16403 && v2m8.PeakValue == 16403
+                  && v2m8dk != null && engV2.GetSwordValue(v2m8dk) == 18863 && v2m8dk.PeakValue == 18863
+                  && v2st != null && Math.Abs(v2st.ValueMult - 2.3) < 1e-9 && engV2.GetSwordValue(v2st) == 37726 && v2st.PeakValue == 37726,
+                "p0-2 save migration (v2 saveVersion=2): +0/+8 merchant & relic-stacked ValueMult=2.3 preserved without re-halving");
         }
 
         [MenuItem("ForgeTax/Run P1 Anvil Horn & Base Geometry Probe")]
