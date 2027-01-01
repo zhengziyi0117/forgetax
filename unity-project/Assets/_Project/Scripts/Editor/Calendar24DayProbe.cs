@@ -85,14 +85,49 @@ namespace ForgeTax.Editor
                 $"p1-calendar: Apr 15 start Day 1 has START@15, 14 prior crosses, scales@17/20/23/26/29 (start15={d1StartAt15}, crosses={d1Crosses}, scalesOk={d1ScalesMatchRef01})");
 
             // 4. Same run on Day 5 (current date = Apr 19):
-            // 1..18 crossed (18 crosses), current-day red circle at 19, START still at 15
+            // 1..18 except the START cell crossed (17 crosses), current-day red circle at 19, START still at 15 with no X
             SetRunCalendar(engine, "2027-04-15", 5);
             cal.ForceRefresh(engine);
             int d5Crosses = CountActive(cal.pastDayCrossImages);
             bool d5CircleAt19 = CountActive(cal.currentDayCircleImages) == 1 && cal.currentDayCircleImages[18].gameObject.activeSelf;
             bool d5StartAt15 = cal.startCircleImages[14].gameObject.activeSelf;
-            check(d5Crosses == 18 && d5CircleAt19 && d5StartAt15,
-                $"p1-calendar: Apr 15 start Day 5 (Apr 19) has 18 crosses, red circle@19, START@15 (crosses={d5Crosses}, circle19={d5CircleAt19}, start15={d5StartAt15})");
+            bool d5NoCrossOnStart = !cal.pastDayCrossImages[14].gameObject.activeSelf;
+            bool d5DigitHiddenOnStart = !cal.dayNumberImages[14].gameObject.activeSelf;
+            check(d5Crosses == 17 && d5CircleAt19 && d5StartAt15 && d5NoCrossOnStart && d5DigitHiddenOnStart,
+                $"p1-calendar: Apr 15 start Day 5 (Apr 19) has 17 crosses (1..18 except START@15), red circle@19, START@15 kept without X (crosses={d5Crosses}, circle19={d5CircleAt19}, start15={d5StartAt15}, noCrossOnStart={d5NoCrossOnStart}, digitHidden={d5DigitHiddenOnStart})");
+
+            // 4b. START word sprite replaces the digit (ref_01: red circle with hand-written START instead of 15)
+            SetRunCalendar(engine, "2027-04-15", 1);
+            cal.ForceRefresh(engine);
+            float startInk = DiegeticCalendarBoard.MeasureStartWordInkFraction();
+            bool startSpriteIsCircle = cal.startCircleImages[14].sprite == DiegeticCalendarBoard.GetStartCircleSprite();
+            bool startDigitHidden = !cal.dayNumberImages[14].gameObject.activeSelf;
+            check(startInk > 0.06f && startSpriteIsCircle && startDigitHidden,
+                $"p1-calendar: START cell shows the hand-written START word inside the red circle instead of the digit (innerInkFraction={startInk:F3}, startSprite={startSpriteIsCircle}, digitHidden={startDigitHidden})");
+
+            // 4c. Digit size: two-digit ink width should be 60-70% of the cell pitch (ref_01 measured ~0.64)
+            float pitch = WorkshopSceneBuilder.CalendarColumnPitch;
+            var s16 = cal.transform.Find("Day_16");
+            var s17 = cal.transform.Find("Day_17");
+            if (s16 != null && s17 != null)
+                pitch = Mathf.Abs(((RectTransform)s17).anchoredPosition.x - ((RectTransform)s16).anchoredPosition.x);
+            float ratioSum = 0f; int ratioN = 0; float hSum = 0f;
+            var ratioParts = new System.Text.StringBuilder();
+            foreach (int dn in new[] { 16, 18, 19, 22, 24, 25, 27, 30 })
+            {
+                Rect b = DiegeticCalendarBoard.GetHandwrittenDayNumberInkBounds(dn);
+                var img = cal.dayNumberImages[dn - 1];
+                float rectW = img.rectTransform.sizeDelta.x;
+                float rectH = img.rectTransform.sizeDelta.y;
+                float wCanvas = b.width / DiegeticCalendarBoard.DayNumberTextureWidth * rectW;
+                float hCanvas = b.height / DiegeticCalendarBoard.DayNumberTextureHeight * rectH;
+                ratioSum += wCanvas / pitch; hSum += hCanvas; ratioN++;
+                ratioParts.Append($"{dn}:{wCanvas / pitch:F3} ");
+            }
+            float digitRatio = ratioSum / ratioN;
+            info($"p1-calendar: digit ink width / cell pitch per day [{ratioParts.ToString().Trim()}] pitch={pitch:F1}");
+            check(digitRatio >= 0.60f && digitRatio <= 0.70f,
+                $"p1-calendar: two-digit ink width is 60-70% of cell pitch (mean={digitRatio:F3}, ref_01~0.64)");
 
             // 5. Cross-month rollover into May 2027 on Day 24 (Apr 15 + 23 = May 8):
             // Displays May 2027 (31 days), NO START on May page, days 1..7 crossed (7 crosses), red circle@8,
@@ -204,6 +239,14 @@ namespace ForgeTax.Editor
                     CaptureAnvilView(cam, Path.Combine(outDir, $"after_{s.tag}_20x9_1600x720.png"), 1600, 720);
                     CaptureAnvilView(cam, Path.Combine(outDir, $"after_{s.tag}_19p5x9_1560x720.png"), 1560, 720);
                 }
+                // Default anvil/forge viewpoint (gameplay camera) for paper size/position comparison with ref_01_anvil.jpg
+                foreach (var res in new[] { ("20x9_1600x720", 1600, 720), ("19p5x9_1560x720", 1560, 720), ("16x9_1280x720", 1280, 720) })
+                {
+                    SetRunCalendar(engine, "2027-04-15", 1);
+                    cal.ForceRefresh(engine);
+                    Canvas.ForceUpdateCanvases();
+                    CaptureCamera(cam, Path.Combine(outDir, $"after_gameplay_start15_day1_{res.Item1}.png"), res.Item2, res.Item3);
+                }
                 cal.ForceRefresh(new ForgeEngine());
             }
 
@@ -298,6 +341,24 @@ namespace ForgeTax.Editor
             cam.transform.position = oldPos;
             cam.transform.rotation = oldRot;
             cam.fieldOfView = oldFov;
+        }
+
+        private static void CaptureCamera(Camera cam, string filePath, int width, int height)
+        {
+            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
+            var prev = RenderTexture.active;
+            var oldTarget = cam.targetTexture;
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(width, height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+            tex.Apply();
+            File.WriteAllBytes(filePath, tex.EncodeToPNG());
+            cam.targetTexture = oldTarget;
+            RenderTexture.active = prev;
+            UnityEngine.Object.DestroyImmediate(rt);
+            UnityEngine.Object.DestroyImmediate(tex);
         }
 
         private static string GetCliArg(string flag)

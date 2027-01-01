@@ -209,12 +209,23 @@ namespace ForgeTax.Workshop
                     float d = Mathf.Abs(r - targetR);
                     float ld = DrawStartWordDist(u, v);
 
-                    float ringAlpha = Mathf.Clamp01((0.022f - d) / 0.011f);
-                    float textAlpha = Mathf.Clamp01((0.019f - ld) / 0.010f);
+                    float ringAlpha = Mathf.Clamp01((0.026f - d) / 0.011f);
+                    float textAlpha = Mathf.Clamp01((0.027f - ld) / 0.011f);
                     float alpha = Mathf.Max(ringAlpha, textAlpha);
                     px[y * S + x] = new Color32(154, 30, 24, (byte)Mathf.RoundToInt(alpha * 238f));
                 }
             }
+            int innerInk = 0, innerTotal = 0;
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float iu = (x + 0.5f) / S - 0.5f;
+                    float iv = (y + 0.5f) / S - 0.5f;
+                    if (Mathf.Sqrt(iu * iu + iv * iv) > 0.33f) continue;
+                    innerTotal++;
+                    if (px[y * S + x].a > 110) innerInk++;
+                }
+            _startWordInkFraction = innerTotal > 0 ? (float)innerInk / innerTotal : 0f;
             tex.SetPixels32(px);
             tex.Apply(false, true);
             _startCircleSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 64f);
@@ -343,8 +354,8 @@ namespace ForgeTax.Workshop
             if (_dayNumberSprites == null) _dayNumberSprites = new Sprite[MaxMonthDays + 1];
             if (_dayNumberSprites[dayNumber] != null) return _dayNumberSprites[dayNumber];
 
-            const int W = 96;
-            const int H = 64;
+            const int W = 128;
+            const int H = 88;
             var tex = new Texture2D(W, H, TextureFormat.RGBA32, false)
             {
                 name = "Cal_DayNum_" + dayNumber + "_Tex",
@@ -352,6 +363,7 @@ namespace ForgeTax.Workshop
                 wrapMode = TextureWrapMode.Clamp,
             };
             var px = new Color32[W * H];
+            int inkMinX = W, inkMaxX = -1, inkMinY = H, inkMaxY = -1;
             bool twoDigit = dayNumber >= 10;
             int dTens = dayNumber / 10;
             int dOnes = dayNumber % 10;
@@ -365,41 +377,76 @@ namespace ForgeTax.Workshop
                     float dist = 1f;
                     if (!twoDigit)
                     {
-                        float du = (u - 0.30f) / 0.40f;
-                        float dv = (v - 0.14f) / 0.72f;
+                        float du = (u - 0.28f) / 0.44f;
+                        float dv = (v - 0.07f) / 0.86f;
                         if (du >= -0.2f && du <= 1.2f && dv >= -0.2f && dv <= 1.2f)
                             dist = DigitDist(dOnes, du, dv);
                     }
                     else
                     {
-                        float du1 = (u - 0.14f) / 0.34f;
-                        float du2 = (u - 0.52f) / 0.34f;
-                        float dv = (v - 0.14f) / 0.72f;
+                        float du1 = (u - 0.035f) / 0.44f;
+                        float du2 = (u - 0.525f) / 0.44f;
+                        float dv = (v - 0.07f) / 0.86f;
                         if (du1 >= -0.2f && du1 <= 1.2f && dv >= -0.2f && dv <= 1.2f)
                             dist = Mathf.Min(dist, DigitDist(dTens, du1, dv));
                         if (du2 >= -0.2f && du2 <= 1.2f && dv >= -0.2f && dv <= 1.2f)
                             dist = Mathf.Min(dist, DigitDist(dOnes, du2, dv));
                     }
-                    float alpha = Mathf.Clamp01((0.088f - dist) / 0.042f);
-                    px[y * W + x] = new Color32(58, 47, 36, (byte)Mathf.RoundToInt(alpha * 238f));
+                    // dist is in digit-local units; scale back to texture units (glyph height 0.86 of H)
+                    float alpha = Mathf.Clamp01((DigitStrokeHalfWidthLocal - dist) / 0.030f);
+                    px[y * W + x] = new Color32(52, 42, 32, (byte)Mathf.RoundToInt(alpha * 238f));
+                    if (alpha * 238f > 110f)
+                    {
+                        if (x < inkMinX) inkMinX = x;
+                        if (x > inkMaxX) inkMaxX = x;
+                        if (y < inkMinY) inkMinY = y;
+                        if (y > inkMaxY) inkMaxY = y;
+                    }
                 }
             }
             tex.SetPixels32(px);
             tex.Apply(false, true);
+            _dayNumberInkBounds[dayNumber] = inkMaxX < 0 ? Rect.zero : new Rect(inkMinX, inkMinY, inkMaxX - inkMinX + 1, inkMaxY - inkMinY + 1);
             _dayNumberSprites[dayNumber] = Sprite.Create(tex, new Rect(0, 0, W, H), new Vector2(0.5f, 0.5f), 64f);
             return _dayNumberSprites[dayNumber];
         }
 
+        /// <summary>Half stroke width of handwritten digits, in units of the digit texture width.</summary>
+        public const float DigitStrokeHalfWidthLocal = 0.125f;
+        public const int DayNumberTextureWidth = 128;
+        public const int DayNumberTextureHeight = 88;
+
+        private static readonly System.Collections.Generic.Dictionary<int, Rect> _dayNumberInkBounds = new System.Collections.Generic.Dictionary<int, Rect>();
+        private static float _startWordInkFraction = -1f;
+
+        /// <summary>
+        /// Ink bounding box of a handwritten day-number sprite, in texture pixels.
+        /// Used by the probe to measure digit width relative to the cell pitch.
+        /// </summary>
+        public static Rect GetHandwrittenDayNumberInkBounds(int dayNumber)
+        {
+            GetHandwrittenDayNumberSprite(dayNumber);
+            return _dayNumberInkBounds.TryGetValue(dayNumber, out Rect r) ? r : Rect.zero;
+        }
+
+        /// <summary>Fraction of pixels in the inner area of the START sprite (inside the ring) that carry red ink, i.e. the START word.</summary>
+        public static float MeasureStartWordInkFraction()
+        {
+            GetStartCircleSprite();
+            return _startWordInkFraction;
+        }
+
         private static float DrawStartWordDist(float u, float v)
         {
-            float lv = (v - 0.39f) / 0.22f;
-            if (lv < -0.25f || lv > 1.25f || u < 0.10f || u > 0.90f) return 1f;
+            // Letters span u 0.15..0.85 and v 0.365..0.635 inside the ring (radius ~0.425).
+            float lv = (v - 0.365f) / 0.27f;
+            if (lv < -0.25f || lv > 1.25f || u < 0.08f || u > 0.92f) return 1f;
             float d = 1f;
-            float step = 0.14f;
-            float x0 = 0.16f;
+            float step = 0.145f;
+            float x0 = 0.15f;
             for (int i = 0; i < 5; i++)
             {
-                float lu = (u - (x0 + i * step)) / 0.105f;
+                float lu = (u - (x0 + i * step)) / 0.125f;
                 if (lu < -0.3f || lu > 1.3f) continue;
                 float ld = 1f;
                 switch (i)
@@ -426,7 +473,7 @@ namespace ForgeTax.Workshop
                         ld = Mathf.Min(DistToSegment(lu, lv, 0.05f, 0.96f, 0.95f, 0.96f), DistToSegment(lu, lv, 0.50f, 0.96f, 0.50f, 0.04f));
                         break;
                 }
-                d = Mathf.Min(d, ld * 0.115f);
+                d = Mathf.Min(d, ld * 0.135f);
             }
             return d;
         }
@@ -573,7 +620,8 @@ namespace ForgeTax.Workshop
                 if (pastDayCrossImages != null && i < pastDayCrossImages.Length && pastDayCrossImages[i] != null)
                 {
                     pastDayCrossImages[i].sprite = crossSprite;
-                    pastDayCrossImages[i].gameObject.SetActive(isPastCell);
+                    // The START cell keeps its red circle + START word permanently; it never gets an X (ugc_01 start cell).
+                    pastDayCrossImages[i].gameObject.SetActive(isPastCell && !isStartCell);
                 }
 
                 if (merchantVisitIconImages != null && i < merchantVisitIconImages.Length && merchantVisitIconImages[i] != null)

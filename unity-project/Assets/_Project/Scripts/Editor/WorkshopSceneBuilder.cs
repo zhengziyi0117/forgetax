@@ -704,17 +704,33 @@ namespace ForgeTax.Editor
         private static DiegeticCalendarBoard BuildCalendarBoard(Transform parent, Font font)
         {
             // Full-month handwritten parchment page (matches docs/original_refs/ref_01_anvil.jpg & ugc_01.jpg)
-            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-2.42f, 2.24f, 4.02f), Vector3.zero, new Vector2(740, 580), 0.00192f);
+            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, CalendarCanvasPosition, Vector3.zero, new Vector2(740, 580), CalendarCanvasScale);
 
             DiegeticCalendarBoard cal = canvasObj.AddComponent<DiegeticCalendarBoard>();
             PopulateCalendarBoardCanvas(canvasObj, cal, font);
             return cal;
         }
 
+        // Paper placement matched to docs/original_refs/ref_01_anvil.jpg from the anvil viewpoint:
+        // the sheet is larger and shifted up/left so its top and left edges run off-screen, as in the original.
+        public const float DayNumberRectWidth = 71f;
+        public const float DayNumberRectHeight = 49f;
+        public const float CalendarColumnPitch = 98f;
+
+        public static readonly Vector3 CalendarCanvasPosition = new Vector3(-3.23f, 2.47f, 4.02f);
+        public const float CalendarCanvasScale = 0.00240f;
+
         public static void PopulateCalendarBoardCanvas(GameObject canvasObj, DiegeticCalendarBoard cal, Font font)
         {
             RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
-            if (canvasRt != null) canvasRt.sizeDelta = new Vector2(740, 580);
+            if (canvasRt != null)
+            {
+                canvasRt.sizeDelta = new Vector2(740, 580);
+                canvasRt.localPosition = new Vector3(canvasRt.localPosition.x, canvasRt.localPosition.y, CalendarCanvasPosition.z);
+                canvasRt.anchoredPosition = new Vector2(CalendarCanvasPosition.x, CalendarCanvasPosition.y);
+                canvasRt.localScale = Vector3.one * CalendarCanvasScale;
+                canvasRt.localRotation = Quaternion.identity;
+            }
 
             // Single aged parchment paper sheet (NO grid cells, NO colored blocks, NO header bar, NO endless text)
             GameObject paperObj = new GameObject("PaperSheet");
@@ -787,8 +803,8 @@ namespace ForgeTax.Editor
                 GameObject numObj = new GameObject("DayNumImg");
                 numObj.transform.SetParent(slot.transform, false);
                 RectTransform numRt = numObj.AddComponent<RectTransform>();
-                numRt.sizeDelta = new Vector2(72, 46);
-                numRt.anchoredPosition = new Vector2(0, 10);
+                numRt.sizeDelta = new Vector2(DayNumberRectWidth, DayNumberRectHeight);
+                numRt.anchoredPosition = new Vector2(0, 8);
                 float tilt = ((dayNum * 17) % 7 - 3) * 0.65f;
                 numRt.localEulerAngles = new Vector3(0, 0, tilt);
                 Image numImg = numObj.AddComponent<Image>();
@@ -801,7 +817,7 @@ namespace ForgeTax.Editor
                 GameObject startObj = new GameObject("StartCircleImg");
                 startObj.transform.SetParent(slot.transform, false);
                 RectTransform startRt = startObj.AddComponent<RectTransform>();
-                startRt.sizeDelta = new Vector2(84, 84);
+                startRt.sizeDelta = new Vector2(92, 92);
                 startRt.anchoredPosition = new Vector2(0, 4);
                 startRt.localEulerAngles = new Vector3(0, 0, -4f);
                 Image startImg = startObj.AddComponent<Image>();
