@@ -74,6 +74,7 @@ namespace ForgeTax.Workshop
             public float SpinDir;
             public float RingHoverBlend;
             public bool RingTransformDirty;
+            public float LastRingAlpha = -1f;
         }
 
         private readonly Dictionary<int, FloorSwordEntry> _entries = new Dictionary<int, FloorSwordEntry>(16);
@@ -932,11 +933,16 @@ namespace ForgeTax.Workshop
                     }
 
                     float alpha = Mathf.Lerp(baseAlpha, 0.68f, e.RingHoverBlend);
-                    Color ringCol = new Color(RingBaseColor.r, RingBaseColor.g, RingBaseColor.b, alpha);
-                    _mpb.Clear();
-                    _mpb.SetColor(BaseColorId, ringCol);
-                    _mpb.SetColor(ColorId, ringCol);
-                    e.RingRenderer.SetPropertyBlock(_mpb);
+                    // Skip MPB writes when alpha is unchanged (~breathing updates ~every few frames only).
+                    if (Mathf.Abs(alpha - e.LastRingAlpha) > 0.008f)
+                    {
+                        Color ringCol = new Color(RingBaseColor.r, RingBaseColor.g, RingBaseColor.b, alpha);
+                        _mpb.Clear();
+                        _mpb.SetColor(BaseColorId, ringCol);
+                        _mpb.SetColor(ColorId, ringCol);
+                        e.RingRenderer.SetPropertyBlock(_mpb);
+                        e.LastRingAlpha = alpha;
+                    }
                 }
 
                 if (isHovered)

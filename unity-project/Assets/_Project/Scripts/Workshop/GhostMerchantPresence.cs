@@ -329,18 +329,31 @@ namespace ForgeTax.Workshop
             return false;
         }
 
+        private static readonly Dictionary<string, Transform> _namedTransformCache = new Dictionary<string, Transform>(8);
+
         private static Transform FindTransformByName(string name)
         {
-            GameObject active = GameObject.Find(name);
-            if (active != null) return active.transform;
+            if (_namedTransformCache.TryGetValue(name, out Transform cached) && cached != null)
+            {
+                return cached;
+            }
 
-            // Also find inactive objects reliably (e.g. after SetActive(false))
+            GameObject active = GameObject.Find(name);
+            if (active != null)
+            {
+                _namedTransformCache[name] = active.transform;
+                return active.transform;
+            }
+
+            // Also find inactive objects reliably (e.g. after SetActive(false)).
+            // Allocates — only hit on first miss after cache invalidation.
             Transform[] all = Resources.FindObjectsOfTypeAll<Transform>();
             for (int i = 0; i < all.Length; i++)
             {
                 Transform t = all[i];
                 if (t != null && t.name == name && t.gameObject.scene.IsValid())
                 {
+                    _namedTransformCache[name] = t;
                     return t;
                 }
             }

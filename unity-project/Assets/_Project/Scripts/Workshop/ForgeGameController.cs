@@ -90,6 +90,9 @@ namespace ForgeTax.Workshop
         public float proximityInteractRadius = 2.8f;
 
         private readonly List<WorkshopInteractable> _allInteractables = new List<WorkshopInteractable>(24);
+        private readonly Dictionary<int, WorkshopInteractable> _interactableByColliderId = new Dictionary<int, WorkshopInteractable>(64);
+        private readonly RaycastHit[] _rayHitBuffer = new RaycastHit[8];
+        private Camera _cachedViewCam;
         private bool _hammerHeld;
         private bool _holdFromSpace;
         private bool _holdFromUiButton;
@@ -111,6 +114,7 @@ namespace ForgeTax.Workshop
         private const float SaveDebounceInterval = 1.5f;
         private float _postFrenzyLockoutTimer;
         private int _frenzyWarningStage;
+        private bool _onboardingVisualsCleared = true;
 
         private void Awake()
         {
@@ -603,11 +607,45 @@ namespace ForgeTax.Workshop
         private void CacheInteractables()
         {
             _allInteractables.Clear();
+            _interactableByColliderId.Clear();
             WorkshopInteractable[] found = FindObjectsOfType<WorkshopInteractable>(true);
             for (int i = 0; i < found.Length; i++)
             {
-                if (found[i] != null) _allInteractables.Add(found[i]);
+                WorkshopInteractable wi = found[i];
+                if (wi == null) continue;
+                _allInteractables.Add(wi);
+                Collider[] cols = wi.GetComponentsInChildren<Collider>(true);
+                for (int c = 0; c < cols.Length; c++)
+                {
+                    Collider col = cols[c];
+                    if (col == null) continue;
+                    _interactableByColliderId[col.GetInstanceID()] = wi;
+                }
             }
+        }
+
+        private Camera GetViewCamera()
+        {
+            if (_cachedViewCam != null) return _cachedViewCam;
+            if (cameraRig != null)
+            {
+                _cachedViewCam = cameraRig.GetComponentInChildren<Camera>(true);
+            }
+            if (_cachedViewCam == null) _cachedViewCam = Camera.main;
+            return _cachedViewCam;
+        }
+
+        private WorkshopInteractable ResolveInteractable(Collider col)
+        {
+            if (col == null) return null;
+            int id = col.GetInstanceID();
+            if (_interactableByColliderId.TryGetValue(id, out WorkshopInteractable cached) && cached != null)
+            {
+                return cached;
+            }
+            WorkshopInteractable wi = col.GetComponentInParent<WorkshopInteractable>();
+            if (wi != null) _interactableByColliderId[id] = wi;
+            return wi;
         }
 
         private void OnDisable()
@@ -905,13 +943,14 @@ namespace ForgeTax.Workshop
 
         private WorkshopInteractable RaycastCenterAim()
         {
-            Camera cam = Camera.main;
+            Camera cam = GetViewCamera();
             if (cam == null) return null;
 
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
-            if (Physics.Raycast(ray, out RaycastHit hit, 5.5f))
+            int hitCount = Physics.RaycastNonAlloc(ray, _rayHitBuffer, 5.5f);
+            if (hitCount > 0)
             {
-                WorkshopInteractable direct = hit.collider.GetComponentInParent<WorkshopInteractable>();
+                WorkshopInteractable direct = ResolveInteractable(_rayHitBuffer[0].collider);
                 if (direct != null && (direct.kind != InteractableKind.StarterRelic || NeedsStarterRelicChoice()))
                     return direct;
             }
@@ -919,7 +958,7 @@ namespace ForgeTax.Workshop
             // Generous SphereCast + FloorSword ray snap so floor swords and the sword rack are effortlessly aimable
             if (Physics.SphereCast(ray, 0.16f, out RaycastHit sphereHit, 5.5f))
             {
-                WorkshopInteractable snapped = sphereHit.collider.GetComponentInParent<WorkshopInteractable>();
+                WorkshopInteractable snapped = ResolveInteractable(sphereHit.collider);
                 if (snapped != null && (snapped.kind == InteractableKind.FloorSword || snapped.kind == InteractableKind.SwordRack))
                 {
                     return snapped;
@@ -1026,23 +1065,34 @@ namespace ForgeTax.Workshop
         {
             int step = minimalHud != null ? minimalHud.GetDay1OnboardingStep(Engine) : 0;
             bool active = step > 0 && !HasBlockingModalOpen();
+            // v28 disables Day-1 beacons; skip the per-frame beacon/arrow work after a one-shot clear.
+            if (!active)
+            {
+                if (_onboardingVisualsCleared) return;
+                EnsureHoverAndBeacon().UpdateOnboardingBeacon(Vector3.zero, false, null);
+                if (minimalHud != null) minimalHud.UpdateEdgeDirectionArrows(false, 0f);
+                _onboardingVisualsCleared = true;
+                return;
+            }
+            _onboardingVisualsCleared = false;
             Vector3 targetPos = ResolveOnboardingTargetWorldPos(step);
-            WorkshopInteractable glowTarget = active ? ResolveOnboardingTargetInteractable(step) : null;
+            WorkshopInteractable glowTarget = ResolveOnboardingTargetInteractable(step);
             EnsureHoverAndBeacon().UpdateOnboardingBeacon(targetPos, active, glowTarget);
             if (minimalHud != null && cameraRig != null)
             {
-                float angle = active ? cameraRig.ComputeHorizontalAngleTo(targetPos) : 0f;
+                float angle = cameraRig.ComputeHorizontalAngleTo(targetPos);
                 minimalHud.UpdateEdgeDirectionArrows(active, angle);
 
                 // Approach hint: once per step when player is within ~2.5m or aiming the target.
-                if (active && glowTarget != null && Camera.main != null)
+                Camera cam = GetViewCamera();
+                if (glowTarget != null && cam != null)
                 {
-                    Vector3 camPos = Camera.main.transform.position;
+                    Vector3 camPos = cam.transform.position;
                     float dist = Vector3.Distance(camPos, targetPos);
                     bool aimed = CurrentAimedInteractable != null && CurrentAimedInteractable == glowTarget;
                     if (dist <= 2.5f || aimed)
                     {
-                        Vector3 sp = Camera.main.WorldToScreenPoint(targetPos + Vector3.up * 0.35f);
+                        Vector3 sp = cam.WorldToScreenPoint(targetPos + Vector3.up * 0.35f);
                         if (sp.z > 0f)
                         {
                             RectTransform canvasRt = minimalHud.transform as RectTransform;
@@ -1126,12 +1176,13 @@ namespace ForgeTax.Workshop
         public bool CanStartTouchHoldAt(Vector2 screenPos)
         {
             if (IsInputLocked || _postFrenzyLockoutTimer > 0f) return false;
-            if (!CanHammerHere() || Camera.main == null) return false;
+            Camera cam = GetViewCamera();
+            if (!CanHammerHere() || cam == null) return false;
             if (cameraRig != null && cameraRig.IsStationFocused) return true;
-            Ray ray = Camera.main.ScreenPointToRay(screenPos);
+            Ray ray = cam.ScreenPointToRay(screenPos);
             if (Physics.Raycast(ray, out RaycastHit hit, 8f))
             {
-                WorkshopInteractable wi = hit.collider.GetComponentInParent<WorkshopInteractable>();
+                WorkshopInteractable wi = ResolveInteractable(hit.collider);
                 if (wi != null) return wi.kind == InteractableKind.Anvil;
                 string n = hit.collider.gameObject.name;
                 if (n.Contains("Anvil") || n.Contains("SwordBlade")) return true;
@@ -1142,7 +1193,8 @@ namespace ForgeTax.Workshop
         public void OnTouchWorldTap(Vector2 screenPos)
         {
             if (IsInputLocked) return;
-            if (HasBlockingModalOpen() || Camera.main == null) return;
+            Camera cam = GetViewCamera();
+            if (HasBlockingModalOpen() || cam == null) return;
 
             // In Anvil focus mode, tapping anywhere on screen strikes the sword directly.
             if (cameraRig != null && cameraRig.IsStationFocused && SwordLocation == SwordCarryLocation.OnAnvil)
@@ -1151,11 +1203,11 @@ namespace ForgeTax.Workshop
                 return;
             }
 
-            Ray ray = Camera.main.ScreenPointToRay(screenPos);
+            Ray ray = cam.ScreenPointToRay(screenPos);
             bool hasDirectHit = Physics.Raycast(ray, out RaycastHit hit, 12f);
             if (hasDirectHit)
             {
-                WorkshopInteractable wi = hit.collider.GetComponentInParent<WorkshopInteractable>();
+                WorkshopInteractable wi = ResolveInteractable(hit.collider);
                 if (wi != null)
                 {
                     InteractWith(wi);
@@ -1174,7 +1226,7 @@ namespace ForgeTax.Workshop
                 }
                 if (Physics.SphereCast(ray, 0.24f, out RaycastHit sphereHit, 10f))
                 {
-                    WorkshopInteractable sphereWi = sphereHit.collider.GetComponentInParent<WorkshopInteractable>();
+                    WorkshopInteractable sphereWi = ResolveInteractable(sphereHit.collider);
                     if (sphereWi != null && sphereWi.kind == InteractableKind.FloorSword)
                     {
                         OnPickUpFloorSword(sphereWi.swordId);
