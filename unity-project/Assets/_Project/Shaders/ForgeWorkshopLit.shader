@@ -14,6 +14,7 @@ Shader "ForgeTax/WorkshopLit"
         _AlbedoGain("Albedo Gain (lifts very dark stylized maps)", Range(0.25,8)) = 1.0
         _AmbientFloor("Ambient Floor", Range(0,0.2)) = 0.015
         _SpecContrast("Spec Contrast", Range(0.5,2.5)) = 1.0
+        _WallBakedLight("Wall Baked Warm Falloff", Range(0,1)) = 0.0
     }
     SubShader
     {
@@ -73,6 +74,7 @@ Shader "ForgeTax/WorkshopLit"
                 half _AlbedoGain;
                 half _AmbientFloor;
                 half _SpecContrast;
+                half _WallBakedLight;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
@@ -179,6 +181,30 @@ Shader "ForgeTax/WorkshopLit"
                     color += EvalLight(addLight, N, V, albedo, _Metallic, smoothness);
                 LIGHT_LOOP_END
                 #endif
+
+                // Baked-style warm pools and corner occlusion for the workshop walls only.
+                // No additional texture samples, shader variants, or realtime lights.
+                if (_WallBakedLight > 0.001h)
+                {
+                    float3 p = IN.positionWS;
+                    float3 d0 = (p - float3(-0.65, 2.75, 4.08)) * float3(0.40, 0.52, 0.32);
+                    float3 d1 = (p - float3( 4.08, 1.55, 2.35)) * float3(0.32, 0.48, 0.43);
+                    float3 d2 = (p - float3(-4.08, 2.55, 0.65)) * float3(0.32, 0.50, 0.40);
+                    float3 d3 = (p - float3(-0.65, 2.55,-4.08)) * float3(0.40, 0.52, 0.32);
+                    float q0 = saturate(1.0 - dot(d0,d0) * 0.30);
+                    float q1 = saturate(1.0 - dot(d1,d1) * 0.30);
+                    float q2 = saturate(1.0 - dot(d2,d2) * 0.30);
+                    float q3 = saturate(1.0 - dot(d3,d3) * 0.30);
+                    half pool = saturate(q0*q0*1.0 + q1*q1*1.0 + q2*q2*0.85 + q3*q3*0.85);
+                    half cornerX = smoothstep(2.65, 4.08, abs(p.x));
+                    half cornerZ = smoothstep(2.65, 4.08, abs(p.z));
+                    half corner = cornerX * cornerZ;
+                    half floorOcc = 1.0h - smoothstep(0.0, 1.0, p.y);
+                    half topOcc = smoothstep(3.15, 4.1, p.y);
+                    half occlusion = (1.0h - 0.65h*corner) * (1.0h - 0.45h*floorOcc) * (1.0h - 0.30h*topOcc);
+                    half3 tint = lerp(half3(0.42h,0.37h,0.34h), half3(1.55h,1.16h,0.78h), pool);
+                    color = lerp(color, color * tint * occlusion, _WallBakedLight);
+                }
 
                 // Emissive for coals / dragon eye / relic cores (HDR-friendly)
                 color += _EmissionColor.rgb;

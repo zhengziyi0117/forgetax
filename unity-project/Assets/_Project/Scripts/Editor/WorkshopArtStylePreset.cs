@@ -378,8 +378,10 @@ namespace ForgeTax.Editor
             Material matSageBay)
         {
             // v22 matte medieval PBR tuning: rough stone/wood zero-glare, forged iron low-gloss, aged brass balanced gain
-            StyleMaterial(matDarkForgeStone, WallStone, "brick", 0.0f, 0.06f, new Vector2(2.8f, 1.6f), 1.35f, 0.65f);
+            StyleMaterial(matDarkForgeStone, WallStone, "brick", 0.0f, 0.06f, new Vector2(2.8f, 1.6f), 1.15f, 0.35f);
             SetGain(matDarkForgeStone, 1.55f);
+            if (matDarkForgeStone != null && matDarkForgeStone.HasProperty("_WallBakedLight"))
+                matDarkForgeStone.SetFloat("_WallBakedLight", 1.0f);
             StyleMaterial(matFloorStone, FloorTile, "slate", 0.0f, 0.06f, new Vector2(4.0f, 4.0f), 1.1f, 0.7f);
             SetGain(matFloorStone, 1.45f);
             StyleMaterial(matCeilingStone, CeilingStone, "brick", 0.0f, 0.05f, new Vector2(2.5f, 2.5f), 1.0f, 0.6f);

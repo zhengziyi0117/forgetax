@@ -105,7 +105,7 @@ Material:
     - _AmbientFloor: 0.045
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
-    - _BumpScale: 1.35
+    - _BumpScale: 1.15
     - _ClearCoatMask: 0
     - _ClearCoatSmoothness: 0
     - _Cull: 2
@@ -123,7 +123,7 @@ Material:
     - _Parallax: 0.005
     - _QueueOffset: 0
     - _ReceiveShadows: 1
-    - _RoughnessMapStrength: 0.65
+    - _RoughnessMapStrength: 0.35
     - _Smoothness: 0.06
     - _SmoothnessTextureChannel: 0
     - _SpecContrast: 0.8
@@ -131,6 +131,7 @@ Material:
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1
     - _Surface: 0
+    - _WallBakedLight: 1
     - _WorkflowMode: 1
     - _ZWrite: 1
     m_Colors:
