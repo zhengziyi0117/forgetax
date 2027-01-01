@@ -23,12 +23,24 @@ namespace ForgeTax.Editor
             return fallback;
         }
 
-        private static void SetupDay1Vending(out ForgeGameController ctrl, out VendingMachineStation vending)
+        private static void SetupVendingForDay(int day, out ForgeGameController ctrl, out VendingMachineStation vending, out ForgeEngine engine)
         {
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
             ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>();
-            var engine = new ForgeEngine();
-            engine.StartNewRun(); // Day 1 fresh run
+            engine = new ForgeEngine();
+            engine.StartNewRun();
+            if (day >= 2)
+            {
+                engine.State.Day = day;
+                // Trigger Day 2 shop roll by advancing/re-rolling via SelectStarterRelic if choices exist, else RollShop via reroll
+                if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
+                    engine.SelectStarterRelic(engine.State.StarterRelicChoices[0]);
+                else
+                {
+                    engine.State.Gold = 10000;
+                    /* StarterRelicChoices always populated on StartNewRun */
+                }
+            }
             ctrl.InitializeForProbe(engine);
             vending = ctrl.vendingMachineStation != null
                 ? ctrl.vendingMachineStation
@@ -39,46 +51,24 @@ namespace ForgeTax.Editor
 
         public static void CaptureScreenshots()
         {
-            string outDir = GetArg("-shotOut", WorkshopGameplayProbe.ResolveProbeOutDir("u15_shots"));
-            string prefix = GetArg("-shotPrefix", "vending");
+            string outDir = GetArg("-shotOut", WorkshopGameplayProbe.ResolveProbeOutDir("u15_shots_v2"));
             Directory.CreateDirectory(outDir);
 
-            SetupDay1Vending(out _, out var vending);
+            // Capture Day 1 (empty) and Day 2 (stocked) at both 20:9 (1600x720) and 19.5:9 (1560x720)
+            CaptureForDay(1, outDir, "day1_empty");
+            CaptureForDay(2, outDir, "day2_stocked");
+        }
+
+        private static void CaptureForDay(int day, string outDir, string prefix)
+        {
+            SetupVendingForDay(day, out _, out var vending, out _);
             if (vending == null) throw new Exception("VendingMachineStation not found");
             Transform vm = vending.transform.Find("VendingMachine") ?? GameObject.Find("VendingMachine")?.transform;
             if (vm == null) throw new Exception("VendingMachine root not found");
 
-            // Dump geometry bounds of key vending children for exact layout diagnostics
-            var geomSb = new StringBuilder();
-            geomSb.AppendLine($"VendingMachine worldPos={vm.position} rot={vm.eulerAngles} forward={vm.forward}");
-            foreach (Transform t in vm.GetComponentsInChildren<Transform>(true))
-            {
-                if (t == vm) continue;
-                var r = t.GetComponent<Renderer>();
-                if (r != null && (t.name.Contains("Vending") || t.name.Contains("Bay") || t.name.Contains("Refresh") || t.name.Contains("Insert") || t.name.Contains("Glass")))
-                {
-                    Bounds wb = r.bounds;
-                    Vector3 lMin = vm.InverseTransformPoint(wb.min);
-                    Vector3 lMax = vm.InverseTransformPoint(wb.max);
-                    geomSb.AppendLine($"  R {t.name} active={t.gameObject.activeInHierarchy} lPos={t.localPosition} lMin={lMin} lMax={lMax} mat={r.sharedMaterial?.name}");
-                }
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                var bay = vending.GetBayModelRoot(i);
-                int rCount = bay != null ? bay.GetComponentsInChildren<Renderer>(true).Length : 0;
-                geomSb.AppendLine($"  Bay[{i}] active={bay?.activeInHierarchy} childCount={bay?.transform.childCount} renderers={rCount} lPos={bay?.transform.localPosition}");
-            }
-            File.WriteAllText(Path.Combine(outDir, $"{prefix}_geom.txt"), geomSb.ToString());
-            Debug.Log(geomSb.ToString());
-
-            // Hide screen-space HUD overlays so the 3D vending machine is completely unobstructed
             foreach (var c in UnityEngine.Object.FindObjectsOfType<Canvas>())
-            {
                 if (c.renderMode != RenderMode.WorldSpace) c.enabled = false;
-            }
 
-            // Camera directly in front of VendingMachine (+Z in VendingMachine local space faces workshop center)
             Vector3 lookTarget = vm.TransformPoint(new Vector3(0f, 1.18f, 0.30f));
             Vector3 camPos = vm.TransformPoint(new Vector3(0f, 1.24f, 3.05f));
 
@@ -96,7 +86,7 @@ namespace ForgeTax.Editor
             RenderToPng(cam, 1560, 720, Path.Combine(outDir, $"{prefix}_195x9_1560x720.png"));
 
             UnityEngine.Object.DestroyImmediate(camGo);
-            Debug.Log($"[U15VendingMachineProbe] Captured screenshots prefix={prefix} in {outDir}");
+            Debug.Log($"[U15VendingMachineProbe] Captured Day {day} screenshots prefix={prefix} in {outDir}");
         }
 
         private static void RenderToPng(Camera cam, int w, int h, string path)
@@ -117,6 +107,14 @@ namespace ForgeTax.Editor
             UnityEngine.Object.DestroyImmediate(rt);
         }
 
+        private static Transform FindDeep(Transform root, string name)
+        {
+            if (root == null) return null;
+            foreach (var tf in root.GetComponentsInChildren<Transform>(true))
+                if (tf.name == name) return tf;
+            return null;
+        }
+
         public static (int passed, int failed, List<string> lines) RunChecks(VendingMachineStation existingVending = null, ForgeEngine existingEngine = null)
         {
             int passed = 0, failed = 0;
@@ -127,79 +125,109 @@ namespace ForgeTax.Editor
                 else { failed++; lines.Add($"[FAIL] {msg}"); }
             }
 
-            VendingMachineStation vending = existingVending;
-            ForgeEngine engine = existingEngine;
-            if (vending == null || engine == null)
+            // When running standalone, verify BOTH Day 1 (empty) and Day 2 (stocked)
+            if (existingVending == null || existingEngine == null)
             {
-                SetupDay1Vending(out var ctrl, out vending);
-                engine = ctrl.Engine;
+                SetupVendingForDay(1, out _, out var d1Vending, out var d1Engine);
+                Transform d1Vm = d1Vending != null ? (d1Vending.transform.Find("VendingMachine") ?? GameObject.Find("VendingMachine")?.transform) : null;
+                int d1Shop = d1Engine.State.ShopRelics != null ? d1Engine.State.ShopRelics.Count : 0;
+                int d1Models = 0, d1DimmedPlaques = 0;
+                Transform d1Show = d1Vm != null ? d1Vm.Find("VendingShowcase_v25") : null;
+                for (int b = 0; b < VendingMachineStation.PhysicalBayCount; b++)
+                {
+                    var br = d1Vending.GetBayModelRoot(b);
+                    if (br != null && br.activeInHierarchy && br.GetComponentsInChildren<Renderer>(true).Length > 0) d1Models++;
+                    var pq = d1Show != null ? d1Show.Find($"BayPlaque_{b}") : null;
+                    var ic = pq != null ? pq.Find("SwordIcon") : null;
+                    var pr = pq != null ? pq.Find("Price")?.GetComponent<Text>() : null;
+                    if (pq != null && pq.gameObject.activeInHierarchy && (ic == null || !ic.gameObject.activeSelf) && (pr == null || string.IsNullOrEmpty(pr.text)))
+                        d1DimmedPlaques++;
+                }
+                Check(d1Shop == 0 && d1Models == 0 && d1DimmedPlaques == 3,
+                    $"u15: Day 1 vending is empty with 3 dimmed dark plaques and 0 placeholder models (shop={d1Shop}, models={d1Models}, dimmedPlaques={d1DimmedPlaques}/3)");
+
+                SetupVendingForDay(2, out var ctrl, out existingVending, out existingEngine);
             }
             else
             {
-                vending.Refresh(engine);
+                existingVending.Refresh(existingEngine);
                 Canvas.ForceUpdateCanvases();
             }
 
-            Transform vm = vending != null ? (vending.transform.Find("VendingMachine") ?? GameObject.Find("VendingMachine")?.transform) : null;
-            Check(vending != null && vm != null, "u15: VendingMachineStation and VendingMachine root exist");
-            if (vending == null || vm == null) return (passed, failed, lines);
+            Transform vm = existingVending != null ? (existingVending.transform.Find("VendingMachine") ?? GameObject.Find("VendingMachine")?.transform) : null;
+            Check(existingVending != null && vm != null, "u15: VendingMachineStation and VendingMachine root exist");
+            if (existingVending == null || vm == null) return (passed, failed, lines);
 
-            // 1. All 3 cases hold visible 3D relic models on Day 1 (when standalone / unbought)
-            int stockedWith3D = 0;
-            int visibleBaysExpected = 0;
-            int shopCount = engine.State.ShopRelics != null ? engine.State.ShopRelics.Count : 0;
+            // 1. Day 2+ stocked cases render 3D relic models
+            int stockedWith3D = 0, expectedVisible = 0;
+            int shopCount = existingEngine.State.ShopRelics != null ? existingEngine.State.ShopRelics.Count : 0;
             for (int b = 0; b < VendingMachineStation.PhysicalBayCount; b++)
             {
-                bool shouldBeVisible = b < shopCount && !engine.State.ShopRelics[b].Bought;
-                if (shouldBeVisible) visibleBaysExpected++;
-                GameObject bayRoot = vending.GetBayModelRoot(b);
-                if (bayRoot != null && bayRoot.activeInHierarchy && bayRoot.GetComponentsInChildren<Renderer>(true).Length > 0)
-                    stockedWith3D++;
+                bool vis = b < shopCount && !existingEngine.State.ShopRelics[b].Bought;
+                if (vis) expectedVisible++;
+                var br = existingVending.GetBayModelRoot(b);
+                if (br != null && br.activeInHierarchy && br.GetComponentsInChildren<Renderer>(true).Length > 0) stockedWith3D++;
             }
-            if (existingVending == null)
-                Check(shopCount >= 3 && stockedWith3D == 3, $"u15: Day 1 stocks 3D relic models in all 3 glass cases (shopCount={shopCount}, stocked3D={stockedWith3D}/3)");
-            else
-                Check(stockedWith3D == visibleBaysExpected, $"u15: active unbought vending cases render 3D relic models ({stockedWith3D}/{visibleBaysExpected})");
+            Check(expectedVisible > 0 && stockedWith3D == expectedVisible,
+                $"u15: Day 2+ stocked cases render 3D relic models ({stockedWith3D}/{expectedVisible})");
 
-            // 2. Warm-lit grass-green glass cases (bay top lights + grass-green bay backplate)
-            int bayWarmLights = 0;
+            // 2. Zero extra realtime Point lights added under VendingMachine (faked via emissive/unlit gradient texture)
+            int vendingRealtimeLights = 0;
             foreach (var lt in vm.GetComponentsInChildren<Light>(true))
-                if (lt.enabled && lt.intensity > 0.5f && lt.color.r > 0.8f && lt.color.g > 0.7f) bayWarmLights++;
+                if (lt != null && lt.enabled) vendingRealtimeLights++;
+            Check(vendingRealtimeLights == 0,
+                $"u15: 0 realtime Point lights added under VendingMachine (count={vendingRealtimeLights}; warm light faked via gradient texture)");
+
+            // 3. Light cyan-green semi-transparent glass panes + warm-top gradient bay backplate
+            Transform showcase = vm.Find("VendingShowcase_v25");
+            int glassPanes = 0;
+            for (int b = 0; b < VendingMachineStation.PhysicalBayCount; b++)
+            {
+                Transform g = showcase != null ? showcase.Find($"VendingBayGlass_{b}") : null;
+                var gr = g != null ? g.GetComponent<Renderer>() : null;
+                if (gr != null && gr.sharedMaterial != null)
+                {
+                    Color gc = gr.sharedMaterial.HasProperty("_BaseColor") ? gr.sharedMaterial.GetColor("_BaseColor") : gr.sharedMaterial.color;
+                    if (gc.a > 0.05f && gc.a < 0.65f && gc.g >= gc.r) glassPanes++;
+                }
+            }
             Transform backWall = vm.Find("Vending_SageBayBackWall");
             var backR = backWall != null ? backWall.GetComponent<Renderer>() : null;
-            bool backHasGreenGlow = backR != null && backR.sharedMaterial != null &&
-                (backR.sharedMaterial.mainTexture != null || (backR.sharedMaterial.HasProperty("_BaseColor") && backR.sharedMaterial.GetColor("_BaseColor").g > backR.sharedMaterial.GetColor("_BaseColor").r));
-            Check(bayWarmLights >= 3 && backHasGreenGlow, $"u15: warm-lit grass-green cases (warmLights={bayWarmLights}, greenBack={backHasGreenGlow})");
+            bool hasGradBack = backR != null && backR.sharedMaterial != null && backR.sharedMaterial.mainTexture != null;
+            Check(glassPanes == 3 && hasGradBack,
+                $"u15: 3 light cyan-green semi-transparent glass panes + warm-top gradient backplate (glass={glassPanes}/3, gradBack={hasGradBack})");
 
-            // 3. Each case has a [sword icon] N price tag (procedural Sprite, no missing glyphs)
-            Transform showcase = vm.Find("VendingShowcase_v25");
-            int validPriceTags = 0;
+            // 4. Stocked price tags: red sword icon + WHITE number
+            int validRedWhiteTags = 0;
             for (int b = 0; b < VendingMachineStation.PhysicalBayCount; b++)
             {
+                if (b >= shopCount || existingEngine.State.ShopRelics[b].Bought) continue;
                 Transform plaque = showcase != null ? showcase.Find($"BayPlaque_{b}") : null;
                 var icon = plaque != null ? plaque.Find("SwordIcon")?.GetComponent<Image>() : null;
                 var price = plaque != null ? plaque.Find("Price")?.GetComponent<Text>() : null;
-                if (icon != null && icon.sprite != null && price != null && !string.IsNullOrEmpty(price.text))
-                    validPriceTags++;
+                bool redIcon = icon != null && icon.sprite != null && icon.sprite.texture != null && icon.sprite.texture.name.Contains("Red");
+                bool whiteNum = price != null && !string.IsNullOrEmpty(price.text) && price.color.r > 0.85f && price.color.g > 0.85f && price.color.b > 0.85f;
+                if (redIcon && whiteNum) validRedWhiteTags++;
             }
-            Check(validPriceTags == 3, $"u15: all 3 cases have [sword icon] N price tags ({validPriceTags}/3)");
+            Check(validRedWhiteTags == expectedVisible,
+                $"u15: stocked price tags use red sword icon + white number ({validRedWhiteTags}/{expectedVisible})");
 
-            // 4. Red refresh button has a procedural white double-arrow loop icon
-            Transform refreshIconTf = null; foreach (var tf in vm.GetComponentsInChildren<Transform>(true)) { if (tf.name == "VendingRefreshIcon_U15") { refreshIconTf = tf; break; } }
+            // 5. Red refresh button has procedural white double-arrow loop icon
+            Transform refreshIconTf = FindDeep(vm, "VendingRefreshIcon_U15");
             var refreshIconImg = refreshIconTf != null ? refreshIconTf.Find("LoopIcon")?.GetComponent<Image>() : null;
             Check(refreshIconImg != null && refreshIconImg.sprite != null && refreshIconImg.gameObject.activeInHierarchy,
                 $"u15: red refresh button has procedural white double-arrow loop icon (present={refreshIconImg != null && refreshIconImg.sprite != null})");
 
-            // 5. Lower 00 counter has a procedural sword icon to its left
+            // 6. Lower 00 counter has procedural sword icon to its left
             Transform coinPlaque = showcase != null ? showcase.Find("LowerCoinCounter_v25") : null;
             var counterIcon = coinPlaque != null ? coinPlaque.Find("CounterSwordIcon")?.GetComponent<Image>() : null;
             var counterTxt = coinPlaque != null ? coinPlaque.Find("Counter")?.GetComponent<Text>() : null;
-            bool iconLeftOfCounter = counterIcon != null && counterIcon.sprite != null && counterTxt != null
+            bool iconLeft = counterIcon != null && counterIcon.sprite != null && counterTxt != null
                 && counterIcon.rectTransform.anchoredPosition.x < counterTxt.rectTransform.anchoredPosition.x;
-            Check(iconLeftOfCounter, $"u15: 00 counter has procedural sword icon to its left (icon={counterIcon != null && counterIcon.sprite != null}, iconX={counterIcon?.rectTransform.anchoredPosition.x}, txtX={counterTxt?.rectTransform.anchoredPosition.x})");
+            Check(iconLeft, $"u15: 00 counter has procedural sword icon to its left (icon={counterIcon != null && counterIcon.sprite != null})");
 
-            // 6. 0 Text components under VendingMachineStation with missing ForgeChinese.otf glyphs
-            var texts = vending.GetComponentsInChildren<Text>(true);
+            // 7. 0 Text components with missing glyphs
+            var texts = existingVending.GetComponentsInChildren<Text>(true);
             var missingHits = new List<string>();
             foreach (var tx in texts)
             {
@@ -223,10 +251,10 @@ namespace ForgeTax.Editor
 
         public static void RunAll()
         {
-            string outDir = GetArg("-probeOut", WorkshopGameplayProbe.ResolveProbeOutDir("u15_probe"));
+            string outDir = GetArg("-probeOut", WorkshopGameplayProbe.ResolveProbeOutDir("u15_probe_v2"));
             string outPath = outDir.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
                 ? outDir
-                : Path.Combine(outDir, "u15_probe.txt");
+                : Path.Combine(outDir, "u15_probe_v2.txt");
             string dir = Path.GetDirectoryName(outPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 

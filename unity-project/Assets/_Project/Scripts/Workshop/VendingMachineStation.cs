@@ -369,7 +369,7 @@ namespace ForgeTax.Workshop
                 birt.anchoredPosition = new Vector2(-56f, -9f);
                 birt.sizeDelta = new Vector2(30f, 34f);
                 Image biImg = bayIconGo.AddComponent<Image>();
-                biImg.sprite = GetSwordCoinSprite();
+                biImg.sprite = GetRedSwordCoinSprite();
                 biImg.color = Color.white;
                 biImg.preserveAspect = true;
                 biImg.raycastTarget = false;
@@ -428,18 +428,23 @@ namespace ForgeTax.Workshop
                 new Color(0.08f, 0.06f, 0.05f, 0.90f));
             _lowerRerollPriceText = AddPlaqueText(rerollPlaque.transform, "RerollPrice", "150 G", font, 24, new Color(1.0f, 0.88f, 0.46f), Vector2.zero, new Vector2(170f, 38f));
 
-            // U-15: 3 warm showcase overhead bay lights (one per grass-green glass case, matching ref_03_vending_front)
+            // U-15: 0 realtime Point lights (warm overhead glow is baked into GetBayBackplateMaterial gradient).
+            // Add 3 light cyan-green semi-transparent glass panes across the 3 brass display windows (matches ref_03_vending_front).
+            Material glassMat = GetBayGlassMaterial();
             for (int b = 0; b < PhysicalBayCount; b++)
             {
-                GameObject lightGo = new GameObject($"VendingBayFillLight_{b}");
-                lightGo.transform.SetParent(_showcaseRoot.transform, false);
-                lightGo.transform.localPosition = new Vector3(BayLocalFloorCenters[b].x, 1.92f, 0.28f);
-                Light lt = lightGo.AddComponent<Light>();
-                lt.type = LightType.Point;
-                lt.color = new Color(1.0f, 0.93f, 0.76f);
-                lt.intensity = 2.0f;
-                lt.range = 1.9f;
-                lt.shadows = LightShadows.None;
+                GameObject pane = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                pane.name = $"VendingBayGlass_{b}";
+                pane.transform.SetParent(_showcaseRoot.transform, false);
+                pane.transform.localPosition = new Vector3(BayLocalFloorCenters[b].x, 1.56f, 0.405f);
+                pane.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                pane.transform.localScale = new Vector3(0.68f, 0.84f, 1f);
+                Collider gc = pane.GetComponent<Collider>();
+                if (gc != null) gc.enabled = false;
+                Renderer gr = pane.GetComponent<Renderer>();
+                gr.sharedMaterial = glassMat;
+                gr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                gr.receiveShadows = false;
             }
 
             _showcaseBuilt = true;
@@ -576,14 +581,19 @@ namespace ForgeTax.Workshop
 
             Transform anchor = _bayModelAnchors[bayIndex];
             GameObject plaqueRoot = _bayPlaqueRoots[bayIndex];
+            Transform bayIconTf = plaqueRoot != null ? plaqueRoot.transform.Find("SwordIcon") : null;
             if (slot == null)
             {
                 _bayLoadedRelicIds[bayIndex] = null;
                 ClearChildren(anchor);
                 if (anchor != null) anchor.gameObject.SetActive(false);
-                if (plaqueRoot != null) plaqueRoot.SetActive(false);
+                if (plaqueRoot != null) plaqueRoot.SetActive(true);
+                if (bayIconTf != null) bayIconTf.gameObject.SetActive(false);
+                if (_bayPlaqueNameTexts[bayIndex] != null) _bayPlaqueNameTexts[bayIndex].text = string.Empty;
+                if (_bayPlaquePriceTexts[bayIndex] != null) _bayPlaquePriceTexts[bayIndex].text = string.Empty;
                 return;
             }
+            if (bayIconTf != null) bayIconTf.gameObject.SetActive(!slot.Bought);
 
             RelicDef def = ForgeData.GetRelic(slot.RelicId);
             if (def == null)
@@ -610,7 +620,7 @@ namespace ForgeTax.Workshop
             if (_bayPlaquePriceTexts[bayIndex] != null)
             {
                 _bayPlaquePriceTexts[bayIndex].text = def.CostSwords.ToString();
-                _bayPlaquePriceTexts[bayIndex].color = currentCoins >= def.CostSwords ? PriceAffordableColor : PriceShortColor;
+                _bayPlaquePriceTexts[bayIndex].color = new Color(0.97f, 0.97f, 0.96f, 1f);
             }
 
             if (anchor == null) return;
@@ -635,6 +645,8 @@ namespace ForgeTax.Workshop
         }
 
         private static Material _bayBackplateMat;
+        private static Material _bayGlassMat;
+        private static Sprite _redSwordCoinSprite;
         private static Sprite _swordCoinSprite;
         private static Sprite _refreshLoopSprite;
 
@@ -648,9 +660,9 @@ namespace ForgeTax.Workshop
             tex.wrapMode = TextureWrapMode.Clamp;
             tex.filterMode = FilterMode.Bilinear;
             Color[] px = new Color[W * H];
-            Color deepGreen = new Color(0.11f, 0.22f, 0.16f, 1f);
-            Color midGreen = new Color(0.19f, 0.36f, 0.26f, 1f);
-            Color warmGlow = new Color(0.86f, 0.84f, 0.56f, 1f);
+            Color deepGreen = new Color(0.13f, 0.22f, 0.20f, 1f);
+            Color midGreen = new Color(0.24f, 0.37f, 0.33f, 1f);
+            Color warmGlow = new Color(0.96f, 0.92f, 0.66f, 1f);
             Color panelRim = new Color(0.08f, 0.16f, 0.12f, 1f);
             for (int y = 0; y < H; y++)
             {
@@ -683,6 +695,90 @@ namespace ForgeTax.Workshop
             if (_bayBackplateMat.HasProperty("_BaseColor")) _bayBackplateMat.SetColor("_BaseColor", Color.white);
             if (_bayBackplateMat.HasProperty("_Color")) _bayBackplateMat.SetColor("_Color", Color.white);
             return _bayBackplateMat;
+        }
+
+        private static Material GetBayGlassMaterial()
+        {
+            if (_bayGlassMat != null) return _bayGlassMat;
+            const int S = 64;
+            Texture2D tex = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            tex.name = "VendingBayGlass_U15_Tex";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] px = new Color[S * S];
+            for (int y = 0; y < S; y++)
+            {
+                float v = y / (float)(S - 1);
+                for (int x = 0; x < S; x++)
+                {
+                    float u = x / (float)(S - 1);
+                    // Light cyan-green semi-transparent glass with subtle top-edge warm glint & diagonal sheen
+                    float diag = Mathf.Clamp01(1f - Mathf.Abs((u * 0.85f + v * 0.45f) - 0.72f) * 5.0f) * 0.09f;
+                    float topRim = Mathf.Pow(v, 5f) * 0.14f;
+                    float alpha = Mathf.Clamp01(0.14f + diag + topRim);
+                    Color c = Color.Lerp(new Color(0.54f, 0.82f, 0.76f, alpha), new Color(0.98f, 0.95f, 0.78f, alpha), topRim * 4f);
+                    px[y * S + x] = c;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply(false, false);
+            Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            _bayGlassMat = new Material(sh) { name = "Mat_VendingBayGlass_U15" };
+            if (_bayGlassMat.HasProperty("_MainTex")) _bayGlassMat.SetTexture("_MainTex", tex);
+            if (_bayGlassMat.HasProperty("_BaseMap")) _bayGlassMat.SetTexture("_BaseMap", tex);
+            Color tint = new Color(0.76f, 0.96f, 0.90f, 0.28f);
+            if (_bayGlassMat.HasProperty("_BaseColor")) _bayGlassMat.SetColor("_BaseColor", tint);
+            if (_bayGlassMat.HasProperty("_Color")) _bayGlassMat.SetColor("_Color", tint);
+            return _bayGlassMat;
+        }
+
+        private static Sprite GetRedSwordCoinSprite()
+        {
+            if (_redSwordCoinSprite != null) return _redSwordCoinSprite;
+            const int S = 64;
+            Texture2D tex = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            tex.name = "VendingRedSwordIcon_U15_Tex";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 blade = new Color32(236, 76, 56, 255);
+            Color32 guard = new Color32(198, 52, 42, 255);
+            Color32[] px = new Color32[S * S];
+            float cx = (S - 1) * 0.5f;
+            for (int y = 0; y < S; y++)
+            {
+                for (int x = 0; x < S; x++)
+                {
+                    float dx = Mathf.Abs(x - cx);
+                    Color32 col = clear;
+                    if (y >= 48 && y <= 58)
+                    {
+                        float t = (y - 48f) / 10f;
+                        if (dx <= Mathf.Lerp(4.2f, 0.6f, t)) col = blade;
+                    }
+                    else if (y >= 20 && y < 48)
+                    {
+                        if (dx <= 4.2f) col = blade;
+                    }
+                    else if (y >= 15 && y < 20)
+                    {
+                        if (dx <= 13.5f) col = guard;
+                    }
+                    else if (y >= 7 && y < 15)
+                    {
+                        if (dx <= 3.0f) col = guard;
+                    }
+                    else if (y >= 4 && y < 7)
+                    {
+                        if (dx <= 5.0f) col = guard;
+                    }
+                    px[y * S + x] = col;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            _redSwordCoinSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), S);
+            return _redSwordCoinSprite;
         }
 
         private static Sprite GetSwordCoinSprite()

@@ -461,8 +461,7 @@ namespace ForgeTax.Core
                 if (!r.IsOriginal) continue;
                 if (r.UnlockKind == RelicUnlockKind.Fusion) continue;
                 if (r.Id == "dawn_restored_holy_sword") continue;
-                int effectiveShopDay = Math.Max(State.Day, 2);
-                if (r.UnlockDay > effectiveShopDay) continue;
+                if (r.UnlockDay > State.Day) continue;
                 if (!IsMetaRelicUnlocked(r)) continue;
                 if (r.Id == "dragons_pardon" && State.DragonRage < ForgeData.MaxDragonRage - 1) continue;
                 pool.Add(r);
@@ -598,8 +597,6 @@ namespace ForgeTax.Core
         private void RollRelicShop()
         {
             var exclude = new HashSet<string>(State.Relics);
-            if (State.StarterRelicChoices != null)
-                for (int i = 0; i < State.StarterRelicChoices.Count; i++) exclude.Add(State.StarterRelicChoices[i]);
             var ids = PickRandomRelics(3, exclude);
             State.ShopRelics.Clear();
             for (int i = 0; i < ids.Count; i++)
