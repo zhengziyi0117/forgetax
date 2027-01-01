@@ -564,6 +564,8 @@ namespace ForgeTax.Editor
             RunV25kCombViewChecks(ctrl, camRig);
             RunV25lCombMaterialChecks(ctrl, camRig);
 
+            RunP1AnvilGeometryProbe();
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
         }
@@ -2947,6 +2949,82 @@ namespace ForgeTax.Editor
 
             int matsAfter = Resources.FindObjectsOfTypeAll<Material>().Length;
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
+        }
+
+        [MenuItem("ForgeTax/Run P1 Anvil Horn & Base Geometry Probe")]
+        public static void RunP1AnvilProbeCli()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            _pass = _fail = 0;
+            Log.Length = 0;
+            RunP1AnvilGeometryProbe();
+            string summary = $"[P1 Anvil Probe] SUMMARY: {_pass} passed, {_fail} failed";
+            Log.AppendLine(summary);
+            Debug.Log(summary);
+            Directory.CreateDirectory("/workspace/forgetax-fix/p1-anvil-evidence");
+            File.WriteAllText("/workspace/forgetax-fix/p1-anvil-evidence/p1_anvil_probe.log", Log.ToString());
+            if (_fail > 0) throw new Exception(summary);
+        }
+
+        private static void RunP1AnvilGeometryProbe()
+        {
+            GameObject anvilRoot = GameObject.Find("Anvil");
+            Check(anvilRoot != null, "p1-anvil: Anvil root exists in WorkshopMain");
+            if (anvilRoot == null) return;
+
+            MeshFilter bodyMf = null, stumpMf = null, bandsMf = null;
+            foreach (var mf in anvilRoot.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                string n = mf.gameObject.name.ToLowerInvariant();
+                if (n == "anvil_body") bodyMf = mf;
+                else if (n == "stump") stumpMf = mf;
+                else if (n == "stump_bands") bandsMf = mf;
+            }
+            Check(bodyMf != null && stumpMf != null && bandsMf != null,
+                $"p1-anvil: Anvil.obj submeshes present (body={bodyMf != null}, stump={stumpMf != null}, bands={bandsMf != null})");
+
+            if (bodyMf != null)
+            {
+                var verts = bodyMf.sharedMesh.vertices;
+                float minX = float.MaxValue, maxX = float.MinValue;
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    Vector3 wp = bodyMf.transform.TransformPoint(verts[i]);
+                    float lx = wp.x - anvilRoot.transform.position.x;
+                    if (wp.y >= 0.80f)
+                    {
+                        if (lx < minX) minX = lx;
+                        if (lx > maxX) maxX = lx;
+                    }
+                }
+                Check(maxX > 0.85f && maxX > Math.Abs(minX) + 0.15f,
+                    $"p1-anvil: horn points RIGHT (+X) relative to player view (minX={minX:F3}, maxX={maxX:F3})");
+            }
+
+            int CheckWinding(MeshFilter mf, string label)
+            {
+                if (mf == null || mf.sharedMesh == null) return -1;
+                var m = mf.sharedMesh;
+                var vs = m.vertices;
+                var ns = m.normals;
+                var tris = m.triangles;
+                int inverted = 0;
+                for (int i = 0; i + 2 < tris.Length; i += 3)
+                {
+                    Vector3 a = vs[tris[i]], b = vs[tris[i + 1]], c = vs[tris[i + 2]];
+                    Vector3 gn = Vector3.Cross(b - a, c - a);
+                    if (gn.sqrMagnitude < 1e-12f) continue;
+                    Vector3 vn = ns[tris[i]];
+                    if (Vector3.Dot(gn, vn) < 0f) inverted++;
+                }
+                Check(inverted == 0, $"p1-anvil: {label} has 0 inverted triangles (inverted={inverted}, total={tris.Length / 3})");
+                return inverted;
+            }
+
+            CheckWinding(stumpMf, "stump");
+            CheckWinding(bandsMf, "stump_bands");
+            CheckWinding(bodyMf, "anvil_body");
         }
 
         private static void Finish()
