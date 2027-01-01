@@ -273,9 +273,179 @@ namespace ForgeTax.Workshop
                 }
             }
 
+            // U-12: restyle all shelf pads to dark charcoal felt/stone & hang forged iron chain (no shelf position changes)
+            ApplyDarkCharcoalPads();
+            EnsureHangingIronChain();
+
             Transform lots = transform.Find("DrawLotsChart_Canvas");
             _shelfPolishDone = post != null || lots != null;
             UpdateLotteryChart(null);
+        }
+
+        private static Material _sDarkCharcoalPadMat;
+        private static Texture2D _sDarkCharcoalPadTex;
+        private static Material _sHangingChainIronMat;
+        private static Mesh _sHangingChainMesh;
+
+        private static Material GetDarkCharcoalPadMaterial()
+        {
+            if (_sDarkCharcoalPadMat != null) return _sDarkCharcoalPadMat;
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            _sDarkCharcoalPadMat = new Material(sh);
+            _sDarkCharcoalPadMat.name = "U12_DarkCharcoalFeltPad_Mat";
+            Color charcoal = new Color(0.145f, 0.140f, 0.135f, 1f);
+            if (_sDarkCharcoalPadMat.HasProperty("_BaseColor")) _sDarkCharcoalPadMat.SetColor("_BaseColor", charcoal);
+            _sDarkCharcoalPadMat.color = charcoal;
+            if (_sDarkCharcoalPadMat.HasProperty("_Metallic")) _sDarkCharcoalPadMat.SetFloat("_Metallic", 0.02f);
+            if (_sDarkCharcoalPadMat.HasProperty("_Smoothness")) _sDarkCharcoalPadMat.SetFloat("_Smoothness", 0.14f);
+
+            // Subtle 64x64 fine-grain matte felt/slate texture (no grid-brick lines)
+            if (_sDarkCharcoalPadTex == null)
+            {
+                _sDarkCharcoalPadTex = new Texture2D(64, 64, TextureFormat.RGBA32, false);
+                _sDarkCharcoalPadTex.name = "U12_DarkCharcoalFelt_Tex";
+                _sDarkCharcoalPadTex.wrapMode = TextureWrapMode.Repeat;
+                Color32[] px = new Color32[64 * 64];
+                for (int y = 0; y < 64; y++)
+                {
+                    for (int x = 0; x < 64; x++)
+                    {
+                        uint h = (uint)(x * 374761393 + y * 668265263);
+                        h = (h ^ (h >> 13)) * 1274126177u;
+                        float n = ((h ^ (h >> 16)) & 255) / 255f;
+                        byte v = (byte)Mathf.RoundToInt(212f + (n - 0.5f) * 32f);
+                        px[y * 64 + x] = new Color32(v, (byte)(v - 2), (byte)(v - 4), 255);
+                    }
+                }
+                _sDarkCharcoalPadTex.SetPixels32(px);
+                _sDarkCharcoalPadTex.Apply(false, true);
+            }
+            if (_sDarkCharcoalPadMat.HasProperty("_BaseMap")) _sDarkCharcoalPadMat.SetTexture("_BaseMap", _sDarkCharcoalPadTex);
+            _sDarkCharcoalPadMat.mainTexture = _sDarkCharcoalPadTex;
+            return _sDarkCharcoalPadMat;
+        }
+
+        private void ApplyDarkCharcoalPads()
+        {
+            Material padMat = GetDarkCharcoalPadMaterial();
+            foreach (Renderer r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string n = r.gameObject.name;
+                if (n.StartsWith("RelicPad_T") || n.StartsWith("EquippedTopPad_") || n.StartsWith("StarterRelicPad_") || n == "CreditShelf_Pad")
+                {
+                    r.sharedMaterial = padMat;
+                }
+            }
+        }
+
+        private static Material GetHangingChainIronMaterial()
+        {
+            if (_sHangingChainIronMat != null) return _sHangingChainIronMat;
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            _sHangingChainIronMat = new Material(sh);
+            _sHangingChainIronMat.name = "U12_HangingIronChain_Mat";
+            Color iron = new Color(0.165f, 0.160f, 0.158f, 1f);
+            if (_sHangingChainIronMat.HasProperty("_BaseColor")) _sHangingChainIronMat.SetColor("_BaseColor", iron);
+            _sHangingChainIronMat.color = iron;
+            if (_sHangingChainIronMat.HasProperty("_Metallic")) _sHangingChainIronMat.SetFloat("_Metallic", 0.58f);
+            if (_sHangingChainIronMat.HasProperty("_Smoothness")) _sHangingChainIronMat.SetFloat("_Smoothness", 0.30f);
+            return _sHangingChainIronMat;
+        }
+
+        private static Mesh GetOrCreateHangingChainMesh()
+        {
+            if (_sHangingChainMesh != null) return _sHangingChainMesh;
+            const int linkCount = 12;
+            const int ringSegs = 12;
+            const int tubeSegs = 6;
+            const float linkRx = 0.032f;
+            const float linkRy = 0.056f;
+            const float tubeR = 0.0115f;
+            const float linkStepY = 0.088f;
+
+            var verts = new System.Collections.Generic.List<Vector3>(linkCount * ringSegs * tubeSegs);
+            var norms = new System.Collections.Generic.List<Vector3>(linkCount * ringSegs * tubeSegs);
+            var tris = new System.Collections.Generic.List<int>(linkCount * ringSegs * tubeSegs * 6);
+
+            for (int li = 0; li < linkCount; li++)
+            {
+                int baseV = verts.Count;
+                float cy = -li * linkStepY;
+                bool rot90 = (li & 1) == 1;
+
+                for (int i = 0; i < ringSegs; i++)
+                {
+                    float a = 2f * Mathf.PI * i / ringSegs;
+                    float ca = Mathf.Cos(a);
+                    float sa = Mathf.Sin(a);
+                    // Oval center point & outward radial unit normal in link plane
+                    float ox = linkRx * ca;
+                    float oy = linkRy * sa;
+                    Vector2 out2 = new Vector2(ca / linkRx, sa / linkRy).normalized;
+
+                    for (int j = 0; j < tubeSegs; j++)
+                    {
+                        float b = 2f * Mathf.PI * j / tubeSegs;
+                        float cb = Mathf.Cos(b);
+                        float sb = Mathf.Sin(b);
+
+                        float lx = ox + out2.x * tubeR * cb;
+                        float ly = cy + oy + out2.y * tubeR * cb;
+                        float lz = tubeR * sb;
+
+                        float nx = out2.x * cb;
+                        float ny = out2.y * cb;
+                        float nz = sb;
+
+                        if (rot90)
+                        {
+                            float tmpX = lx; lx = -lz; lz = tmpX;
+                            float tmpN = nx; nx = -nz; nz = tmpN;
+                        }
+                        verts.Add(new Vector3(lx, ly, lz));
+                        norms.Add(new Vector3(nx, ny, nz).normalized);
+                    }
+                }
+
+                for (int i = 0; i < ringSegs; i++)
+                {
+                    int inx = (i + 1) % ringSegs;
+                    for (int j = 0; j < tubeSegs; j++)
+                    {
+                        int jnx = (j + 1) % tubeSegs;
+                        int a00 = baseV + i * tubeSegs + j;
+                        int a01 = baseV + i * tubeSegs + jnx;
+                        int a10 = baseV + inx * tubeSegs + j;
+                        int a11 = baseV + inx * tubeSegs + jnx;
+                        tris.Add(a00); tris.Add(a10); tris.Add(a11);
+                        tris.Add(a00); tris.Add(a11); tris.Add(a01);
+                    }
+                }
+            }
+
+            _sHangingChainMesh = new Mesh { name = "U12_HangingIronChain_Mesh" };
+            _sHangingChainMesh.SetVertices(verts);
+            _sHangingChainMesh.SetNormals(norms);
+            _sHangingChainMesh.SetTriangles(tris, 0);
+            _sHangingChainMesh.RecalculateBounds();
+            return _sHangingChainMesh;
+        }
+
+        private void EnsureHangingIronChain()
+        {
+            Transform existing = transform.Find("RelicShelf_HangingChain_U12");
+            if (existing != null) return;
+            GameObject chainGo = new GameObject("RelicShelf_HangingChain_U12");
+            chainGo.transform.SetParent(transform, false);
+            // Hangs from ceiling beam in front of upper-right of 抽签表 (local -Z faces east into room)
+            chainGo.transform.localPosition = new Vector3(0.62f, 3.12f, -0.05f);
+            chainGo.transform.localRotation = Quaternion.identity;
+            MeshFilter mf = chainGo.AddComponent<MeshFilter>();
+            mf.sharedMesh = GetOrCreateHangingChainMesh();
+            MeshRenderer mr = chainGo.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = GetHangingChainIronMaterial();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
 
@@ -524,7 +694,7 @@ namespace ForgeTax.Workshop
             _equippedShelfRoot.transform.SetParent(transform, false);
 
             // Reuse exact shared stone & wood materials already on the shelf so zero materials are leaked.
-            Material stoneMat = FindSharedMatOnChild("RelicPad_T0_S3") ?? RelicModelLibrary.GetSharedPartMaterial("stone");
+            Material stoneMat = GetDarkCharcoalPadMaterial();
             Material woodMat = FindSharedMatOnChild("RelicShelf_TopPlank") ?? RelicModelLibrary.GetSharedPartMaterial("wood");
 
             // Persistent stone pads for top slots 0..2 (WorkshopSceneBuilder skipped them because starter pedestals had their own).

@@ -1,18 +1,13 @@
+# Sculpted ForgeTax U-12 Undertaker's Chalice materials
 newmtl gold
-Kd 0.950 0.780 0.300
-Ka 0.1 0.1 0.1
-Ks 0.3 0.3 0.3
-Ns 40
-
+Kd 0.680 0.500 0.210
+Ks 0.550 0.460 0.280
+Ns 64.0
 newmtl brass
-Kd 0.850 0.660 0.260
-Ka 0.1 0.1 0.1
-Ks 0.3 0.3 0.3
-Ns 40
-
+Kd 0.420 0.300 0.145
+Ks 0.400 0.320 0.200
+Ns 48.0
 newmtl gem
-Kd 0.850 0.180 0.220
-Ka 0.1 0.1 0.1
-Ks 0.3 0.3 0.3
-Ns 40
-
+Kd 0.360 0.035 0.055
+Ks 0.600 0.250 0.280
+Ns 96.0
