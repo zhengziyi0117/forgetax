@@ -703,8 +703,8 @@ namespace ForgeTax.Editor
 
         private static DiegeticCalendarBoard BuildCalendarBoard(Transform parent, Font font)
         {
-            // Single handwritten parchment month-page for the 24-day contract (matches docs/original_refs/ref_01_anvil.jpg)
-            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-2.42f, 2.24f, 4.02f), Vector3.zero, new Vector2(740, 520), 0.00192f);
+            // Full-month handwritten parchment page (matches docs/original_refs/ref_01_anvil.jpg & ugc_01.jpg)
+            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-2.42f, 2.24f, 4.02f), Vector3.zero, new Vector2(740, 580), 0.00192f);
 
             DiegeticCalendarBoard cal = canvasObj.AddComponent<DiegeticCalendarBoard>();
             PopulateCalendarBoardCanvas(canvasObj, cal, font);
@@ -714,9 +714,9 @@ namespace ForgeTax.Editor
         public static void PopulateCalendarBoardCanvas(GameObject canvasObj, DiegeticCalendarBoard cal, Font font)
         {
             RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
-            if (canvasRt != null) canvasRt.sizeDelta = new Vector2(740, 520);
+            if (canvasRt != null) canvasRt.sizeDelta = new Vector2(740, 580);
 
-            // Single aged parchment paper sheet (NO grid cells, NO colored blocks, NO top header bar)
+            // Single aged parchment paper sheet (NO grid cells, NO colored blocks, NO header bar, NO endless text)
             GameObject paperObj = new GameObject("PaperSheet");
             paperObj.transform.SetParent(canvasObj.transform, false);
             RectTransform paperRt = paperObj.AddComponent<RectTransform>();
@@ -730,100 +730,122 @@ namespace ForgeTax.Editor
             paperImg.raycastTarget = false;
             cal.paperSheetImage = paperImg;
 
-            int totalDays = DiegeticCalendarBoard.TotalCalendarDays; // 24
-            int cols = DiegeticCalendarBoard.CalendarColumns;        // 7
-            cal.dayNumberImages = new Image[totalDays];
-            cal.pastDayCrossImages = new Image[totalDays];
-            cal.merchantVisitIconImages = new Image[totalDays];
-            cal.startCircleImage = null;
+            int cols = DiegeticCalendarBoard.CalendarColumns;   // 7
+            int rows = DiegeticCalendarBoard.CalendarRows;      // 5
+            int maxDays = DiegeticCalendarBoard.MaxMonthDays;   // 31
 
             float startX = -294f;
-            float startY = 178f;
+            float startY = 216f;
             float stepX = 98f;
-            float stepY = 118f;
+            float stepY = 108f;
 
+            Sprite underlineSprite = DiegeticCalendarBoard.GetSlotUnderlineSprite();
             Sprite startCircleSprite = DiegeticCalendarBoard.GetStartCircleSprite();
+            Sprite currentCircleSprite = DiegeticCalendarBoard.GetCurrentDayCircleSprite();
             Sprite crossSprite = DiegeticCalendarBoard.GetRedCrossSprite();
             Sprite scaleSprite = DiegeticCalendarBoard.GetMerchantVisitScaleSprite();
-            Sprite underlineSprite = DiegeticCalendarBoard.GetSlotUnderlineSprite();
 
-            for (int i = 0; i < totalDays; i++)
+            // Faint dashed horizontal underline under all 5 rows x 7 columns (matches ref_01_anvil.jpg & ugc_01.jpg)
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    GameObject dashObj = new GameObject($"RowDash_{r}_{c}");
+                    dashObj.transform.SetParent(canvasObj.transform, false);
+                    RectTransform dashRt = dashObj.AddComponent<RectTransform>();
+                    dashRt.sizeDelta = new Vector2(66, 6);
+                    dashRt.anchoredPosition = new Vector2(startX + c * stepX, startY - r * stepY - 46f);
+                    Image dashImg = dashObj.AddComponent<Image>();
+                    dashImg.sprite = underlineSprite;
+                    dashImg.color = Color.white;
+                    dashImg.raycastTarget = false;
+                }
+            }
+
+            cal.daySlotRoots = new GameObject[maxDays];
+            cal.dayNumberImages = new Image[maxDays];
+            cal.startCircleImages = new Image[maxDays];
+            cal.currentDayCircleImages = new Image[maxDays];
+            cal.pastDayCrossImages = new Image[maxDays];
+            cal.merchantVisitIconImages = new Image[maxDays];
+
+            for (int i = 0; i < maxDays; i++)
             {
                 int col = i % cols;
                 int row = i / cols;
                 int dayNum = i + 1;
-                bool isMerchantVisit = DiegeticCalendarBoard.IsMerchantVisitDay(dayNum);
 
-                // Pure RectTransform slot (NO cell background Image / NO colored block)
+                // Pure RectTransform container (NO cell background Image / NO colored block)
                 GameObject slot = new GameObject("Day_" + dayNum);
                 slot.transform.SetParent(canvasObj.transform, false);
                 RectTransform rt = slot.AddComponent<RectTransform>();
-                rt.sizeDelta = new Vector2(92, 108);
+                rt.sizeDelta = new Vector2(92, 98);
                 rt.anchoredPosition = new Vector2(startX + col * stepX, startY - row * stepY);
+                cal.daySlotRoots[i] = slot;
 
-                // Delicate handwritten horizontal dash under each position (matches ref_01_anvil.jpg)
-                GameObject ulObj = new GameObject("SlotUnderline");
-                ulObj.transform.SetParent(slot.transform, false);
-                RectTransform ulRt = ulObj.AddComponent<RectTransform>();
-                ulRt.sizeDelta = new Vector2(68, 6);
-                ulRt.anchoredPosition = new Vector2(0, -48);
-                Image ulImg = ulObj.AddComponent<Image>();
-                ulImg.sprite = underlineSprite;
-                ulImg.color = Color.white;
-                ulImg.raycastTarget = false;
+                // Handwritten ink number sprite (1..31, WeChat-safe)
+                GameObject numObj = new GameObject("DayNumImg");
+                numObj.transform.SetParent(slot.transform, false);
+                RectTransform numRt = numObj.AddComponent<RectTransform>();
+                numRt.sizeDelta = new Vector2(72, 46);
+                numRt.anchoredPosition = new Vector2(0, 10);
+                float tilt = ((dayNum * 17) % 7 - 3) * 0.65f;
+                numRt.localEulerAngles = new Vector3(0, 0, tilt);
+                Image numImg = numObj.AddComponent<Image>();
+                numImg.sprite = DiegeticCalendarBoard.GetHandwrittenDayNumberSprite(dayNum);
+                numImg.color = Color.white;
+                numImg.raycastTarget = false;
+                cal.dayNumberImages[i] = numImg;
 
-                if (dayNum == 1)
-                {
-                    // Day 1: hand-drawn red START circle replacing the number 1
-                    GameObject startObj = new GameObject("StartCircleImg");
-                    startObj.transform.SetParent(slot.transform, false);
-                    RectTransform startRt = startObj.AddComponent<RectTransform>();
-                    startRt.sizeDelta = new Vector2(88, 88);
-                    startRt.anchoredPosition = new Vector2(0, 6);
-                    startRt.localEulerAngles = new Vector3(0, 0, -4f);
-                    Image startImg = startObj.AddComponent<Image>();
-                    startImg.sprite = startCircleSprite;
-                    startImg.color = Color.white;
-                    startImg.raycastTarget = false;
-                    cal.startCircleImage = startImg;
-                    cal.dayNumberImages[i] = null;
-                }
-                else
-                {
-                    // Days 2..24: handwritten ink number sprite (WeChat-safe, zero font/Unicode dependency)
-                    GameObject numObj = new GameObject("DayNumImg");
-                    numObj.transform.SetParent(slot.transform, false);
-                    RectTransform numRt = numObj.AddComponent<RectTransform>();
-                    numRt.sizeDelta = new Vector2(76, 50);
-                    numRt.anchoredPosition = new Vector2(0, 12);
-                    float tilt = ((dayNum * 17) % 7 - 3) * 0.65f;
-                    numRt.localEulerAngles = new Vector3(0, 0, tilt);
-                    Image numImg = numObj.AddComponent<Image>();
-                    numImg.sprite = DiegeticCalendarBoard.GetHandwrittenDayNumberSprite(dayNum);
-                    numImg.color = Color.white;
-                    numImg.raycastTarget = false;
-                    cal.dayNumberImages[i] = numImg;
-                }
+                // Hand-drawn red START circle (replaces number on run-start date)
+                GameObject startObj = new GameObject("StartCircleImg");
+                startObj.transform.SetParent(slot.transform, false);
+                RectTransform startRt = startObj.AddComponent<RectTransform>();
+                startRt.sizeDelta = new Vector2(84, 84);
+                startRt.anchoredPosition = new Vector2(0, 4);
+                startRt.localEulerAngles = new Vector3(0, 0, -4f);
+                Image startImg = startObj.AddComponent<Image>();
+                startImg.sprite = startCircleSprite;
+                startImg.color = Color.white;
+                startImg.raycastTarget = false;
+                startObj.SetActive(dayNum == 1);
+                cal.startCircleImages[i] = startImg;
+                if (dayNum == 1) numObj.SetActive(false);
 
-                // Teal-blue balance-scale icon under ghost-merchant visit days (3, 6, 9, 12, 15, 18, 21, 24)
+                // Hand-drawn red circle around current day (matches ugc_01.jpg cell 30)
+                GameObject curObj = new GameObject("CurrentDayCircleImg");
+                curObj.transform.SetParent(slot.transform, false);
+                RectTransform curRt = curObj.AddComponent<RectTransform>();
+                curRt.sizeDelta = new Vector2(84, 84);
+                curRt.anchoredPosition = new Vector2(0, 6);
+                float curTilt = ((dayNum * 11) % 7 - 3) * 1.2f;
+                curRt.localEulerAngles = new Vector3(0, 0, curTilt);
+                Image curImg = curObj.AddComponent<Image>();
+                curImg.sprite = currentCircleSprite;
+                curImg.color = Color.white;
+                curImg.raycastTarget = false;
+                curObj.SetActive(false);
+                cal.currentDayCircleImages[i] = curImg;
+
+                // Teal-blue balance-scale icon under merchant-visit days (contract days 3, 6, 9, ...)
                 GameObject iconObj = new GameObject("MerchantScaleImg");
                 iconObj.transform.SetParent(slot.transform, false);
                 RectTransform iconRt = iconObj.AddComponent<RectTransform>();
-                iconRt.sizeDelta = new Vector2(40, 40);
+                iconRt.sizeDelta = new Vector2(38, 38);
                 iconRt.anchoredPosition = new Vector2(0, -24);
                 Image iconImg = iconObj.AddComponent<Image>();
                 iconImg.sprite = scaleSprite;
                 iconImg.color = Color.white;
                 iconImg.raycastTarget = false;
-                iconObj.SetActive(isMerchantVisit);
+                iconObj.SetActive(DiegeticCalendarBoard.IsMerchantVisitContractDay(dayNum));
                 cal.merchantVisitIconImages[i] = iconImg;
 
-                // Hand-drawn red X over past days (no current-day circle, no dragon mark)
+                // Hand-drawn red X over past days
                 GameObject crossObj = new GameObject("PastCrossImg");
                 crossObj.transform.SetParent(slot.transform, false);
                 RectTransform crossRt = crossObj.AddComponent<RectTransform>();
-                crossRt.sizeDelta = new Vector2(78, 86);
-                crossRt.anchoredPosition = new Vector2(0, 8);
+                crossRt.sizeDelta = new Vector2(74, 82);
+                crossRt.anchoredPosition = new Vector2(0, 6);
                 float crossTilt = ((dayNum * 13) % 9 - 4) * 1.1f;
                 crossRt.localEulerAngles = new Vector3(0, 0, crossTilt);
                 Image crossImg = crossObj.AddComponent<Image>();
@@ -833,20 +855,6 @@ namespace ForgeTax.Editor
                 crossObj.SetActive(false);
                 cal.pastDayCrossImages[i] = crossImg;
             }
-
-            // Simple small handwritten-style endless-mode line (hidden during Days 1..24; unverified)
-            cal.endlessModeText = AddText(
-                canvasObj.transform,
-                "EndlessModeLine",
-                "",
-                font,
-                22,
-                TextAnchor.MiddleRight,
-                new Color(0.28f, 0.22f, 0.16f, 0.90f),
-                new Vector2(146f, -182f),
-                new Vector2(360f, 36f));
-            cal.endlessModeText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            cal.endlessModeText.gameObject.SetActive(false);
         }
 
         private static DragonAltarStation BuildDragonAltarUi(GameObject stationRoot, Renderer eyeRenderer, Light eyeLight, Transform pupil, Renderer[] claws, Font font)

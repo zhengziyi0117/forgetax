@@ -415,6 +415,8 @@ namespace ForgeTax.Core
     public sealed class RunState
     {
         public int Day = 1;
+        /// <summary>Real-world local date (yyyy-MM-dd) when this run started, anchoring the north-wall calendar.</summary>
+        public string CalendarStartDate;
         public GamePhase Phase = GamePhase.Workshop;
         public long Gold;
         public int DragonRage;

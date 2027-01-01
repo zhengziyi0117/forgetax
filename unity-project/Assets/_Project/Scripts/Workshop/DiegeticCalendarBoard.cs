@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using UnityEngine;
 using UnityEngine.UI;
 using ForgeTax.Core;
@@ -5,56 +7,96 @@ using ForgeTax.Core;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Controls the 3D World-Space handwritten paper calendar mounted on the north workshop wall:
-    /// single aged parchment sheet (no grid cells, no colored blocks, no top header bar),
-    /// 7-column x 4-row layout for the 24-day ForgeTax contract (Day 1 = hand-drawn red START circle,
-    /// Days 2..24 = handwritten ink numbers), hand-drawn red X over past days, no current-day circle,
-    /// no dragon mark, and teal-blue balance-scale icons under ghost-merchant visit days
-    /// (contract days 3, 6, 9, 12, 15, 18, 21, 24).
-    /// All visual marks and digits are procedural Texture2D sprites (zero Unicode glyphs, WeChat-safe).
+    /// Controls the 3D World-Space full-month handwritten paper calendar mounted on the north wall,
+    /// matching docs/original_refs/ref_01_anvil.jpg and ugc_01.jpg:
+    /// - Single aged parchment sheet (NO grid cells, NO colored blocks, NO top header bar, NO endless text)
+    /// - Real full-month page (28/29/30/31 days depending on the displayed year/month) in 7-column x 5-row layout
+    ///   (Day 1 at row 0 col 0, matching ref_01_anvil.jpg and ugc_01.jpg) with faint dashed underlines under each row
+    /// - Anchored to RunState.CalendarStartDate (yyyy-MM-dd persisted in save)
+    /// - START: hand-drawn red START circle on the run-start date's cell (replacing its digit)
+    /// - Past days (before current date on the displayed month): hand-drawn red X
+    /// - Current day: hand-drawn red circle (on Day 1, the START circle itself marks the current day)
+    /// - Merchant-visit balance scales under contract days 3, 6, 9, ..., 24 and continuing every 3 days in endless mode
+    /// - Month rollover: flips to the new month's page when currentDate crosses into the next month
+    /// All marks and handwritten digits 1..31 are procedural Texture2D sprites (WeChat-safe, zero Unicode glyphs).
     /// </summary>
     public sealed class DiegeticCalendarBoard : MonoBehaviour
     {
         public const int CalendarColumns = 7;
-        public const int CalendarRows = 4;
-        public const int TotalCalendarDays = ForgeData.ContractDays; // 24
+        public const int CalendarRows = 5;
+        public const int MaxMonthDays = 31;
+        public const int TotalRowDashes = CalendarColumns * CalendarRows; // 35
 
-        [Header("Paper Sheet & Endless Mode Line")]
+        [Header("Paper Sheet & 31 Full-Month Day Slots (Days 1..31)")]
         public Image paperSheetImage;
-        public Image startCircleImage;
-        /// <summary>
-        /// Simple small handwritten line shown ONLY in endless mode (day > 24).
-        /// Hidden during the 24-day contract (unverified against original endless UI).
-        /// </summary>
-        public Text endlessModeText;
-
-        [Header("24 Handwritten Day Positions (Days 1..24)")]
+        public GameObject[] daySlotRoots;
         public Image[] dayNumberImages;
+        public Image[] startCircleImages;
+        public Image[] currentDayCircleImages;
         public Image[] pastDayCrossImages;
         public Image[] merchantVisitIconImages;
 
+        private int _lastRenderedYear = -1;
+        private int _lastRenderedMonth = -1;
         private int _lastRenderedDay = -1;
+        private string _lastRenderedStartDate;
 
         private static Sprite _paperSheetSprite;
         private static Sprite _slotUnderlineSprite;
         private static Sprite _startCircleSprite;
+        private static Sprite _currentDayCircleSprite;
         private static Sprite _redCrossSprite;
         private static Sprite _merchantVisitScaleSprite;
         private static Sprite[] _dayNumberSprites;
 
+        public int DisplayedYear => _lastRenderedYear;
+        public int DisplayedMonth => _lastRenderedMonth;
+        public int DisplayedDaysInMonth => (_lastRenderedYear > 0 && _lastRenderedMonth > 0)
+            ? DateTime.DaysInMonth(_lastRenderedYear, _lastRenderedMonth)
+            : 0;
+
         /// <summary>
-        /// Ghost merchant visits on contract days 3, 6, 9, 12, 15, 18, 21, 24 (matching tbl_quota.md).
+        /// Ghost merchant visits on contract days 3, 6, 9, ..., 24 and continues every 3 days in endless mode.
+        /// (START = contract day 1.)
         /// </summary>
-        public static bool IsMerchantVisitDay(int contractDay)
+        public static bool IsMerchantVisitContractDay(int contractDay)
         {
-            return contractDay >= 3 && contractDay <= TotalCalendarDays && (contractDay % 3 == 0);
+            return contractDay >= 3 && (contractDay % 3 == 0);
+        }
+
+        /// <summary>
+        /// Resolves the run's calendar start date from RunState.CalendarStartDate (yyyy-MM-dd).
+        /// If missing/unparseable, derives today minus (Day - 1) and stores it back if empty.
+        /// </summary>
+        public static DateTime ResolveCalendarStartDate(RunState state)
+        {
+            if (state != null && !string.IsNullOrEmpty(state.CalendarStartDate))
+            {
+                if (DateTime.TryParseExact(
+                        state.CalendarStartDate,
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out DateTime parsed))
+                {
+                    return parsed.Date;
+                }
+            }
+
+            int day = state != null ? Math.Max(1, state.Day) : 1;
+            DateTime fallback = DateTime.Now.Date.AddDays(-(day - 1));
+            if (state != null && string.IsNullOrEmpty(state.CalendarStartDate))
+            {
+                state.CalendarStartDate = fallback.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+            return fallback;
         }
 
         public static Sprite GetPaperSheetSprite()
         {
             if (_paperSheetSprite != null) return _paperSheetSprite;
             const int W = 256;
-            const int H = 192;
+            const int H = 224;
             var tex = new Texture2D(W, H, TextureFormat.RGBA32, false)
             {
                 name = "Cal_PaperSheet_Tex",
@@ -68,35 +110,29 @@ namespace ForgeTax.Workshop
                 for (int x = 0; x < W; x++)
                 {
                     float u = (x + 0.5f) / W;
-                    // Base warm aged parchment
                     float r = 224f, g = 208f, b = 178f;
 
-                    // Subtle deterministic paper grain
                     int h = ((x * 73856093) ^ (y * 19349663)) & 0xFF;
                     float grain = ((h / 255f) - 0.5f) * 9f;
                     r += grain;
                     g += grain * 0.92f;
                     b += grain * 0.80f;
 
-                    // Gentle vertical fold crease near u = 0.46 (matches ref_01_anvil.jpg)
+                    // Vertical & horizontal fold creases matching ref_01_anvil.jpg / ugc_01.jpg
                     float dv = u - 0.46f;
                     float vCrease = Mathf.Exp(-(dv * dv) / 0.00055f);
                     float vShade = (dv < 0f ? -10f : 6f) * vCrease;
                     r += vShade; g += vShade * 0.95f; b += vShade * 0.88f;
 
-                    // Gentle horizontal fold crease near v = 0.48
                     float dh = v - 0.48f;
                     float hCrease = Mathf.Exp(-(dh * dh) / 0.00065f);
                     float hShade = (dh < 0f ? -6f : 4f) * hCrease;
                     r += hShade; g += hShade * 0.95f; b += hShade * 0.88f;
 
-                    // Soft warm aged vignette near edges
-                    float edgeX = Mathf.Min(u, 1f - u);
-                    float edgeY = Mathf.Min(v, 1f - v);
-                    float edge = Mathf.Min(edgeX, edgeY);
-                    if (edge < 0.07f)
+                    float edge = Mathf.Min(Mathf.Min(u, 1f - u), Mathf.Min(v, 1f - v));
+                    if (edge < 0.065f)
                     {
-                        float t = 1f - (edge / 0.07f);
+                        float t = 1f - (edge / 0.065f);
                         float dark = t * t * 26f;
                         r -= dark; g -= dark * 1.05f; b -= dark * 1.12f;
                     }
@@ -132,11 +168,11 @@ namespace ForgeTax.Workshop
                 for (int x = 0; x < W; x++)
                 {
                     float u = (x + 0.5f) / W;
-                    float lineY = 0.5f + 0.05f * Mathf.Sin(u * 4.5f);
+                    float lineY = 0.5f + 0.04f * Mathf.Sin(u * 4.5f);
                     float dy = Mathf.Abs(v - lineY);
-                    float fadeX = Mathf.Clamp01(Mathf.Min(u, 1f - u) / 0.08f);
-                    float alpha = Mathf.Clamp01((0.18f - dy) / 0.10f) * fadeX;
-                    px[y * W + x] = new Color32(68, 54, 40, (byte)Mathf.RoundToInt(alpha * 155f));
+                    float fadeX = Mathf.Clamp01(Mathf.Min(u, 1f - u) / 0.10f);
+                    float alpha = Mathf.Clamp01((0.16f - dy) / 0.10f) * fadeX;
+                    px[y * W + x] = new Color32(82, 66, 48, (byte)Mathf.RoundToInt(alpha * 128f));
                 }
             }
             tex.SetPixels32(px);
@@ -146,8 +182,7 @@ namespace ForgeTax.Workshop
         }
 
         /// <summary>
-        /// Hand-drawn dark-crimson circle with hand-lettered "START" inside, replacing Day 1's digit.
-        /// Matches the START marker in docs/original_refs/ref_01_anvil.jpg.
+        /// Hand-drawn dark-crimson circle with hand-lettered "START" inside, replacing the run-start date's digit.
         /// </summary>
         public static Sprite GetStartCircleSprite()
         {
@@ -166,15 +201,12 @@ namespace ForgeTax.Workshop
                 for (int x = 0; x < S; x++)
                 {
                     float u = (x + 0.5f) / S;
-                    // Organic hand-drawn red oval/circle
                     float dx = (u - 0.50f) * 1.02f;
-                    float dy = (v - 0.50f) * 1.10f;
+                    float dy = (v - 0.50f) * 1.08f;
                     float ang = Mathf.Atan2(dy, dx);
                     float targetR = 0.425f + 0.014f * Mathf.Sin(ang * 2f + 0.4f) + 0.009f * Mathf.Cos(ang * 3f - 0.7f);
                     float r = Mathf.Sqrt(dx * dx + dy * dy);
                     float d = Mathf.Abs(r - targetR);
-
-                    // Hand-lettered "START" centered at v in [0.40, 0.60], u in [0.15, 0.85]
                     float ld = DrawStartWordDist(u, v);
 
                     float ringAlpha = Mathf.Clamp01((0.022f - d) / 0.011f);
@@ -187,6 +219,42 @@ namespace ForgeTax.Workshop
             tex.Apply(false, true);
             _startCircleSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 64f);
             return _startCircleSprite;
+        }
+
+        /// <summary>
+        /// Hand-drawn dark-crimson circle around the current day's number (matches ugc_01.jpg cell 30).
+        /// </summary>
+        public static Sprite GetCurrentDayCircleSprite()
+        {
+            if (_currentDayCircleSprite != null) return _currentDayCircleSprite;
+            const int S = 128;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false)
+            {
+                name = "Cal_CurrentDayCircle_Tex",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+            {
+                float v = (y + 0.5f) / S;
+                for (int x = 0; x < S; x++)
+                {
+                    float u = (x + 0.5f) / S;
+                    float dx = (u - 0.50f) * 1.00f;
+                    float dy = (v - 0.50f) * 1.06f;
+                    float ang = Mathf.Atan2(dy, dx);
+                    float targetR = 0.43f + 0.016f * Mathf.Sin(ang * 2f - 0.6f) + 0.010f * Mathf.Cos(ang * 3f + 0.5f);
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float d = Mathf.Abs(r - targetR);
+                    float alpha = Mathf.Clamp01((0.024f - d) / 0.012f);
+                    px[y * S + x] = new Color32(158, 28, 22, (byte)Mathf.RoundToInt(alpha * 238f));
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            _currentDayCircleSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 64f);
+            return _currentDayCircleSprite;
         }
 
         public static Sprite GetRedCrossSprite()
@@ -206,7 +274,6 @@ namespace ForgeTax.Workshop
                 for (int x = 0; x < S; x++)
                 {
                     float u = (x + 0.5f) / S;
-                    // Slightly organic hand-drawn X strokes (two 2-segment slightly bowed strokes)
                     float d1 = Mathf.Min(
                         DistToSegment(u, v, 0.16f, 0.88f, 0.51f, 0.49f),
                         DistToSegment(u, v, 0.51f, 0.49f, 0.83f, 0.12f));
@@ -215,7 +282,7 @@ namespace ForgeTax.Workshop
                         DistToSegment(u, v, 0.49f, 0.50f, 0.18f, 0.11f));
                     float d = Mathf.Min(d1, d2);
                     float alpha = Mathf.Clamp01((0.036f - d) / 0.016f);
-                    px[y * S + x] = new Color32(146, 20, 16, (byte)Mathf.RoundToInt(alpha * 238f));
+                    px[y * S + x] = new Color32(146, 20, 16, (byte)Mathf.RoundToInt(alpha * 236f));
                 }
             }
             tex.SetPixels32(px);
@@ -225,8 +292,7 @@ namespace ForgeTax.Workshop
         }
 
         /// <summary>
-        /// Hand-drawn teal-blue balance-scale icon marking ghost merchant visit days (3, 6, ..., 24).
-        /// Matches docs/original_refs/ref_01_anvil.jpg.
+        /// Hand-drawn teal-blue balance-scale icon marking ghost merchant visit days (contract days 3, 6, 9, ...).
         /// </summary>
         public static Sprite GetMerchantVisitScaleSprite()
         {
@@ -246,17 +312,13 @@ namespace ForgeTax.Workshop
                 {
                     float u = (x + 0.5f) / S;
                     float d = 1f;
-                    // Vertical stand & small base
                     d = Mathf.Min(d, DistToSegment(u, v, 0.50f, 0.12f, 0.50f, 0.84f));
                     d = Mathf.Min(d, DistToSegment(u, v, 0.32f, 0.12f, 0.68f, 0.12f));
-                    // Balance beam
                     d = Mathf.Min(d, DistToSegment(u, v, 0.18f, 0.76f, 0.82f, 0.76f));
-                    // Left pan ropes + tray
                     d = Mathf.Min(d, DistToSegment(u, v, 0.22f, 0.76f, 0.14f, 0.42f));
                     d = Mathf.Min(d, DistToSegment(u, v, 0.22f, 0.76f, 0.32f, 0.42f));
                     d = Mathf.Min(d, DistToSegment(u, v, 0.11f, 0.42f, 0.35f, 0.42f));
                     d = Mathf.Min(d, DistToSegment(u, v, 0.14f, 0.37f, 0.32f, 0.37f));
-                    // Right pan ropes + tray
                     d = Mathf.Min(d, DistToSegment(u, v, 0.78f, 0.76f, 0.68f, 0.42f));
                     d = Mathf.Min(d, DistToSegment(u, v, 0.78f, 0.76f, 0.86f, 0.42f));
                     d = Mathf.Min(d, DistToSegment(u, v, 0.65f, 0.42f, 0.89f, 0.42f));
@@ -273,12 +335,12 @@ namespace ForgeTax.Workshop
         }
 
         /// <summary>
-        /// Procedural handwritten-ink sprite for contract day numbers 2..24 (zero font/Unicode dependency).
+        /// Procedural handwritten-ink sprite for day-of-month numbers 1..31 (WeChat-safe, zero font/Unicode dependency).
         /// </summary>
         public static Sprite GetHandwrittenDayNumberSprite(int dayNumber)
         {
-            if (dayNumber < 1 || dayNumber > TotalCalendarDays) return null;
-            if (_dayNumberSprites == null) _dayNumberSprites = new Sprite[TotalCalendarDays + 1];
+            if (dayNumber < 1 || dayNumber > MaxMonthDays) return null;
+            if (_dayNumberSprites == null) _dayNumberSprites = new Sprite[MaxMonthDays + 1];
             if (_dayNumberSprites[dayNumber] != null) return _dayNumberSprites[dayNumber];
 
             const int W = 96;
@@ -330,7 +392,6 @@ namespace ForgeTax.Workshop
 
         private static float DrawStartWordDist(float u, float v)
         {
-            // Five letters S-T-A-R-T mapped into u in [0.15, 0.85], v in [0.39, 0.61]
             float lv = (v - 0.39f) / 0.22f;
             if (lv < -0.25f || lv > 1.25f || u < 0.10f || u > 0.90f) return 1f;
             float d = 1f;
@@ -343,33 +404,28 @@ namespace ForgeTax.Workshop
                 float ld = 1f;
                 switch (i)
                 {
-                    case 0: // S
+                    case 0:
                         ld = PolyDist(lu, lv, new float[] { 0.90f, 0.88f, 0.50f, 0.98f, 0.12f, 0.82f, 0.15f, 0.56f, 0.86f, 0.44f, 0.88f, 0.16f, 0.50f, 0.02f, 0.10f, 0.14f });
                         break;
-                    case 1: // T
-                        ld = Mathf.Min(
-                            DistToSegment(lu, lv, 0.05f, 0.96f, 0.95f, 0.96f),
-                            DistToSegment(lu, lv, 0.50f, 0.96f, 0.50f, 0.04f));
+                    case 1:
+                        ld = Mathf.Min(DistToSegment(lu, lv, 0.05f, 0.96f, 0.95f, 0.96f), DistToSegment(lu, lv, 0.50f, 0.96f, 0.50f, 0.04f));
                         break;
-                    case 2: // A
+                    case 2:
                         ld = Mathf.Min(
                             Mathf.Min(DistToSegment(lu, lv, 0.10f, 0.04f, 0.50f, 0.96f), DistToSegment(lu, lv, 0.50f, 0.96f, 0.90f, 0.04f)),
                             DistToSegment(lu, lv, 0.24f, 0.38f, 0.76f, 0.38f));
                         break;
-                    case 3: // R
+                    case 3:
                         ld = Mathf.Min(
                             DistToSegment(lu, lv, 0.14f, 0.04f, 0.14f, 0.96f),
                             Mathf.Min(
                                 PolyDist(lu, lv, new float[] { 0.14f, 0.96f, 0.72f, 0.94f, 0.88f, 0.76f, 0.76f, 0.54f, 0.14f, 0.52f }),
                                 DistToSegment(lu, lv, 0.48f, 0.52f, 0.88f, 0.04f)));
                         break;
-                    case 4: // T
-                        ld = Mathf.Min(
-                            DistToSegment(lu, lv, 0.05f, 0.96f, 0.95f, 0.96f),
-                            DistToSegment(lu, lv, 0.50f, 0.96f, 0.50f, 0.04f));
+                    case 4:
+                        ld = Mathf.Min(DistToSegment(lu, lv, 0.05f, 0.96f, 0.95f, 0.96f), DistToSegment(lu, lv, 0.50f, 0.96f, 0.50f, 0.04f));
                         break;
                 }
-                // Convert normalized letter distance back into texture UV units (~0.105 wide)
                 d = Mathf.Min(d, ld * 0.115f);
             }
             return d;
@@ -416,9 +472,7 @@ namespace ForgeTax.Workshop
         {
             float best = 1f;
             for (int i = 0; i + 3 < pts.Length; i += 2)
-            {
                 best = Mathf.Min(best, DistToSegment(px, py, pts[i], pts[i + 1], pts[i + 2], pts[i + 3]));
-            }
             return best;
         }
 
@@ -435,60 +489,91 @@ namespace ForgeTax.Workshop
 
         public void ForceRefresh(ForgeEngine engine)
         {
+            _lastRenderedYear = -1;
+            _lastRenderedMonth = -1;
             _lastRenderedDay = -1;
+            _lastRenderedStartDate = null;
             Refresh(engine);
         }
 
         public void Refresh(ForgeEngine engine)
         {
-            if (engine == null) return;
-            int currentDay = Mathf.Max(1, engine.State.Day);
-            if (_lastRenderedDay == currentDay) return;
-            _lastRenderedDay = currentDay;
+            if (engine == null || engine.State == null) return;
+            DateTime startDate = ResolveCalendarStartDate(engine.State);
+            int currentContractDay = Mathf.Max(1, engine.State.Day);
+            DateTime currentDate = startDate.AddDays(currentContractDay - 1);
+            string startKey = startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            if (_lastRenderedYear == currentDate.Year
+                && _lastRenderedMonth == currentDate.Month
+                && _lastRenderedDay == currentContractDay
+                && _lastRenderedStartDate == startKey)
+            {
+                return;
+            }
+
+            _lastRenderedYear = currentDate.Year;
+            _lastRenderedMonth = currentDate.Month;
+            _lastRenderedDay = currentContractDay;
+            _lastRenderedStartDate = startKey;
 
             if (paperSheetImage != null && paperSheetImage.sprite == null)
                 paperSheetImage.sprite = GetPaperSheetSprite();
 
-            if (startCircleImage != null)
-            {
-                startCircleImage.sprite = GetStartCircleSprite();
-                startCircleImage.gameObject.SetActive(true);
-            }
-
-            if (endlessModeText != null)
-            {
-                bool isEndless = currentDay > TotalCalendarDays;
-                endlessModeText.gameObject.SetActive(isEndless);
-                if (isEndless)
-                    endlessModeText.text = $"第 {currentDay} 天（无尽）";
-            }
-
+            int daysInMonth = DateTime.DaysInMonth(currentDate.Year, currentDate.Month);
+            Sprite startSprite = GetStartCircleSprite();
+            Sprite circleSprite = GetCurrentDayCircleSprite();
             Sprite crossSprite = GetRedCrossSprite();
             Sprite scaleSprite = GetMerchantVisitScaleSprite();
 
-            for (int i = 0; i < TotalCalendarDays; i++)
+            for (int i = 0; i < MaxMonthDays; i++)
             {
-                int dayNum = i + 1;
-                bool isPast = dayNum < currentDay;
-                bool isMerchantVisit = IsMerchantVisitDay(dayNum);
+                int dayOfMonth = i + 1;
+                bool inMonth = dayOfMonth <= daysInMonth;
+
+                if (daySlotRoots != null && i < daySlotRoots.Length && daySlotRoots[i] != null)
+                    daySlotRoots[i].SetActive(inMonth);
+
+                if (!inMonth)
+                {
+                    if (dayNumberImages != null && i < dayNumberImages.Length && dayNumberImages[i] != null) dayNumberImages[i].gameObject.SetActive(false);
+                    if (startCircleImages != null && i < startCircleImages.Length && startCircleImages[i] != null) startCircleImages[i].gameObject.SetActive(false);
+                    if (currentDayCircleImages != null && i < currentDayCircleImages.Length && currentDayCircleImages[i] != null) currentDayCircleImages[i].gameObject.SetActive(false);
+                    if (pastDayCrossImages != null && i < pastDayCrossImages.Length && pastDayCrossImages[i] != null) pastDayCrossImages[i].gameObject.SetActive(false);
+                    if (merchantVisitIconImages != null && i < merchantVisitIconImages.Length && merchantVisitIconImages[i] != null) merchantVisitIconImages[i].gameObject.SetActive(false);
+                    continue;
+                }
+
+                DateTime cellDate = new DateTime(currentDate.Year, currentDate.Month, dayOfMonth);
+                int contractDay = (cellDate - startDate).Days + 1;
+                bool isStartCell = (cellDate == startDate);
+                bool isCurrentCell = (cellDate == currentDate);
+                bool isPastCell = (cellDate < currentDate);
+                bool isMerchantVisit = IsMerchantVisitContractDay(contractDay);
+
+                if (startCircleImages != null && i < startCircleImages.Length && startCircleImages[i] != null)
+                {
+                    startCircleImages[i].sprite = startSprite;
+                    startCircleImages[i].gameObject.SetActive(isStartCell);
+                }
 
                 if (dayNumberImages != null && i < dayNumberImages.Length && dayNumberImages[i] != null)
                 {
-                    if (dayNum == 1)
-                    {
-                        dayNumberImages[i].gameObject.SetActive(false);
-                    }
-                    else
-                    {
-                        dayNumberImages[i].sprite = GetHandwrittenDayNumberSprite(dayNum);
-                        dayNumberImages[i].gameObject.SetActive(true);
-                    }
+                    dayNumberImages[i].sprite = GetHandwrittenDayNumberSprite(dayOfMonth);
+                    dayNumberImages[i].gameObject.SetActive(!isStartCell);
+                }
+
+                if (currentDayCircleImages != null && i < currentDayCircleImages.Length && currentDayCircleImages[i] != null)
+                {
+                    currentDayCircleImages[i].sprite = circleSprite;
+                    // On Day 1 (isStartCell && isCurrentCell), the START circle itself is the red circle
+                    currentDayCircleImages[i].gameObject.SetActive(isCurrentCell && !isStartCell);
                 }
 
                 if (pastDayCrossImages != null && i < pastDayCrossImages.Length && pastDayCrossImages[i] != null)
                 {
                     pastDayCrossImages[i].sprite = crossSprite;
-                    pastDayCrossImages[i].gameObject.SetActive(isPast);
+                    pastDayCrossImages[i].gameObject.SetActive(isPastCell);
                 }
 
                 if (merchantVisitIconImages != null && i < merchantVisitIconImages.Length && merchantVisitIconImages[i] != null)

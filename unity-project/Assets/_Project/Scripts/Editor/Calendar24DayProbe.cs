@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
+using System.Globalization;
 using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -16,15 +17,15 @@ namespace ForgeTax.Editor
         private const string ScenePath = "Assets/_Project/Scenes/WorkshopMain.unity";
 
         /// <summary>
-        /// Surgically updates ONLY Calendar_Canvas in WorkshopMain.unity to the handwritten 24-day paper sheet.
+        /// Surgically updates ONLY Calendar_Canvas in WorkshopMain.unity to the full-month handwritten paper layout.
         /// Leaves all other scene objects untouched.
         /// </summary>
-        [MenuItem("ForgeTax/Apply 24-Day Calendar to WorkshopMain Scene")]
+        [MenuItem("ForgeTax/Apply Full-Month Calendar to WorkshopMain Scene")]
         public static void ApplyCalendar24ToScene()
         {
             var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             var cal = UnityEngine.Object.FindObjectOfType<DiegeticCalendarBoard>(true);
-            if (cal == null) throw new Exception("[Calendar24] DiegeticCalendarBoard not found in WorkshopMain.unity");
+            if (cal == null) throw new Exception("[Calendar] DiegeticCalendarBoard not found in WorkshopMain.unity");
 
             GameObject canvasObj = cal.gameObject;
             Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -39,130 +40,113 @@ namespace ForgeTax.Editor
             EditorUtility.SetDirty(canvasObj);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
-            Debug.Log("[Calendar24] Surgically updated Calendar_Canvas in WorkshopMain.unity to handwritten 24-day paper layout.");
+            Debug.Log("[Calendar] Surgically updated Calendar_Canvas in WorkshopMain.unity to full-month handwritten paper layout.");
         }
 
         public static void RunChecks(Action<bool, string> check, Action<string> info)
         {
-            check(DiegeticCalendarBoard.TotalCalendarDays == 24 && DiegeticCalendarBoard.TotalCalendarDays == ForgeData.ContractDays,
-                $"p1-calendar: TotalCalendarDays == 24 == ForgeData.ContractDays (actual={DiegeticCalendarBoard.TotalCalendarDays}, contract={ForgeData.ContractDays})");
-            check(DiegeticCalendarBoard.CalendarColumns == 7 && DiegeticCalendarBoard.CalendarRows == 4,
-                $"p1-calendar: handwritten layout is 7-column x 4-row (cols={DiegeticCalendarBoard.CalendarColumns}, rows={DiegeticCalendarBoard.CalendarRows})");
-
             var cal = UnityEngine.Object.FindObjectOfType<DiegeticCalendarBoard>(true);
             check(cal != null, "p1-calendar: DiegeticCalendarBoard exists in WorkshopMain");
             if (cal == null) return;
 
-            // 1. No grid cell images / colored blocks and no top header bar
+            // 1. No grid cell images/colored blocks, no header bar, no endless text, no dragon mark
             bool hasHeaderBar = cal.transform.Find("CalendarHeaderStrip") != null || cal.transform.Find("Title") != null;
-            int daySlotsWithCellBgImage = 0;
-            for (int d = 1; d <= 24; d++)
+            bool hasEndlessText = cal.transform.Find("EndlessModeLine") != null || cal.GetComponentsInChildren<Text>(true).Length > 0;
+            bool hasDragon = false;
+            foreach (Transform t in cal.GetComponentsInChildren<Transform>(true))
+                if (t.name.IndexOf("Dragon", StringComparison.OrdinalIgnoreCase) >= 0) hasDragon = true;
+            int daySlotsWithCellBg = 0;
+            for (int d = 1; d <= 31; d++)
             {
                 Transform slot = cal.transform.Find("Day_" + d);
-                if (slot != null && slot.GetComponent<Image>() != null) daySlotsWithCellBgImage++;
+                if (slot != null && slot.GetComponent<Image>() != null) daySlotsWithCellBg++;
             }
-            check(!hasHeaderBar && daySlotsWithCellBgImage == 0,
-                $"p1-calendar: no header bar and 0 grid-cell background Images/colored blocks (hasHeader={hasHeaderBar}, cellBgCount={daySlotsWithCellBgImage})");
+            check(!hasHeaderBar && !hasEndlessText && !hasDragon && daySlotsWithCellBg == 0,
+                $"p1-calendar: no header bar, no endless text, no dragon mark, 0 grid-cell Images (header={hasHeaderBar}, text={hasEndlessText}, dragon={hasDragon}, cellBg={daySlotsWithCellBg})");
 
-            // 2. Exactly 24 positions Day_1..Day_24, no 25..31
-            int validSlots = 0;
-            for (int d = 1; d <= 24; d++)
-            {
-                if (cal.transform.Find("Day_" + d) != null) validSlots++;
-            }
-            bool hasExtraSlots = false;
-            for (int d = 25; d <= 31; d++)
-            {
-                if (cal.transform.Find("Day_" + d) != null) hasExtraSlots = true;
-            }
-            check(validSlots == 24 && !hasExtraSlots,
-                $"p1-calendar: exactly 24 positions Day_1..Day_24 and 0 extra 25..31 slots (valid={validSlots}, hasExtra={hasExtraSlots})");
-
-            // 3. START circle at Day 1 (replaces digit 1), handwritten sprites for 2..24, no current-day circle, no dragon mark
-            bool startAtDay1 = cal.startCircleImage != null
-                && cal.startCircleImage.transform.parent != null
-                && cal.startCircleImage.transform.parent.name == "Day_1"
-                && cal.startCircleImage.sprite != null
-                && (cal.dayNumberImages == null || cal.dayNumberImages.Length < 1 || cal.dayNumberImages[0] == null || !cal.dayNumberImages[0].gameObject.activeSelf);
-            bool numSpritesOk = cal.dayNumberImages != null && cal.dayNumberImages.Length == 24;
-            for (int i = 1; i < 24 && numSpritesOk; i++)
-            {
-                if (cal.dayNumberImages[i] == null || cal.dayNumberImages[i].sprite == null) numSpritesOk = false;
-            }
-            check(startAtDay1 && numSpritesOk,
-                $"p1-calendar: Day 1 has START circle sprite (no digit 1) and Days 2..24 use handwritten Texture2D sprites (startOk={startAtDay1}, numSpritesOk={numSpritesOk})");
-
-            // 4. Assert NO current-day circle object and NO dragon mark anywhere on the calendar
-            bool hasCurrentCircle = false;
-            bool hasDragonMark = false;
-            foreach (Transform t in cal.GetComponentsInChildren<Transform>(true))
-            {
-                if (t.name.IndexOf("CurrentCircle", StringComparison.OrdinalIgnoreCase) >= 0) hasCurrentCircle = true;
-                if (t.name.IndexOf("Dragon", StringComparison.OrdinalIgnoreCase) >= 0) hasDragonMark = true;
-            }
-            check(!hasCurrentCircle && !hasDragonMark,
-                $"p1-calendar: no current-day circle and no dragon mark exist (hasCurrentCircle={hasCurrentCircle}, hasDragonMark={hasDragonMark})");
-
-            // 5. Merchant-visit balance scales on EXACTLY contract days 3, 6, 9, 12, 15, 18, 21, 24
+            // 2. Months with 28, 29, 30, 31 days render exact active day counts
             var engine = new ForgeEngine();
-            SetDay(engine, 1);
+            int c28 = CheckMonthLength(cal, engine, "2027-02-01", 1); // Feb 2027 = 28
+            int c29 = CheckMonthLength(cal, engine, "2028-02-01", 1); // Feb 2028 (leap) = 29
+            int c30 = CheckMonthLength(cal, engine, "2027-04-01", 1); // Apr 2027 = 30
+            int c31 = CheckMonthLength(cal, engine, "2027-01-01", 1); // Jan 2027 = 31
+            check(c28 == 28 && c29 == 29 && c30 == 30 && c31 == 31,
+                $"p1-calendar: real month lengths 28/29/30/31 render exact slots (28={c28}, 29={c29}, 30={c30}, 31={c31})");
+
+            // 3. Run starting on 15th of a 30-day month (2027-04-15), Day 1:
+            // START circle at 15 (no digit 15), 1..14 crossed (14 crosses), scales on 17/20/23/26/29 (contract days 3,6,9,12,15)
+            SetRunCalendar(engine, "2027-04-15", 1);
             cal.ForceRefresh(engine);
+            bool d1StartAt15 = cal.startCircleImages[14].gameObject.activeSelf && !cal.dayNumberImages[14].gameObject.activeSelf && CountActive(cal.startCircleImages) == 1;
+            bool d1NoExtraCircle = CountActive(cal.currentDayCircleImages) == 0; // START itself is the circle on Day 1
+            int d1Crosses = CountActive(cal.pastDayCrossImages);
+            bool d1ScalesMatchRef01 = CheckScalesSet(cal, new[] { 17, 20, 23, 26, 29 });
+            check(d1StartAt15 && d1NoExtraCircle && d1Crosses == 14 && d1ScalesMatchRef01,
+                $"p1-calendar: Apr 15 start Day 1 has START@15, 14 prior crosses, scales@17/20/23/26/29 (start15={d1StartAt15}, crosses={d1Crosses}, scalesOk={d1ScalesMatchRef01})");
 
-            bool scalesExact = cal.merchantVisitIconImages != null && cal.merchantVisitIconImages.Length == 24;
-            int activeScales = 0;
-            Sprite expectedScale = DiegeticCalendarBoard.GetMerchantVisitScaleSprite();
-            for (int i = 0; i < 24 && scalesExact; i++)
-            {
-                int dayNum = i + 1;
-                bool expect = (dayNum % 3 == 0);
-                var img = cal.merchantVisitIconImages[i];
-                bool active = img != null && img.gameObject.activeSelf;
-                if (active) activeScales++;
-                if (active != expect) scalesExact = false;
-                if (active && img.sprite != expectedScale) scalesExact = false;
-            }
-            check(scalesExact && activeScales == 8,
-                $"p1-calendar: merchant-visit scale sprites appear on exact days 3,6,9,12,15,18,21,24 (exact={scalesExact}, count={activeScales})");
-
-            // 6. Day 1: 0 red X, START active, endless line hidden
-            int d1Cross = CountActive(cal.pastDayCrossImages);
-            bool d1EndlessHidden = cal.endlessModeText == null || !cal.endlessModeText.gameObject.activeSelf;
-            check(d1Cross == 0 && cal.startCircleImage.gameObject.activeSelf && d1EndlessHidden,
-                $"p1-calendar: Day 1 has 0 red X, START active, endless line hidden (crossed={d1Cross}, endlessHidden={d1EndlessHidden})");
-
-            // 7. Day 5: 4 red X (Days 1..4), Day 5 uncrossed, endless line hidden
-            SetDay(engine, 5);
+            // 4. Same run on Day 5 (current date = Apr 19):
+            // 1..18 crossed (18 crosses), current-day red circle at 19, START still at 15
+            SetRunCalendar(engine, "2027-04-15", 5);
             cal.ForceRefresh(engine);
-            int d5Cross = CountActive(cal.pastDayCrossImages);
-            bool d5RangeOk = cal.pastDayCrossImages[0].gameObject.activeSelf
-                && cal.pastDayCrossImages[3].gameObject.activeSelf
-                && !cal.pastDayCrossImages[4].gameObject.activeSelf;
-            check(d5Cross == 4 && d5RangeOk,
-                $"p1-calendar: Day 5 has exactly 4 red X (Days 1..4) and Day 5 uncrossed (crossed={d5Cross}, rangeOk={d5RangeOk})");
+            int d5Crosses = CountActive(cal.pastDayCrossImages);
+            bool d5CircleAt19 = CountActive(cal.currentDayCircleImages) == 1 && cal.currentDayCircleImages[18].gameObject.activeSelf;
+            bool d5StartAt15 = cal.startCircleImages[14].gameObject.activeSelf;
+            check(d5Crosses == 18 && d5CircleAt19 && d5StartAt15,
+                $"p1-calendar: Apr 15 start Day 5 (Apr 19) has 18 crosses, red circle@19, START@15 (crosses={d5Crosses}, circle19={d5CircleAt19}, start15={d5StartAt15})");
 
-            // 8. Day 24: 23 red X (Days 1..23), Day 24 uncrossed with merchant scale, endless line hidden
-            SetDay(engine, 24);
+            // 5. Cross-month rollover into May 2027 on Day 24 (Apr 15 + 23 = May 8):
+            // Displays May 2027 (31 days), NO START on May page, days 1..7 crossed (7 crosses), red circle@8,
+            // contract days in May: May 1=day17, May 2=day18(scale), May 5=day21(scale), May 8=day24(scale),
+            // May 11=day27(scale endless), May 14=day30(scale), May 17=day33, May 20=day36, May 23=day39, May 26=day42, May 29=day45
+            SetRunCalendar(engine, "2027-04-15", 24);
             cal.ForceRefresh(engine);
-            int d24Cross = CountActive(cal.pastDayCrossImages);
-            bool d24Scale = cal.merchantVisitIconImages[23] != null && cal.merchantVisitIconImages[23].gameObject.activeSelf;
-            bool d24EndlessHidden = cal.endlessModeText == null || !cal.endlessModeText.gameObject.activeSelf;
-            check(d24Cross == 23 && !cal.pastDayCrossImages[23].gameObject.activeSelf && d24Scale && d24EndlessHidden,
-                $"p1-calendar: Day 24 has 23 red X, Day 24 uncrossed with merchant scale, endless line hidden (crossed={d24Cross}, d24Scale={d24Scale})");
+            bool flippedMay = cal.DisplayedYear == 2027 && cal.DisplayedMonth == 5 && CountActiveSlots(cal) == 31;
+            bool noStartOnNextMonth = CountActive(cal.startCircleImages) == 0;
+            int mayCrosses = CountActive(cal.pastDayCrossImages);
+            bool mayCircleAt8 = CountActive(cal.currentDayCircleImages) == 1 && cal.currentDayCircleImages[7].gameObject.activeSelf;
+            bool mayScales = CheckScalesSet(cal, new[] { 2, 5, 8, 11, 14, 17, 20, 23, 26, 29 });
+            check(flippedMay && noStartOnNextMonth && mayCrosses == 7 && mayCircleAt8 && mayScales,
+                $"p1-calendar: cross-month flip to May 2027 (Day 24 = May 8) renders 31 days, 0 START, 7 crosses, circle@8, scales incl. endless (flip={flippedMay}, crosses={mayCrosses}, circle8={mayCircleAt8}, scales={mayScales})");
 
-            // 9. Day 25 (Endless): 24 red X + small endless line visible
-            SetDay(engine, 25);
+            // 6. Mid-endless after month flip (Day 30 = May 14): 13 crosses, red circle@14, scales continue
+            SetRunCalendar(engine, "2027-04-15", 30);
             cal.ForceRefresh(engine);
-            int d25Cross = CountActive(cal.pastDayCrossImages);
-            bool d25EndlessVisible = cal.endlessModeText != null
-                && cal.endlessModeText.gameObject.activeSelf
-                && cal.endlessModeText.text.Contains("25")
-                && cal.endlessModeText.text.Contains("无尽");
-            check(d25Cross == 24 && d25EndlessVisible,
-                $"p1-calendar: Day 25 (Endless) has 24 red X and simple endless line visible (crossed={d25Cross}, text='{cal.endlessModeText?.text}')");
+            int d30Crosses = CountActive(cal.pastDayCrossImages);
+            bool d30CircleAt14 = CountActive(cal.currentDayCircleImages) == 1 && cal.currentDayCircleImages[13].gameObject.activeSelf;
+            bool d30ScaleAt14 = cal.merchantVisitIconImages[13].gameObject.activeSelf;
+            check(d30Crosses == 13 && d30CircleAt14 && d30ScaleAt14,
+                $"p1-calendar: endless Day 30 (May 14) has 13 crosses, red circle@14, merchant scale@14 (crosses={d30Crosses}, circle14={d30CircleAt14}, scale14={d30ScaleAt14})");
 
-            // Restore Day 1
-            SetDay(engine, 1);
-            cal.ForceRefresh(engine);
+            // 7. Save/load round-trip preserves CalendarStartDate & renders identical calendar
+            var engSave = new ForgeEngine();
+            SetRunCalendar(engSave, "2028-02-10", 12); // Feb 2028 leap year, Day 12 = Feb 21
+            string json = engSave.SaveToJson();
+            var engLoad = new ForgeEngine();
+            bool loaded = engLoad.LoadFromJson(json);
+            cal.ForceRefresh(engLoad);
+            bool savePreserved = loaded
+                && engLoad.State.CalendarStartDate == "2028-02-10"
+                && cal.DisplayedYear == 2028 && cal.DisplayedMonth == 2
+                && CountActiveSlots(cal) == 29
+                && cal.startCircleImages[9].gameObject.activeSelf
+                && cal.currentDayCircleImages[20].gameObject.activeSelf;
+            check(savePreserved,
+                $"p1-calendar: SaveToJson/LoadFromJson preserves CalendarStartDate='2028-02-10' & identical 29-day calendar (loaded={loaded}, date='{engLoad.State.CalendarStartDate}')");
+
+            // 8. Old save without calendarStartDate derives stable startDate = today - (Day - 1) and persists it
+            string oldJson = "{\"day\":5,\"phase\":0,\"gold\":1234}";
+            var engOld = new ForgeEngine();
+            bool oldLoaded = engOld.LoadFromJson(oldJson);
+            string expectedDerived = DateTime.Now.Date.AddDays(-4).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            string resaved = engOld.SaveToJson();
+            var engOldReload = new ForgeEngine();
+            bool oldReloaded = engOldReload.LoadFromJson(resaved);
+            check(oldLoaded && oldReloaded && engOld.State.CalendarStartDate == expectedDerived && engOldReload.State.CalendarStartDate == expectedDerived,
+                $"p1-calendar: old save without calendarStartDate derives '{expectedDerived}' and persists on resave (actual='{engOld.State.CalendarStartDate}')");
+
+            // Restore fresh Day 1 state
+            var engReset = new ForgeEngine();
+            cal.ForceRefresh(engReset);
         }
 
         public static void RunStandaloneCli()
@@ -197,26 +181,91 @@ namespace ForgeTax.Editor
             Debug.Log(summary);
             File.WriteAllText(Path.Combine(outDir, "p1_calendar_probe.log"), lines.ToString());
 
-            // Capture Day 1, Day 5, Day 24 at both 20:9 (1600x720) and 19.5:9 (1560x720)
+            // Capture screenshots at 20:9 (1600x720) and 19.5:9 (1560x720):
+            // 1) Start on 15th (Apr 15, 30-day month) Day 5 (Apr 19)
+            // 2) Mid-endless after month flip (Apr 15 start -> Day 30 = May 14, 31-day month)
+            // 3) Start on 15th Day 1 (direct match to ref_01_anvil.jpg)
             var cal = UnityEngine.Object.FindObjectOfType<DiegeticCalendarBoard>(true);
             var cam = Camera.main ?? UnityEngine.Object.FindObjectOfType<Camera>(true);
             if (cal != null && cam != null)
             {
                 var engine = new ForgeEngine();
-                int[] days = { 1, 5, 24 };
-                foreach (int d in days)
+                (string tag, string startDate, int day)[] shots =
                 {
-                    SetDay(engine, d);
+                    ("start15_day1", "2027-04-15", 1),
+                    ("start15_day5", "2027-04-15", 5),
+                    ("endless_flip_day30", "2027-04-15", 30),
+                };
+                foreach (var s in shots)
+                {
+                    SetRunCalendar(engine, s.startDate, s.day);
                     cal.ForceRefresh(engine);
                     Canvas.ForceUpdateCanvases();
-                    CaptureAnvilView(cam, Path.Combine(outDir, $"after_calendar_day{d}_20x9_1600x720.png"), 1600, 720);
-                    CaptureAnvilView(cam, Path.Combine(outDir, $"after_calendar_day{d}_19p5x9_1560x720.png"), 1560, 720);
+                    CaptureAnvilView(cam, Path.Combine(outDir, $"after_{s.tag}_20x9_1600x720.png"), 1600, 720);
+                    CaptureAnvilView(cam, Path.Combine(outDir, $"after_{s.tag}_19p5x9_1560x720.png"), 1560, 720);
                 }
-                SetDay(engine, 1);
-                cal.ForceRefresh(engine);
+                cal.ForceRefresh(new ForgeEngine());
             }
 
             if (failed > 0) EditorApplication.Exit(1);
+        }
+
+        public static void VerifyWebGLWeChatCompile()
+        {
+            var res = UnityEditor.Build.Player.PlayerBuildInterface.CompilePlayerScripts(
+                new UnityEditor.Build.Player.ScriptCompilationSettings
+                {
+                    target = BuildTarget.WebGL,
+                    group = BuildTargetGroup.WebGL,
+                    extraScriptingDefines = new[] { "WEIXINMINIGAME" },
+                },
+                "Temp/WebGLWeChatCompileCheck");
+            int asmCount = res.assemblies != null ? res.assemblies.Count : 0;
+            Debug.Log($"[WebGLCompileVerify] PASS assemblies={asmCount}");
+            if (asmCount == 0) EditorApplication.Exit(1);
+        }
+
+        private static int CheckMonthLength(DiegeticCalendarBoard cal, ForgeEngine engine, string startDate, int day)
+        {
+            SetRunCalendar(engine, startDate, day);
+            cal.ForceRefresh(engine);
+            return CountActiveSlots(cal);
+        }
+
+        private static bool CheckScalesSet(DiegeticCalendarBoard cal, int[] expectedDaysOfMonth)
+        {
+            var set = new System.Collections.Generic.HashSet<int>(expectedDaysOfMonth);
+            int daysInMonth = cal.DisplayedDaysInMonth;
+            for (int d = 1; d <= 31; d++)
+            {
+                bool active = cal.merchantVisitIconImages[d - 1] != null && cal.merchantVisitIconImages[d - 1].gameObject.activeSelf;
+                bool expect = d <= daysInMonth && set.Contains(d);
+                if (active != expect) return false;
+            }
+            return true;
+        }
+
+        private static int CountActiveSlots(DiegeticCalendarBoard cal)
+        {
+            int c = 0;
+            for (int i = 0; i < cal.daySlotRoots.Length; i++)
+                if (cal.daySlotRoots[i] != null && cal.daySlotRoots[i].activeSelf) c++;
+            return c;
+        }
+
+        private static int CountActive(Image[] arr)
+        {
+            if (arr == null) return 0;
+            int c = 0;
+            for (int i = 0; i < arr.Length; i++)
+                if (arr[i] != null && arr[i].gameObject.activeSelf) c++;
+            return c;
+        }
+
+        private static void SetRunCalendar(ForgeEngine engine, string startDateYmd, int day)
+        {
+            engine.State.CalendarStartDate = startDateYmd;
+            engine.State.Day = day;
         }
 
         private static void CaptureAnvilView(Camera cam, string filePath, int width, int height)
@@ -249,41 +298,6 @@ namespace ForgeTax.Editor
             cam.transform.position = oldPos;
             cam.transform.rotation = oldRot;
             cam.fieldOfView = oldFov;
-        }
-
-        private static int CountActive(Image[] arr)
-        {
-            if (arr == null) return 0;
-            int c = 0;
-            for (int i = 0; i < arr.Length; i++)
-                if (arr[i] != null && arr[i].gameObject.activeSelf) c++;
-            return c;
-        }
-
-        private static void SetDay(ForgeEngine engine, int day)
-        {
-            var state = engine.State;
-            var st = state.GetType();
-            var prop = st.GetProperty("Day", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (prop != null && prop.CanWrite) { prop.SetValue(state, day); return; }
-            var field = st.GetField("<Day>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)
-                ?? st.GetField("Day", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            if (field != null) field.SetValue(state, day);
-        }
-
-        public static void VerifyWebGLWeChatCompile()
-        {
-            var res = UnityEditor.Build.Player.PlayerBuildInterface.CompilePlayerScripts(
-                new UnityEditor.Build.Player.ScriptCompilationSettings
-                {
-                    target = BuildTarget.WebGL,
-                    group = BuildTargetGroup.WebGL,
-                    extraScriptingDefines = new[] { "WEIXINMINIGAME" },
-                },
-                "Temp/WebGLWeChatCompileCheck");
-            int asmCount = res.assemblies != null ? res.assemblies.Count : 0;
-            Debug.Log($"[WebGLCompileVerify] PASS assemblies={asmCount}");
-            if (asmCount == 0) EditorApplication.Exit(1);
         }
 
         private static string GetCliArg(string flag)
