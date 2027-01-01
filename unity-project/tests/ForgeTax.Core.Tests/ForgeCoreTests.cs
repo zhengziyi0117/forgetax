@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using ForgeTax.Core;
 
 namespace ForgeTax.Core.Tests
@@ -1439,6 +1440,58 @@ namespace ForgeTax.Core.Tests
                     "V11 starter: worn_whetstone and thorn_weight card texts differ");
             }
 
+            // ---- P0-1: Lossless Save/Load Reflection Round-Trip & Old-Save Compatibility ----
+            {
+                // 1. Reflection round-trip with EVERY public/serialized field set to a non-default value
+                var engFull = new ForgeEngine(new SystemRng(101));
+                engFull.StartNewRun();
+                int seed = 1;
+                PopulateNonDefaultRecursive(engFull.State, ref seed, "RunState");
+                string fullJson = engFull.SaveToJson();
+                var engLoaded = new ForgeEngine(new SystemRng(202));
+                bool loadOk = engLoaded.LoadFromJson(fullJson);
+                Check(loadOk, "P0-1 reflection round-trip: LoadFromJson returned true");
+
+                var mismatches = new List<string>();
+                int fieldsChecked = 0;
+                CompareFieldsRecursive(engFull.State, engLoaded.State, "RunState", mismatches, ref fieldsChecked);
+                if (mismatches.Count > 0)
+                {
+                    foreach (var mm in mismatches) Console.Error.WriteLine("[P0-1 MISMATCH] " + mm);
+                }
+                Check(fieldsChecked >= 140, "P0-1 reflection round-trip: checked all fields (count=" + fieldsChecked + ")");
+                Check(mismatches.Count == 0, "P0-1 reflection round-trip: 0 field mismatches (actual=" + mismatches.Count + ")");
+
+                // 2. Nullable nested snapshots (PendingShatter / PrevStrikeSnapshot) round-trip as null
+                engFull.State.PendingShatter = null;
+                engFull.State.PrevStrikeSnapshot = null;
+                string nullSnapJson = engFull.SaveToJson();
+                var engNullLoaded = new ForgeEngine(new SystemRng(303));
+                Check(engNullLoaded.LoadFromJson(nullSnapJson), "P0-1 null snapshots: LoadFromJson returned true");
+                Check(engNullLoaded.State.PendingShatter == null && engNullLoaded.State.PrevStrikeSnapshot == null,
+                    "P0-1 null snapshots: PendingShatter and PrevStrikeSnapshot stay null");
+
+                // 3. Backward compatibility with an authentic old-format save JSON produced by baseline main (a88a76b)
+                const string oldMainSaveJson = "{\"day\":3,\"phase\":0,\"gold\":2500,\"dragonRage\":0,\"nextSwordId\":4,\"selectedSwordId\":1,\"vendingSwordCoins\":0,\"rerollsToday\":0,\"chaliceTributeToday\":0,\"giantSpineCharge\":0,\"giantSpineShields\":0,\"wireSheathUsedToday\":false,\"twinCountToday\":0,\"smithWillLeft\":2,\"pendingInheritLevel\":0,\"dragonDefeated\":false,\"endlessMode\":false,\"gameOver\":false,\"adRageForgiveUsedInRun\":false,\"relics\":[\"iron_comb\"],\"starterRelics\":[],\"shopRelics\":[],\"swords\":[{\"id\":1,\"level\":2,\"baseValue\":320,\"greatMult\":1,\"strikes\":2,\"preheated\":true,\"preheatLeft\":1,\"frenzyPips\":2,\"damageStacks\":0,\"painBuff\":true,\"unyieldingUsed\":false,\"peakValue\":720,\"peakLevel\":2,\"source\":0,\"lane\":2,\"familyBranch\":0,\"family\":0,\"onAltar\":false,\"inherited\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0},{\"id\":2,\"level\":0,\"baseValue\":320,\"greatMult\":1,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"painBuff\":false,\"unyieldingUsed\":false,\"peakValue\":320,\"peakLevel\":0,\"source\":0,\"lane\":1,\"familyBranch\":0,\"family\":0,\"onAltar\":false,\"inherited\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0},{\"id\":3,\"level\":0,\"baseValue\":320,\"greatMult\":1,\"strikes\":0,\"preheated\":false,\"preheatLeft\":0,\"frenzyPips\":0,\"damageStacks\":0,\"painBuff\":false,\"unyieldingUsed\":false,\"peakValue\":320,\"peakLevel\":0,\"source\":0,\"lane\":0,\"familyBranch\":1,\"family\":0,\"onAltar\":false,\"inherited\":false,\"dopamineStacks\":0,\"dawnInheritBreakLevels\":0}],\"items\":{\"dragon_scale\":1,\"regret_clock\":0,\"cool_stardust\":0},\"dragonsPardonUsed\":false,\"extraRelicSlots\":0,\"crystalBallCharges\":0,\"crystalBallReveal\":-1,\"crystalBallSig\":\"\",\"crystalBallSwordId\":0,\"frenziesEntered\":2,\"endlessTributesMet\":1,\"ghostActive\":true,\"ghostDisplaySlots\":4,\"ghostTicketBought\":false,\"ghostStock\":{\"dragon_scale\":2},\"ghostOffers\":[\"dragon_scale\"],\"shopSeenToday\":{},\"unlockedRelics\":[],\"boss\":{\"active\":false,\"victory\":false,\"defeat\":false,\"hp\":0,\"maxHp\":0,\"playerHp\":0,\"playerMaxHp\":0,\"shield\":0,\"dragonAtkTimer\":0,\"timeLeft\":0,\"swordId\":0,\"ultCooldown\":0,\"slashes\":0,\"totalDamage\":0}}";
+                var engOld = new ForgeEngine(new SystemRng(404));
+                bool oldOk = engOld.LoadFromJson(oldMainSaveJson);
+                Check(oldOk, "P0-1 old-save compat: authentic main a88a76b save loads without error");
+                Check(engOld.State.Day == 3 && engOld.State.Gold == 2500 && engOld.State.Swords.Count == 3,
+                    "P0-1 old-save compat: core fields (Day=3, Gold=2500, Swords=3) preserved");
+                Check(engOld.State.Swords[0].Level == 2 && engOld.State.Swords[0].StoredGreatLevels == 1,
+                    "P0-1 old-save compat: legacy painBuff=true maps to StoredGreatLevels=1");
+                Check(engOld.State.Swords[0].ValueMult == 1.0 && engOld.State.Swords[0].FlatBonusValue == 0.0
+                      && engOld.State.Swords[0].LastOutcome == StrikeOutcome.Maintain,
+                    "P0-1 old-save compat: missing Sword fields get sensible defaults");
+                Check(engOld.State.Stats.FrenziesEntered == 2 && engOld.State.Stats.EndlessTributesMet == 1
+                      && engOld.State.Stats.TotalStrikes == 0,
+                    "P0-1 old-save compat: legacy root stats preserved and missing RunStats default to 0");
+                Check(engOld.State.GhostMerchant.Active && engOld.State.GhostMerchant.Offers.Count == 1
+                      && engOld.State.PendingShatter == null && engOld.State.PrevStrikeSnapshot == null
+                      && engOld.State.Frenzy != null && !engOld.State.Frenzy.Active,
+                    "P0-1 old-save compat: ghost merchant preserved and missing nested states default cleanly");
+            }
+
             // ---- P0-2: Ghost Merchant Special Sword Value (grades.json specialSwordValue +0..+30 & Save Round-Trip) ----
             {
                 long[] specialSwordValue = {
@@ -1505,6 +1558,189 @@ namespace ForgeTax.Core.Tests
 
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
+        }
+
+        private static bool IsSerializedField(FieldInfo f)
+        {
+            if (f.IsStatic || f.IsInitOnly || f.IsLiteral) return false;
+            if (f.IsDefined(typeof(NonSerializedAttribute), true)) return false;
+            if (f.IsPublic) return true;
+            foreach (var attr in f.GetCustomAttributes(true))
+            {
+                if (attr.GetType().Name == "SerializeField") return true;
+            }
+            return false;
+        }
+
+        private static void PopulateNonDefaultRecursive(object obj, ref int seed, string path)
+        {
+            if (obj == null) return;
+            var type = obj.GetType();
+            object fresh = null;
+            try { fresh = Activator.CreateInstance(type); } catch { }
+
+            var fields = type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                var f = fields[i];
+                if (!IsSerializedField(f)) continue;
+                var ft = f.FieldType;
+                object defVal = fresh != null ? f.GetValue(fresh) : null;
+                string fPath = path + "." + f.Name;
+
+                if (ft == typeof(bool))
+                {
+                    bool defBool = defVal is bool b && b;
+                    f.SetValue(obj, !defBool);
+                }
+                else if (ft == typeof(int))
+                {
+                    int defInt = defVal is int iv ? iv : 0;
+                    int val = 10 + (seed++);
+                    if (val == defInt) val += 7;
+                    f.SetValue(obj, val);
+                }
+                else if (ft == typeof(long))
+                {
+                    long val = 100000L + (seed++) * 137L;
+                    f.SetValue(obj, val);
+                }
+                else if (ft == typeof(double))
+                {
+                    double val = 1.125 + (seed++) * 0.37125;
+                    f.SetValue(obj, val);
+                }
+                else if (ft == typeof(float))
+                {
+                    float val = 2.25f + (seed++) * 0.1375f;
+                    f.SetValue(obj, val);
+                }
+                else if (ft == typeof(string))
+                {
+                    f.SetValue(obj, "probe_str_" + (seed++));
+                }
+                else if (ft.IsEnum)
+                {
+                    var values = Enum.GetValues(ft);
+                    object chosen = values.GetValue(0);
+                    for (int e = 0; e < values.Length; e++)
+                    {
+                        var cand = values.GetValue(e);
+                        if (!Equals(cand, defVal)) { chosen = cand; break; }
+                    }
+                    f.SetValue(obj, chosen);
+                }
+                else if (ft == typeof(List<string>))
+                {
+                    var list = new List<string>();
+                    if (f.Name == "StarterRelicChoices")
+                    {
+                        // SanitizeStarterRelicChoices filters to valid distinct relic IDs
+                        list.Add("iron_comb");
+                        list.Add("worn_whetstone");
+                        list.Add("thorn_weight");
+                    }
+                    else
+                    {
+                        list.Add("s_" + (seed++));
+                        list.Add("s_" + (seed++));
+                    }
+                    f.SetValue(obj, list);
+                }
+                else if (ft == typeof(Dictionary<string, int>))
+                {
+                    var dict = new Dictionary<string, int>();
+                    dict["k_" + (seed++)] = 10 + (seed++);
+                    dict["k_" + (seed++)] = 20 + (seed++);
+                    f.SetValue(obj, dict);
+                }
+                else if (ft.IsGenericType && ft.GetGenericTypeDefinition() == typeof(List<>))
+                {
+                    var elemType = ft.GetGenericArguments()[0];
+                    var list = (System.Collections.IList)Activator.CreateInstance(ft);
+                    int count = elemType == typeof(Sword) ? 2 : 1;
+                    for (int k = 0; k < count; k++)
+                    {
+                        var elem = Activator.CreateInstance(elemType);
+                        PopulateNonDefaultRecursive(elem, ref seed, fPath + "[" + k + "]");
+                        list.Add(elem);
+                    }
+                    f.SetValue(obj, list);
+                }
+                else if (!ft.IsPrimitive && !ft.IsArray)
+                {
+                    var nested = f.GetValue(obj) ?? Activator.CreateInstance(ft);
+                    PopulateNonDefaultRecursive(nested, ref seed, fPath);
+                    f.SetValue(obj, nested);
+                }
+                else
+                {
+                    throw new InvalidOperationException("Unhandled field type in reflection probe: " + fPath + " (" + ft.FullName + ")");
+                }
+            }
+        }
+
+        private static void CompareFieldsRecursive(object expected, object actual, string path, List<string> mismatches, ref int fieldsChecked)
+        {
+            if (expected == null && actual == null) return;
+            if (expected == null || actual == null)
+            {
+                mismatches.Add($"{path}: expected={(expected == null ? "null" : "non-null")}, actual={(actual == null ? "null" : "non-null")}");
+                return;
+            }
+            var type = expected.GetType();
+            if (type == typeof(double))
+            {
+                double a = (double)expected, b = (double)actual;
+                if (Math.Abs(a - b) > 1e-12) mismatches.Add($"{path}: expected={a}, actual={b}");
+                return;
+            }
+            if (type == typeof(float))
+            {
+                float a = (float)expected, b = (float)actual;
+                if (Math.Abs(a - b) > 1e-5f) mismatches.Add($"{path}: expected={a}, actual={b}");
+                return;
+            }
+            if (type.IsPrimitive || type.IsEnum || type == typeof(string))
+            {
+                if (!Equals(expected, actual)) mismatches.Add($"{path}: expected={expected}, actual={actual}");
+                return;
+            }
+            if (expected is System.Collections.IList eList && actual is System.Collections.IList aList)
+            {
+                if (eList.Count != aList.Count)
+                {
+                    mismatches.Add($"{path}.Count: expected={eList.Count}, actual={aList.Count}");
+                    return;
+                }
+                for (int i = 0; i < eList.Count; i++)
+                    CompareFieldsRecursive(eList[i], aList[i], $"{path}[{i}]", mismatches, ref fieldsChecked);
+                return;
+            }
+            if (expected is System.Collections.IDictionary eDict && actual is System.Collections.IDictionary aDict)
+            {
+                if (eDict.Count != aDict.Count)
+                {
+                    mismatches.Add($"{path}.Count: expected={eDict.Count}, actual={aDict.Count}");
+                    return;
+                }
+                foreach (System.Collections.DictionaryEntry kv in eDict)
+                {
+                    if (!aDict.Contains(kv.Key))
+                        mismatches.Add($"{path}[{kv.Key}]: missing in actual");
+                    else
+                        CompareFieldsRecursive(kv.Value, aDict[kv.Key], $"{path}[{kv.Key}]", mismatches, ref fieldsChecked);
+                }
+                return;
+            }
+            var fields = type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                var f = fields[i];
+                if (!IsSerializedField(f)) continue;
+                fieldsChecked++;
+                CompareFieldsRecursive(f.GetValue(expected), f.GetValue(actual), path + "." + f.Name, mismatches, ref fieldsChecked);
+            }
         }
     }
 }
