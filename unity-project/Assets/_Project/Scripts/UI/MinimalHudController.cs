@@ -470,6 +470,7 @@ namespace ForgeTax.UI
         /// </summary>
         private void SyncOverlayAndCutsceneHudVisibility()
         {
+            if (IsMainMenuOrCodexOpen) ApplyTitleScreenHudVisibility();
             bool cutscene = IsAnyCutscenePlaying();
             bool modal = IsAnyBlockingModalOpen();
             bool blockGameplayChrome = cutscene || modal;
