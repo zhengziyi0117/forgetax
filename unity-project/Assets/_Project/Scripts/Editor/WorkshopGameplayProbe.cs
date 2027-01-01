@@ -1950,7 +1950,11 @@ namespace ForgeTax.Editor
                                 if (dm.shader == null || dm.shader.name != "ForgeTax/WorkshopLit" || !dm.HasProperty("_BaseColor"))
                                 { darkBlade = false; continue; }
                                 Color dc = dm.GetColor("_BaseColor");
-                                if (0.2126f*dc.r + 0.7152f*dc.g + 0.0722f*dc.b >= 0.30f) darkBlade = false;
+                                float dl = 0.2126f*dc.r + 0.7152f*dc.g + 0.0722f*dc.b;
+                                float upper = dm.name == "Mat_RelicLib_MerchantKnife_edge" ? 0.42f : 0.36f;
+                                // ref_05: cyan-grey metal, rendered main blade ~0.24..0.28 and edge up to ~0.36.
+                                if (dl < 0.12f || dl > upper || dc.g < dc.r * 1.15f || dc.b < dc.r * 1.05f
+                                    || !dm.HasProperty("_Metallic") || dm.GetFloat("_Metallic") <= 0f) darkBlade = false;
                             }
                         }
                     }

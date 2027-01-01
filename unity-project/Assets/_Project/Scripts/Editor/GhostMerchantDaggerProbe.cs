@@ -199,6 +199,33 @@ namespace ForgeTax.Editor
             }
             check(guardOk, "merchant_sword dagger has a distinct crossguard wider than the blade, plus a blade, grip and pommel");
 
+            bool handleOk = false;
+            if (partsOk)
+            {
+                DaggerPart wraps = FindPart(daggerSlot, "ghost_dagger_wrap");
+                Vector3 ps = pommel.bounds.size;
+                float aspect = ps.y > 0f ? ps.x / ps.y : 0f;
+                bool pommelAtEnd = pommel.bounds.max.y <= grip.bounds.center.y;
+                // Count distinct raised binding bands from the wrap geometry.
+                int bands = 0;
+                if (wraps != null)
+                {
+                    var ys = new List<float>();
+                    // Follow one raised side of the grip so diagonal bands do not overlap in the count.
+                        foreach (Vector3 v in wraps.vertices)
+                            if (v.x >= wraps.bounds.max.x - 0.001f) ys.Add(v.y);
+                    ys.Sort();
+                    for (int i = 0; i < ys.Count; i++)
+                        if (i == 0 || ys[i] - ys[i-1] > 0.008f) bands++;
+                }
+                handleOk = wraps != null && wraps.indexCount > 0 && bands >= 5
+                    && wraps.bounds.size.x > 0.039f
+                    && aspect >= 0.85f && aspect <= 1.15f && pommelAtEnd
+                    && ps.x > 0.039f;
+                Info($"handle: wrap bands={bands}, pommel size={Fmt(ps)}, pommel aspect={aspect:F2}");
+            }
+            check(handleOk, "dagger grip has raised binding bands and ends in a distinct square pommel block");
+
             bool materialsOk = partsOk;
             bool dark = blade != null;
             float maxBladeLum = 0f;
@@ -235,13 +262,22 @@ namespace ForgeTax.Editor
                     {
                         bladeMaterialCount++;
                         maxBladeLum = Mathf.Max(maxBladeLum, lum);
-                        if (lum >= 0.30f || Mathf.Max(c.r, Mathf.Max(c.g, c.b)) >= 0.32f || e.maxColorComponent > 0.08f)
+                        // ref_05 rendered crop: main blade ~0.24, brighter lower blade ~0.28,
+                        // cutting-edge highlight up to ~0.36 (sRGB luminance).
+                        // Material albedo is slightly lower than the rendered value under scene lighting.
+                        // 0.12..0.40 keeps the blade visibly metallic-grey without becoming pale or white.
+                        float metallic = m.HasProperty("_Metallic") ? m.GetFloat("_Metallic") : 0f;
+                        bool cyanGrey = c.g >= c.r * 1.15f && c.b >= c.r * 1.05f;
+                        bool isEdge = MaterialKind(r, m) == "edge";
+                        float upper = isEdge ? 0.42f : 0.36f;
+                        if (lum < 0.12f || lum > upper || !cyanGrey || metallic <= 0f
+                            || Mathf.Max(c.r, Mathf.Max(c.g, c.b)) > 0.48f || e.maxColorComponent > 0.08f)
                             dark = false;
                     }
                 }
             }
             dark &= bladeMaterialCount > 0;
-            check(dark && blade != null, $"dagger blade is dark metal (max luminance={maxBladeLum:F3}, required < 0.30; emission <= 0.08)");
+            check(dark && blade != null, $"dagger blade is cyan-grey metal, not white (max luminance={maxBladeLum:F3}; blade 0.12..0.36, edge 0.12..0.42; ref_05 rendered blade ~0.24..0.28, edge <= ~0.36; emission <= 0.08)");
             check(materialsOk, "all dagger parts use ForgeTax/WorkshopLit materials");
 
             Transform merchant = ghostRoot.transform;
@@ -480,6 +516,7 @@ namespace ForgeTax.Editor
                     string kind = MaterialKind(r, mats[submesh]);
                     bool match = wanted == kind
                         || (wanted == "blade" && kind == "edge")
+                        || (wanted == "grip" && kind == "wrap")
                         || (wanted == "pommel" && kind == "guard");
                     if (!match) continue;
                     if (result == null) result = new DaggerPart { transform = mf.transform, renderer = r };

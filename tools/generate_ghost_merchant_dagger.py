@@ -9,10 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "unity-project/Assets/_Project/Resources/Models/Relics/Ghost"
 
 MATERIALS = {
-    "merchant_knife_blade": (0.115, 0.155, 0.135),
-    "merchant_knife_edge":  (0.180, 0.230, 0.200),
+    "merchant_knife_blade": (0.110, 0.190, 0.155),
+    "merchant_knife_edge":  (0.180, 0.255, 0.260),
     "merchant_knife_guard": (0.100, 0.150, 0.130),
     "merchant_knife_grip":  (0.065, 0.060, 0.052),
+    "merchant_knife_wrap":  (0.105, 0.140, 0.115),
 }
 
 parts = {}
@@ -123,22 +124,37 @@ def build():
         [(-0.077,-0.080,-0.017),(0.077,-0.080,-0.017),(0.077,-0.080,0.017),(-0.077,-0.080,0.017)],
     ], "merchant_knife_guard")
 
-    # Wrapped grip: alternating raised and recessed octagonal bands.
-    grip = []
-    for i in range(13):
-        t = i/12
-        y = -0.231 + t*0.134
-        r = 0.0215 + (0.0035 if i % 2 else 0.0) + 0.002*math.sin(math.pi*t)
+    # Dark grip core with seven raised, diagonal binding bands.
+    def grip_ring(y, rx, rz=None, slant=0.0):
+        if rz is None:
+            rz = rx * 0.78
         ring = []
-        for j in range(8):
-            a = 2*math.pi*j/8
-            yy = y + (0.003*math.cos(a) if 0 < i < 12 else 0.0)
-            ring.append((math.cos(a)*r, yy, math.sin(a)*r*0.78))
-        grip.append(ring)
-    loft("ghost_dagger_grip", grip, "merchant_knife_grip")
+        for j in range(12):
+            a = 2 * math.pi * j / 12
+            ring.append((math.cos(a) * rx, y + slant * math.cos(a), math.sin(a) * rz))
+        return ring
 
-    box("ghost_dagger_pommel", "merchant_knife_guard",
-        -0.250, -0.229, 0.043, 0.047, 0.034, 0.036)
+    loft("ghost_dagger_grip", [
+        grip_ring(-0.211, 0.0185),
+        grip_ring(-0.153, 0.0195),
+        grip_ring(-0.096, 0.0195),
+    ], "merchant_knife_grip")
+
+    for i in range(7):
+        y = -0.201 + i * 0.0155
+        slant = 0.0035
+        loft("ghost_dagger_grip", [
+            grip_ring(y - 0.0040, 0.0190, slant=slant),
+            grip_ring(y - 0.0030, 0.0225, slant=slant),
+            grip_ring(y + 0.0030, 0.0225, slant=slant),
+            grip_ring(y + 0.0040, 0.0190, slant=slant),
+        ], "merchant_knife_wrap")
+
+    # Distinct square-faced pommel block, wider than the wrapped grip.
+    x, z = 0.0235, 0.0210
+    def square(y):
+        return [(-x, y, -z), (x, y, -z), (x, y, z), (-x, y, z)]
+    loft("ghost_dagger_pommel", [square(-0.250), square(-0.203)], "merchant_knife_guard")
 
 def write():
     lines = [

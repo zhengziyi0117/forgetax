@@ -464,7 +464,7 @@ namespace ForgeTax.Workshop
                     for (int m = 0; m < knifeMats.Length; m++)
                     {
                         string n = knifeMats[m] != null ? knifeMats[m].name.ToLowerInvariant() : "";
-                        string kind = n.Contains("edge") ? "edge" : n.Contains("guard") ? "guard" : n.Contains("grip") ? "grip" : "blade";
+                        string kind = n.Contains("edge") ? "edge" : n.Contains("guard") ? "guard" : n.Contains("wrap") ? "wrap" : n.Contains("grip") ? "grip" : "blade";
                         knifeMats[m] = GetMerchantKnifeMaterial(kind);
                     }
                     r.sharedMaterials = knifeMats;
@@ -678,13 +678,17 @@ namespace ForgeTax.Workshop
             float metallic = 0.15f, smoothness = 0.25f;
             switch (part)
             {
-                case "edge": color = new Color(0.180f, 0.230f, 0.200f, 1f); break;
+                case "edge": color = new Color(0.180f, 0.255f, 0.260f, 1f); break;
                 case "guard": color = new Color(0.100f, 0.150f, 0.130f, 1f); break;
                 case "grip":
                     color = new Color(0.065f, 0.060f, 0.052f, 1f);
                     metallic = 0f; smoothness = 0.15f;
                     break;
-                default: color = new Color(0.115f, 0.155f, 0.135f, 1f); break;
+                case "wrap":
+                    color = new Color(0.105f, 0.140f, 0.115f, 1f);
+                    metallic = 0f; smoothness = 0.15f;
+                    break;
+                default: color = new Color(0.110f, 0.190f, 0.155f, 1f); break;
             }
             Material mat = new Material(shader) { name = "Mat_RelicLib_" + key };
             if (mat.HasProperty(BaseColorId)) mat.SetColor(BaseColorId, color);
