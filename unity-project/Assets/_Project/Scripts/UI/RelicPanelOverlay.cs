@@ -415,13 +415,15 @@ namespace ForgeTax.UI
 
         private void BuildVendingBadges()
         {
-            GameObject row = CreateRect("BadgeRow", _vendingRoot.transform, new Vector2(0.28f, 1f), new Vector2(0.92f, 1f), new Vector2(0f, -12f), new Vector2(0f, 40f), new Vector2(0.5f, 1f));
+            GameObject row = CreateRect("BadgeRow", _vendingRoot.transform, new Vector2(0.24f, 1f), new Vector2(0.89f, 1f), new Vector2(0f, -12f), new Vector2(0f, 38f), new Vector2(0.5f, 1f));
             HorizontalLayoutGroup h = row.AddComponent<HorizontalLayoutGroup>();
             h.spacing = 10f;
             h.childAlignment = TextAnchor.MiddleLeft;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
             h.childForceExpandWidth = false;
             h.childForceExpandHeight = true;
-            h.padding = new RectOffset(4, 4, 0, 0);
+            h.padding = new RectOffset(4, 4, 2, 2);
 
             _badgeCoins = CreateBadge(row.transform, "BadgeCoins", SwordCoinGreen);
             _badgeGold = CreateBadge(row.transform, "BadgeGold", BrushedBrass);
@@ -432,6 +434,8 @@ namespace ForgeTax.UI
         {
             GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Outline), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(210f, 34f);
             Image img = go.GetComponent<Image>();
             img.color = CharcoalPlate;
             Outline ol = go.GetComponent<Outline>();
@@ -439,7 +443,9 @@ namespace ForgeTax.UI
             ol.effectDistance = new Vector2(1.5f, -1.5f);
             LayoutElement le = go.GetComponent<LayoutElement>();
             le.preferredWidth = 210f;
-            le.minHeight = 34f;
+            le.minWidth = 140f;
+            le.preferredHeight = 34f;
+            le.minHeight = 30f;
             Text t = AddText(go.transform, "Label", "", _font, 16, TextAnchor.MiddleCenter, accent);
             t.resizeTextForBestFit = true;
             t.resizeTextMinSize = 12;

@@ -206,12 +206,12 @@ namespace ForgeTax.UI
                     continue;
                 }
 
-                // 2. Virtual joystick check
+                // 2. Virtual joystick (including floating left-half zone) check
                 if (virtualJoystick != null && virtualJoystick.isActiveAndEnabled && virtualJoystick.ContainsScreenPoint(pos))
                 {
                     _activeTouches[id] = new ActiveWxTouch { Route = TouchRoute.Joystick, LastPos = pos };
                     HasActiveDirectTouch = _activeTouches.Count > 0;
-                    virtualJoystick.ExternalPointerDown(id, pos);
+                    virtualJoystick.BeginFloating(id, pos, null);
                     continue;
                 }
 
@@ -338,6 +338,7 @@ namespace ForgeTax.UI
                 GameObject go = _raycastBuffer[i].gameObject;
                 if (go == null) continue;
                 if (touchLookPad != null && go == touchLookPad.gameObject) continue;
+                if (virtualJoystick != null && (go == virtualJoystick.gameObject || (virtualJoystick.floatZone != null && go == virtualJoystick.floatZone.gameObject))) continue;
 
                 if (btnObj == null)
                 {

@@ -568,6 +568,8 @@ namespace ForgeTax.Editor
             RunP01SaveRoundTripReflectionProbe();
             HammerOverexposureProbe.RunChecks(ctrl, hud, Check, Info);
 
+            RunP1AnvilGeometryProbe();
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
         }
@@ -2953,6 +2955,25 @@ namespace ForgeTax.Editor
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
         }
 
+private static string ResolveProbeOutPath(string defaultFileName)
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    string p = args[i + 1];
+                    string dir = Path.GetDirectoryName(p);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    return p;
+                }
+            }
+            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+            string logsDir = Path.Combine(projectRoot, "Logs");
+            Directory.CreateDirectory(logsDir);
+            return Path.Combine(logsDir, defaultFileName);
+        }
+
         [MenuItem("ForgeTax/Run P0-1 Save Round-Trip Reflection Probe")]
         public static void RunP01SaveRoundTripProbeCli()
         {
@@ -2962,8 +2983,7 @@ namespace ForgeTax.Editor
             string summary = $"[P0-1 Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            Directory.CreateDirectory("/workspace/forgetax-fix/p0-1-evidence");
-            File.WriteAllText("/workspace/forgetax-fix/p0-1-evidence/p0_1_reflection_probe.log", Log.ToString());
+            File.WriteAllText(ResolveProbeOutPath("p0_1_reflection_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
 
@@ -3187,6 +3207,81 @@ namespace ForgeTax.Editor
                 fieldsChecked++;
                 P01CompareFields(f.GetValue(expected), f.GetValue(actual), path + "." + f.Name, mismatches, ref fieldsChecked);
             }
+        }
+
+        [MenuItem("ForgeTax/Run P1 Anvil Horn & Base Geometry Probe")]
+        public static void RunP1AnvilProbeCli()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            _pass = _fail = 0;
+            Log.Length = 0;
+            RunP1AnvilGeometryProbe();
+            string summary = $"[P1 Anvil Probe] SUMMARY: {_pass} passed, {_fail} failed";
+            Log.AppendLine(summary);
+            Debug.Log(summary);
+            File.WriteAllText(ResolveProbeOutPath("p1_anvil_probe.log"), Log.ToString());
+            if (_fail > 0) throw new Exception(summary);
+        }
+
+        private static void RunP1AnvilGeometryProbe()
+        {
+            GameObject anvilRoot = GameObject.Find("Anvil");
+            Check(anvilRoot != null, "p1-anvil: Anvil root exists in WorkshopMain");
+            if (anvilRoot == null) return;
+
+            MeshFilter bodyMf = null, stumpMf = null, bandsMf = null;
+            foreach (var mf in anvilRoot.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                string n = mf.gameObject.name.ToLowerInvariant();
+                if (n == "anvil_body") bodyMf = mf;
+                else if (n == "stump") stumpMf = mf;
+                else if (n == "stump_bands") bandsMf = mf;
+            }
+            Check(bodyMf != null && stumpMf != null && bandsMf != null,
+                $"p1-anvil: Anvil.obj submeshes present (body={bodyMf != null}, stump={stumpMf != null}, bands={bandsMf != null})");
+
+            if (bodyMf != null)
+            {
+                var verts = bodyMf.sharedMesh.vertices;
+                float minX = float.MaxValue, maxX = float.MinValue;
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    Vector3 wp = bodyMf.transform.TransformPoint(verts[i]);
+                    float lx = wp.x - anvilRoot.transform.position.x;
+                    if (wp.y >= 0.80f)
+                    {
+                        if (lx < minX) minX = lx;
+                        if (lx > maxX) maxX = lx;
+                    }
+                }
+                Check(maxX > 0.85f && maxX > Math.Abs(minX) + 0.15f,
+                    $"p1-anvil: horn points RIGHT (+X) relative to player view (minX={minX:F3}, maxX={maxX:F3})");
+            }
+
+            int CheckWinding(MeshFilter mf, string label)
+            {
+                if (mf == null || mf.sharedMesh == null) return -1;
+                var m = mf.sharedMesh;
+                var vs = m.vertices;
+                var ns = m.normals;
+                var tris = m.triangles;
+                int inverted = 0;
+                for (int i = 0; i + 2 < tris.Length; i += 3)
+                {
+                    Vector3 a = vs[tris[i]], b = vs[tris[i + 1]], c = vs[tris[i + 2]];
+                    Vector3 gn = Vector3.Cross(b - a, c - a);
+                    if (gn.sqrMagnitude < 1e-12f) continue;
+                    Vector3 vn = ns[tris[i]];
+                    if (Vector3.Dot(gn, vn) < 0f) inverted++;
+                }
+                Check(inverted == 0, $"p1-anvil: {label} has 0 inverted triangles (inverted={inverted}, total={tris.Length / 3})");
+                return inverted;
+            }
+
+            CheckWinding(stumpMf, "stump");
+            CheckWinding(bandsMf, "stump_bands");
+            CheckWinding(bodyMf, "anvil_body");
         }
 
         private static void Finish()
