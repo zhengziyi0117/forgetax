@@ -3609,30 +3609,6 @@ namespace ForgeTax.Editor
             CheckWinding(bodyMf, "anvil_body");
         }
 
-        /// <summary>
-        /// Resolves probe output directory: uses CLI `-probeOut <dir>` when supplied,
-        /// otherwise defaults to project-relative `<project>/Logs/ProbeOutput` (gitignored).
-        /// </summary>
-        public static string ResolveProbeOutDir(string subDir = null)
-        {
-            string baseDir = null;
-            string[] args = Environment.GetCommandLineArgs();
-            for (int i = 0; i < args.Length - 1; i++)
-            {
-                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
-                {
-                    baseDir = args[i + 1];
-                    break;
-                }
-            }
-            if (string.IsNullOrEmpty(baseDir))
-            {
-                string projRoot = Directory.GetParent(Application.dataPath).FullName;
-                baseDir = Path.Combine(projRoot, "Logs", "ProbeOutput");
-            }
-            return string.IsNullOrEmpty(subDir) ? baseDir : Path.Combine(baseDir, subDir);
-        }
-
         [MenuItem("ForgeTax/Run P1 No-Ad Off-WeChat & WX Leak Probe")]
         public static void RunP1NoAdProbeCli()
         {
