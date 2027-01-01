@@ -703,82 +703,123 @@ namespace ForgeTax.Editor
 
         private static DiegeticCalendarBoard BuildCalendarBoard(Transform parent, Font font)
         {
-            // Full 7-column x 5-row (30-Day) Paper Calendar mounted left of the probability board (matches ft-2.jpg)
-            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-2.42f, 2.24f, 4.02f), Vector3.zero, new Vector2(760, 620), 0.00192f);
-            AddPanelBg(canvasObj.transform, new Color(0.88f, 0.83f, 0.73f, 0.97f));
+            // 7-column x 4-row (24-Day Contract) Paper Calendar mounted left of the probability board (matches ref_01_anvil.jpg)
+            GameObject canvasObj = CreateWorldCanvas("Calendar_Canvas", parent, new Vector3(-2.42f, 2.24f, 4.02f), Vector3.zero, new Vector2(760, 540), 0.00192f);
 
             DiegeticCalendarBoard cal = canvasObj.AddComponent<DiegeticCalendarBoard>();
-            // Crisp dark header strip across the top of the calendar (high-contrast warm gold text)
+            PopulateCalendarBoardCanvas(canvasObj, cal, font);
+            return cal;
+        }
+
+        public static void PopulateCalendarBoardCanvas(GameObject canvasObj, DiegeticCalendarBoard cal, Font font)
+        {
+            RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
+            if (canvasRt != null) canvasRt.sizeDelta = new Vector2(760, 540);
+            AddPanelBg(canvasObj.transform, new Color(0.88f, 0.83f, 0.73f, 0.97f));
+
+            // Crisp dark header strip across the top of the calendar
             GameObject calHeaderStrip = new GameObject("CalendarHeaderStrip");
             calHeaderStrip.transform.SetParent(canvasObj.transform, false);
             RectTransform calHeaderRt = calHeaderStrip.AddComponent<RectTransform>();
-            calHeaderRt.anchoredPosition = new Vector2(0f, 266f);
-            calHeaderRt.sizeDelta = new Vector2(744f, 70f);
+            calHeaderRt.anchoredPosition = new Vector2(0f, 224f);
+            calHeaderRt.sizeDelta = new Vector2(744f, 68f);
             Image calHeaderImg = calHeaderStrip.AddComponent<Image>();
             calHeaderImg.color = new Color(0.13f, 0.09f, 0.06f, 0.96f);
             calHeaderImg.raycastTarget = false;
-            cal.titleText = AddText(canvasObj.transform, "Title", "第 1 天 · 目标 1,800G", font, 40, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.46f), new Vector2(0, 266), new Vector2(720, 64));
+
+            cal.titleText = AddText(canvasObj.transform, "Title", "第 1/24 天 · 目标 1,800 G", font, 38, TextAnchor.MiddleCenter, new Color(1f, 0.86f, 0.46f), new Vector2(0, 224), new Vector2(720, 62));
             cal.titleText.horizontalOverflow = HorizontalWrapMode.Overflow;
             cal.titleText.verticalOverflow = VerticalWrapMode.Overflow;
             cal.titleText.fontStyle = FontStyle.Bold;
 
-            int totalDays = DiegeticCalendarBoard.TotalCalendarDays; // 30
+            int totalDays = DiegeticCalendarBoard.TotalCalendarDays; // 24
             int cols = DiegeticCalendarBoard.CalendarColumns;        // 7
             cal.dayCellBackgrounds = new Image[totalDays];
             cal.dayCellTexts = new Text[totalDays];
-            cal.pastDayCrossTexts = new Text[totalDays];
+            cal.pastDayCrossImages = new Image[totalDays];
             cal.currentDayCircleImages = new Image[totalDays];
-            cal.tributeScaleTexts = new Text[totalDays];
+            cal.tributeIconImages = new Image[totalDays];
+            cal.pastDayCrossTexts = new Text[0];
+            cal.tributeScaleTexts = new Text[0];
 
             float startX = -306f;
-            float startY = 188f;
+            float startY = 128f;
             float stepX = 102f;
-            float stepY = 98f;
+            float stepY = 106f;
 
-            // Dedicated START label positioned cleanly above Day 1
-            cal.startLabelText = AddText(canvasObj.transform, "StartLabel", "起点", font, 16, TextAnchor.MiddleCenter, new Color(0.73f, 0.11f, 0.11f), new Vector2(startX, startY + 52f), new Vector2(94, 22));
+            // START label positioned cleanly above Day 1
+            cal.startLabelText = AddText(canvasObj.transform, "StartLabel", "START", font, 16, TextAnchor.MiddleCenter, new Color(0.73f, 0.11f, 0.11f), new Vector2(startX, startY + 54f), new Vector2(94, 22));
+            cal.startLabelText.fontStyle = FontStyle.Bold;
+
+            Sprite crossSprite = DiegeticCalendarBoard.GetRedCrossSprite();
+            Sprite circleSprite = DiegeticCalendarBoard.GetRedCircleSprite();
+            Sprite scaleSprite = DiegeticCalendarBoard.GetTributeScaleSprite();
+            Sprite dragonSprite = DiegeticCalendarBoard.GetDragonMarkSprite();
 
             for (int i = 0; i < totalDays; i++)
             {
                 int col = i % cols;
                 int row = i / cols;
                 int dayNum = i + 1;
+                bool isMerchantDay = (dayNum % 3 == 0) && dayNum < totalDays;
+                bool isDragonDay = (dayNum == totalDays);
 
                 GameObject cell = new GameObject("Day_" + dayNum);
                 cell.transform.SetParent(canvasObj.transform, false);
                 RectTransform rt = cell.AddComponent<RectTransform>();
-                rt.sizeDelta = new Vector2(94, 88);
+                rt.sizeDelta = new Vector2(94, 96);
                 rt.anchoredPosition = new Vector2(startX + col * stepX, startY - row * stepY);
                 Image bg = cell.AddComponent<Image>();
-                bg.color = new Color(0.90f, 0.85f, 0.76f, 0.95f);
+                bg.color = isDragonDay
+                    ? new Color(0.93f, 0.82f, 0.78f, 0.95f)
+                    : (isMerchantDay ? new Color(0.84f, 0.88f, 0.94f, 0.95f) : new Color(0.90f, 0.85f, 0.76f, 0.95f));
+                bg.raycastTarget = false;
                 cal.dayCellBackgrounds[i] = bg;
 
-                // Current-day circular highlight indicator
+                // Day number
+                Text txt = AddText(cell.transform, "DayNum", dayNum.ToString(), font, 30, TextAnchor.MiddleCenter, new Color(0.16f, 0.13f, 0.09f), new Vector2(0, 14), new Vector2(86, 44));
+                txt.fontStyle = FontStyle.Bold;
+                cal.dayCellTexts[i] = txt;
+
+                // Current-day hand-drawn red circle sprite (no Unicode glyph)
                 GameObject ringObj = new GameObject("CurrentCircle");
                 ringObj.transform.SetParent(cell.transform, false);
                 RectTransform ringRt = ringObj.AddComponent<RectTransform>();
-                ringRt.sizeDelta = new Vector2(60, 60);
-                ringRt.anchoredPosition = new Vector2(0, 4);
+                ringRt.sizeDelta = new Vector2(68, 68);
+                ringRt.anchoredPosition = new Vector2(0, 12);
                 Image ringImg = ringObj.AddComponent<Image>();
-                ringImg.color = new Color(0.86f, 0.22f, 0.18f, 0.26f);
+                ringImg.sprite = circleSprite;
+                ringImg.color = Color.white;
+                ringImg.raycastTarget = false;
                 ringObj.SetActive(dayNum == 1);
                 cal.currentDayCircleImages[i] = ringImg;
 
-                // Day number
-                Text txt = AddText(cell.transform, "DayNum", dayNum.ToString(), font, 28, TextAnchor.MiddleCenter, new Color(0.16f, 0.13f, 0.09f), new Vector2(0, 12), new Vector2(86, 44));
-                cal.dayCellTexts[i] = txt;
+                // Past-day hand-drawn red X sprite (no Unicode glyph)
+                GameObject crossObj = new GameObject("PastCrossImg");
+                crossObj.transform.SetParent(cell.transform, false);
+                RectTransform crossRt = crossObj.AddComponent<RectTransform>();
+                crossRt.sizeDelta = new Vector2(72, 72);
+                crossRt.anchoredPosition = new Vector2(0, 10);
+                Image crossImg = crossObj.AddComponent<Image>();
+                crossImg.sprite = crossSprite;
+                crossImg.color = Color.white;
+                crossImg.raycastTarget = false;
+                crossObj.SetActive(false);
+                cal.pastDayCrossImages[i] = crossImg;
 
-                // Red X overlay for past days
-                Text crossTxt = AddText(cell.transform, "PastX", "×", font, 46, TextAnchor.MiddleCenter, new Color(0.86f, 0.15f, 0.15f, 0.82f), new Vector2(0, 4), new Vector2(84, 72));
-                crossTxt.gameObject.SetActive(false);
-                cal.pastDayCrossTexts[i] = crossTxt;
-
-                // Blue balance/scale tribute icon on tribute days (3, 6, 9, ..., 30)
-                Text scaleTxt = AddText(cell.transform, "TributeScale", "税", font, 22, TextAnchor.MiddleCenter, new Color(0.11f, 0.31f, 0.85f, 1f), new Vector2(0, -24), new Vector2(84, 28));
-                scaleTxt.gameObject.SetActive(dayNum % 3 == 0);
-                cal.tributeScaleTexts[i] = scaleTxt;
+                // Blue balance-scale sprite on merchant days (3..21) and crimson dragon crest on Day 24
+                GameObject iconObj = new GameObject("TributeIconImg");
+                iconObj.transform.SetParent(cell.transform, false);
+                RectTransform iconRt = iconObj.AddComponent<RectTransform>();
+                iconRt.sizeDelta = new Vector2(30, 30);
+                iconRt.anchoredPosition = new Vector2(0, -26);
+                Image iconImg = iconObj.AddComponent<Image>();
+                iconImg.sprite = isDragonDay ? dragonSprite : scaleSprite;
+                iconImg.color = Color.white;
+                iconImg.raycastTarget = false;
+                iconObj.SetActive(isMerchantDay || isDragonDay);
+                cal.tributeIconImages[i] = iconImg;
             }
-            return cal;
         }
 
         private static DragonAltarStation BuildDragonAltarUi(GameObject stationRoot, Renderer eyeRenderer, Light eyeLight, Transform pupil, Renderer[] claws, Font font)
