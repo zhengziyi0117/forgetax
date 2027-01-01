@@ -51,6 +51,7 @@ namespace ForgeTax.Multiplayer
         public string LanIpv4 { get; private set; } = "";
         public string PublicIpv6 { get; private set; } = "";
         public string LastError { get; private set; } = "";
+        public string BindDiagnostic { get; private set; } = "";
 
         public event Action OnAddressesUpdated;
 
@@ -89,13 +90,17 @@ namespace ForgeTax.Multiplayer
             TryProbeRouteAddress(AddressFamily.InterNetworkV6, new[] { "2400:3200::1", "240c::6666", "2606:4700:4700::1111" }, out string routeV6);
             if (!string.IsNullOrEmpty(routeV6)) PublicIpv6 = routeV6;
 
-            TryProbeRouteAddress(AddressFamily.InterNetwork, new[] { "223.5.5.5", "114.114.114.114", "1.1.1.1" }, out string routeV4);
-            if (!string.IsNullOrEmpty(routeV4)) LanIpv4 = routeV4;
-
 #if UNITY_ANDROID && !UNITY_EDITOR
-            // Layer 2: Android native java.net.NetworkInterface enumeration (catches hotspot/LAN when no internet route exists).
+            // Layer 2: Android native java.net.NetworkInterface enumeration FIRST for LanIpv4 so Wi-Fi/hotspot (wlan*/ap*)
+            // is preferred over cellular (rmnet*) CGNAT addresses when both are active.
             TryEnumerateAndroidNativeAddresses();
 #endif
+
+            if (string.IsNullOrEmpty(LanIpv4))
+            {
+                TryProbeRouteAddress(AddressFamily.InterNetwork, new[] { "223.5.5.5", "114.114.114.114", "1.1.1.1" }, out string routeV4);
+                if (!string.IsNullOrEmpty(routeV4)) LanIpv4 = routeV4;
+            }
 
             // Layer 3: Relaxed .NET NetworkInterface fallback (do NOT filter out OperationalStatus.Unknown on Android!).
             try
@@ -192,6 +197,8 @@ namespace ForgeTax.Multiplayer
         {
             try
             {
+                string preferredWifiV4 = "";
+                string otherPrivateV4 = "";
                 using (var niClass = new AndroidJavaClass("java.net.NetworkInterface"))
                 using (var en = niClass.CallStatic<AndroidJavaObject>("getNetworkInterfaces"))
                 {
@@ -203,6 +210,10 @@ namespace ForgeTax.Multiplayer
                             bool isUp = ni.Call<bool>("isUp");
                             bool isLoop = ni.Call<bool>("isLoopback");
                             if (!isUp || isLoop) continue;
+
+                            string ifName = (ni.Call<string>("getName") ?? "").ToLowerInvariant();
+                            bool isWifiOrAp = ifName.StartsWith("wlan") || ifName.StartsWith("ap") || ifName.StartsWith("swlan") || ifName.StartsWith("softap") || ifName.StartsWith("eth");
+                            bool isCellular = ifName.StartsWith("rmnet") || ifName.StartsWith("ccmni") || ifName.StartsWith("pdp");
 
                             using (var addrs = ni.Call<AndroidJavaObject>("getInetAddresses"))
                             {
@@ -219,9 +230,12 @@ namespace ForgeTax.Multiplayer
 
                                         if (IPAddress.TryParse(hostAddr, out IPAddress parsed))
                                         {
-                                            if (parsed.AddressFamily == AddressFamily.InterNetwork && string.IsNullOrEmpty(LanIpv4))
+                                            if (parsed.AddressFamily == AddressFamily.InterNetwork && IsPrivateIpv4(hostAddr))
                                             {
-                                                if (IsPrivateIpv4(hostAddr)) LanIpv4 = hostAddr;
+                                                if (isWifiOrAp && string.IsNullOrEmpty(preferredWifiV4))
+                                                    preferredWifiV4 = hostAddr;
+                                                else if (!isCellular && string.IsNullOrEmpty(otherPrivateV4))
+                                                    otherPrivateV4 = hostAddr;
                                             }
                                             else if (parsed.AddressFamily == AddressFamily.InterNetworkV6 && string.IsNullOrEmpty(PublicIpv6))
                                             {
@@ -237,6 +251,8 @@ namespace ForgeTax.Multiplayer
                         }
                     }
                 }
+                if (!string.IsNullOrEmpty(preferredWifiV4)) LanIpv4 = preferredWifiV4;
+                else if (string.IsNullOrEmpty(LanIpv4) && !string.IsNullOrEmpty(otherPrivateV4)) LanIpv4 = otherPrivateV4;
             }
             catch (Exception ex)
             {
@@ -309,7 +325,7 @@ namespace ForgeTax.Multiplayer
         }
         public void StopServer() { IsRunning = false; }
 #else
-        private const string WsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B05";
+        private const string WsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
         private const string RoomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         private const int MaxPlayers = 4;
         private const int MaxEmoteId = 5;
@@ -407,45 +423,73 @@ namespace ForgeTax.Multiplayer
             if (IsRunning && Port == port) return true;
             StopServer();
             RefreshLocalAddresses();
-            Port = port > 0 ? port : 8787;
+            int basePort = port > 0 ? port : 8787;
+            Port = basePort;
             LastError = "";
+            BindDiagnostic = "";
 
-            try
+            Exception lastBindEx = null;
+            for (int attempt = 0; attempt < 9; attempt++)
             {
+                int tryPort = basePort + attempt;
                 try
                 {
-                    var v6 = new TcpListener(IPAddress.IPv6Any, Port);
-                    v6.Server.DualMode = true;
-                    v6.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                    v6.Start();
-                    _listener = v6;
-                    IsDualStackIpv6 = true;
-                }
-                catch (SocketException)
-                {
-                    var v4 = new TcpListener(IPAddress.Any, Port);
-                    v4.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                    v4.Start();
-                    _listener = v4;
-                    IsDualStackIpv6 = false;
-                }
+                    try
+                    {
+                        var v6 = new TcpListener(IPAddress.IPv6Any, tryPort);
+                        v6.Server.DualMode = true;
+                        v6.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                        v6.Start();
+                        _listener = v6;
+                        IsDualStackIpv6 = true;
+                        BindDiagnostic = "DualStack(IPv6+IPv4)";
+                    }
+                    catch (Exception v6Ex)
+                    {
+                        if (v6Ex is SocketException v6Sock && v6Sock.SocketErrorCode == SocketError.AddressAlreadyInUse)
+                        {
+                            throw;
+                        }
+                        BindDiagnostic = "IPv4Only(" + v6Ex.GetType().Name + ")";
+                        var v4 = new TcpListener(IPAddress.Any, tryPort);
+                        v4.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                        v4.Start();
+                        _listener = v4;
+                        IsDualStackIpv6 = false;
+                    }
 
-                Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
-                _cts = new CancellationTokenSource();
-                IsRunning = true;
-                var ct = _cts.Token;
-                var listener = _listener;
-                Task.Run(() => AcceptLoopAsync(listener, ct), ct);
-                Debug.Log($"[EmbeddedCoopHostServer] Started port={Port}, dualStackIPv6={IsDualStackIpv6}, LAN={LanIpv4}, IPv6={PublicIpv6}");
-                return true;
+                    Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+                    _cts = new CancellationTokenSource();
+                    IsRunning = true;
+                    var ct = _cts.Token;
+                    var listener = _listener;
+                    Task.Run(() => AcceptLoopAsync(listener, ct), ct);
+                    Debug.Log($"[EmbeddedCoopHostServer] Started port={Port}, dualStackIPv6={IsDualStackIpv6}, bind={BindDiagnostic}, LAN={LanIpv4}, IPv6={PublicIpv6}");
+                    return true;
+                }
+                catch (SocketException sockEx) when (sockEx.SocketErrorCode == SocketError.AddressAlreadyInUse && attempt < 8)
+                {
+                    lastBindEx = sockEx;
+                    Debug.LogWarning($"[EmbeddedCoopHostServer] Port {tryPort} busy, trying {tryPort + 1}...");
+                }
+                catch (Exception ex)
+                {
+                    lastBindEx = ex;
+                    break;
+                }
             }
-            catch (Exception ex)
+
+            if (lastBindEx is SocketException se)
             {
-                LastError = ex.Message;
-                IsRunning = false;
-                Debug.LogWarning("[EmbeddedCoopHostServer] Start failed: " + ex.Message);
-                return false;
+                LastError = $"端口监听失败 ({se.SocketErrorCode}): {se.Message}";
             }
+            else
+            {
+                LastError = lastBindEx != null ? lastBindEx.Message : "无法绑定本地监听端口";
+            }
+            IsRunning = false;
+            Debug.LogWarning("[EmbeddedCoopHostServer] Start failed: " + LastError);
+            return false;
         }
 
         public void StopServer()
@@ -489,7 +533,7 @@ namespace ForgeTax.Multiplayer
             try
             {
                 NetworkStream stream = client.GetStream();
-                string requestHeader = ReadHttpHeader(stream);
+                string requestHeader = await ReadHttpHeaderAsync(stream, ct);
                 if (string.IsNullOrEmpty(requestHeader))
                 {
                     client.Close();
@@ -501,7 +545,7 @@ namespace ForgeTax.Multiplayer
                     string body = "{\"ok\":true,\"service\":\"forgetax-embedded-host\",\"protocol\":\"v1\"}";
                     string resp = $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
                     byte[] rb = Encoding.UTF8.GetBytes(resp);
-                    stream.Write(rb, 0, rb.Length);
+                    await stream.WriteAsync(rb, 0, rb.Length, ct);
                     client.Close();
                     return;
                 }
@@ -513,11 +557,7 @@ namespace ForgeTax.Multiplayer
                     return;
                 }
                 string key = keyMatch.Groups[1].Value.Trim();
-                string accept;
-                using (SHA1 sha1 = SHA1.Create())
-                {
-                    accept = Convert.ToBase64String(sha1.ComputeHash(Encoding.UTF8.GetBytes(key + WsGuid)));
-                }
+                string accept = ComputeWebSocketAcceptKey(key);
                 string upgrade = "HTTP/1.1 101 Switching Protocols\r\n" +
                                  "Upgrade: websocket\r\n" +
                                  "Connection: Upgrade\r\n" +
@@ -937,20 +977,89 @@ namespace ForgeTax.Multiplayer
             return string.IsNullOrEmpty(s) ? "无名铁匠" : s;
         }
 
-        private static string ReadHttpHeader(NetworkStream stream)
+        private static async Task<string> ReadHttpHeaderAsync(NetworkStream stream, CancellationToken ct)
         {
-            var sb = new StringBuilder();
-            byte[] buf = new byte[1];
-            int max = 8192;
-            while (sb.Length < max)
+            using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                int n = stream.Read(buf, 0, 1);
-                if (n <= 0) return null;
-                sb.Append((char)buf[0]);
-                if (sb.Length >= 4 && sb.ToString(sb.Length - 4, 4) == "\r\n\r\n")
-                    return sb.ToString();
+                timeoutCts.CancelAfter(5000);
+                var sb = new StringBuilder();
+                byte[] buf = new byte[1];
+                int max = 8192;
+                while (sb.Length < max)
+                {
+                    int n = await stream.ReadAsync(buf, 0, 1, timeoutCts.Token);
+                    if (n <= 0) return null;
+                    sb.Append((char)buf[0]);
+                    if (sb.Length >= 4 && sb[sb.Length - 4] == '\r' && sb[sb.Length - 3] == '\n' && sb[sb.Length - 2] == '\r' && sb[sb.Length - 1] == '\n')
+                        return sb.ToString();
+                }
+                return null;
             }
-            return null;
+        }
+
+        /// <summary>
+        /// Zero-reflection RFC 6455 / RFC 3174 SHA-1 WebSocket accept key computation.
+        /// Immune to Android IL2CPP CryptoConfig stripping of SHA1.Create().
+        /// </summary>
+        public static string ComputeWebSocketAcceptKey(string secWebSocketKey)
+        {
+            byte[] input = Encoding.ASCII.GetBytes((secWebSocketKey ?? "").Trim() + WsGuid);
+            return Convert.ToBase64String(ComputeSha1(input));
+        }
+
+        private static byte[] ComputeSha1(byte[] data)
+        {
+            ulong bitLen = (ulong)data.Length * 8UL;
+            int padLen = (56 - ((data.Length + 1) % 64) + 64) % 64;
+            byte[] msg = new byte[data.Length + 1 + padLen + 8];
+            Buffer.BlockCopy(data, 0, msg, 0, data.Length);
+            msg[data.Length] = 0x80;
+            for (int i = 0; i < 8; i++)
+            {
+                msg[msg.Length - 1 - i] = (byte)((bitLen >> (8 * i)) & 0xFF);
+            }
+
+            uint h0 = 0x67452301u, h1 = 0xEFCDAB89u, h2 = 0x98BADCFEu, h3 = 0x10325476u, h4 = 0xC3D2E1F0u;
+            uint[] w = new uint[80];
+
+            for (int offset = 0; offset < msg.Length; offset += 64)
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    int j = offset + i * 4;
+                    w[i] = ((uint)msg[j] << 24) | ((uint)msg[j + 1] << 16) | ((uint)msg[j + 2] << 8) | msg[j + 3];
+                }
+                for (int i = 16; i < 80; i++)
+                {
+                    uint v = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+                    w[i] = (v << 1) | (v >> 31);
+                }
+
+                uint a = h0, b = h1, c = h2, d = h3, e = h4;
+                for (int i = 0; i < 80; i++)
+                {
+                    uint f, k;
+                    if (i < 20) { f = (b & c) | ((~b) & d); k = 0x5A827999u; }
+                    else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1u; }
+                    else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDCu; }
+                    else { f = b ^ c ^ d; k = 0xCA62C1D6u; }
+
+                    uint temp = ((a << 5) | (a >> 27)) + f + e + k + w[i];
+                    e = d; d = c; c = (b << 30) | (b >> 2); b = a; a = temp;
+                }
+                h0 += a; h1 += b; h2 += c; h3 += d; h4 += e;
+            }
+
+            byte[] hash = new byte[20];
+            uint[] hs = { h0, h1, h2, h3, h4 };
+            for (int i = 0; i < 5; i++)
+            {
+                hash[i * 4] = (byte)((hs[i] >> 24) & 0xFF);
+                hash[i * 4 + 1] = (byte)((hs[i] >> 16) & 0xFF);
+                hash[i * 4 + 2] = (byte)((hs[i] >> 8) & 0xFF);
+                hash[i * 4 + 3] = (byte)(hs[i] & 0xFF);
+            }
+            return hash;
         }
 
         private static async Task<byte[]> ReadExactAsync(NetworkStream stream, int count, CancellationToken ct)

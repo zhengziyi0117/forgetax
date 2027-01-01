@@ -492,6 +492,11 @@ namespace ForgeTax.UI
                     _statusPillText.text = "连接中...";
                     _statusPillText.color = Ember;
                 }
+                else if (s.ConnectionState == CoopConnectionState.Error)
+                {
+                    _statusPillText.text = "连接失败";
+                    _statusPillText.color = DangerBorder;
+                }
                 else
                 {
                     _statusPillText.text = "未连接";
@@ -516,17 +521,21 @@ namespace ForgeTax.UI
 
             if (_hostInfoText != null)
             {
-                string codeLine = s.IsInRoom ? $"当前房间码：{s.RoomCode}\n" : "点击上方按钮免部署一键建房\n";
+                string codeLine = s.IsInRoom
+                    ? $"当前房间码：{s.RoomCode}\n"
+                    : (host != null && !host.IsRunning && !string.IsNullOrEmpty(host.LastError)
+                        ? $"开服失败：{host.LastError}\n"
+                        : "点击上方按钮免部署一键建房\n");
                 if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform && host != null)
                 {
                     string lanLine = string.IsNullOrEmpty(host.LanIpv4) ? "局域网：未连接 Wi-Fi/热点" : $"局域网：{host.LanIpv4}:{host.Port}";
                     string v6Line;
                     if (!string.IsNullOrEmpty(host.PublicIpv6))
-                        v6Line = $"公网 IPv6（可跨网直连）：[{host.PublicIpv6}]:{host.Port}";
+                        v6Line = $"公网 IPv6（需未拦截入站）：[{host.PublicIpv6}]:{host.Port}";
                     else if (host.IsProbingIpv6)
                         v6Line = "IPv6：正在探测公网 IPv6 地址...";
                     else
-                        v6Line = "IPv6：未检测到公网 IPv6（可切 4G/5G 后点刷新）";
+                        v6Line = "IPv6：未检测到公网 IPv6（同 Wi-Fi 或用 wss 中继服）";
                     _hostInfoText.text = codeLine + lanLine + "\n" + v6Line;
                 }
                 else
@@ -539,7 +548,12 @@ namespace ForgeTax.UI
             if (_copyV6Btn != null) _copyV6Btn.interactable = s.IsInRoom && host != null && host.IsRunning && !string.IsNullOrEmpty(host.PublicIpv6);
 
             if (_statusFooterText != null && !string.IsNullOrEmpty(s.StatusMessage))
+            {
                 _statusFooterText.text = s.StatusMessage;
+                _statusFooterText.color = s.ConnectionState == CoopConnectionState.Error
+                    ? new Color(1f, 0.56f, 0.50f, 1f)
+                    : Muted;
+            }
 
             if (_leaveBtn != null) _leaveBtn.gameObject.SetActive(s.IsInRoom);
             if (_enterBtn != null) _enterBtn.gameObject.SetActive(s.IsInRoom);

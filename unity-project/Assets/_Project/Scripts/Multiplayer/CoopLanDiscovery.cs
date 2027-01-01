@@ -66,15 +66,25 @@ namespace ForgeTax.Multiplayer
         }
 
         public List<DiscoveredLanRoom> DiscoveredRooms { get; } = new List<DiscoveredLanRoom>();
+        public string LastError { get; private set; } = "";
         public event Action OnRoomsChanged;
 
         private float _beaconTimer;
         private float _pruneTimer;
 
 #if !UNITY_WEBGL || UNITY_EDITOR
+        private struct RawBeaconPacket
+        {
+            public string Json;
+            public string RemoteIp;
+        }
+
         private UdpClient _listenClient;
         private CancellationTokenSource _listenCts;
-        private readonly ConcurrentQueue<DiscoveredLanRoom> _rxQueue = new ConcurrentQueue<DiscoveredLanRoom>();
+        private readonly ConcurrentQueue<RawBeaconPacket> _rawRxQueue = new ConcurrentQueue<RawBeaconPacket>();
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private AndroidJavaObject _multicastLock;
+#endif
 #endif
 
         private void Awake()
@@ -98,6 +108,8 @@ namespace ForgeTax.Multiplayer
         {
 #if !UNITY_WEBGL || UNITY_EDITOR
             if (_listenClient != null) return;
+            LastError = "";
+            AcquireAndroidMulticastLock();
             try
             {
                 _listenClient = new UdpClient();
@@ -115,17 +127,13 @@ namespace ForgeTax.Multiplayer
                         {
                             var res = await client.ReceiveAsync();
                             string json = Encoding.UTF8.GetString(res.Buffer);
-                            LanBeaconDto dto = JsonUtility.FromJson<LanBeaconDto>(json);
-                            if (dto != null && dto.app == "forgetax" && !string.IsNullOrEmpty(dto.roomCode))
+                            if (!string.IsNullOrEmpty(json))
                             {
-                                _rxQueue.Enqueue(new DiscoveredLanRoom
+                                // Enqueue raw JSON only — NEVER call UnityEngine.JsonUtility on a background thread!
+                                _rawRxQueue.Enqueue(new RawBeaconPacket
                                 {
-                                    roomCode = dto.roomCode.Trim().ToUpperInvariant(),
-                                    hostName = string.IsNullOrEmpty(dto.hostName) ? "房主" : dto.hostName,
-                                    hostIp = res.RemoteEndPoint.Address.ToString(),
-                                    port = dto.port > 0 ? dto.port : 8787,
-                                    players = Mathf.Max(1, dto.players),
-                                    maxPlayers = dto.maxPlayers > 0 ? dto.maxPlayers : 4
+                                    Json = json,
+                                    RemoteIp = res.RemoteEndPoint.Address.ToString()
                                 });
                             }
                         }
@@ -138,6 +146,7 @@ namespace ForgeTax.Multiplayer
             }
             catch (Exception ex)
             {
+                LastError = ex.Message;
                 Debug.LogWarning("[CoopLanDiscovery] Listen bind skipped: " + ex.Message);
                 StopListening();
             }
@@ -153,8 +162,56 @@ namespace ForgeTax.Multiplayer
             try { client?.Close(); } catch { }
             try { client?.Dispose(); } catch { }
             try { cts?.Dispose(); } catch { }
+            ReleaseAndroidMulticastLock();
 #endif
         }
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+        private void AcquireAndroidMulticastLock()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                if (_multicastLock != null) return;
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                {
+                    if (activity == null) return;
+                    using (var appContext = activity.Call<AndroidJavaObject>("getApplicationContext"))
+                    using (var wifiManager = appContext.Call<AndroidJavaObject>("getSystemService", "wifi"))
+                    {
+                        if (wifiManager == null) return;
+                        _multicastLock = wifiManager.Call<AndroidJavaObject>("createMulticastLock", "ForgetaxLanDiscovery");
+                        if (_multicastLock != null)
+                        {
+                            _multicastLock.Call("setReferenceCounted", false);
+                            _multicastLock.Call("acquire");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[CoopLanDiscovery] MulticastLock acquire skipped: " + ex.Message);
+            }
+#endif
+        }
+
+        private void ReleaseAndroidMulticastLock()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var lockObj = _multicastLock;
+            _multicastLock = null;
+            if (lockObj == null) return;
+            try
+            {
+                if (lockObj.Call<bool>("isHeld")) lockObj.Call("release");
+            }
+            catch { }
+            try { lockObj.Dispose(); } catch { }
+#endif
+        }
+#endif
 
         private void Update()
         {
@@ -175,10 +232,24 @@ namespace ForgeTax.Multiplayer
             bool changed = false;
             float now = Time.unscaledTime;
             string ownCode = (sess != null && sess.IsInRoom) ? sess.RoomCode : "";
-            while (_rxQueue.TryDequeue(out DiscoveredLanRoom rx))
+            while (_rawRxQueue.TryDequeue(out RawBeaconPacket pkt))
             {
+                LanBeaconDto dto;
+                try { dto = JsonUtility.FromJson<LanBeaconDto>(pkt.Json); }
+                catch { continue; }
+                if (dto == null || dto.app != "forgetax" || string.IsNullOrEmpty(dto.roomCode)) continue;
+
+                var rx = new DiscoveredLanRoom
+                {
+                    roomCode = dto.roomCode.Trim().ToUpperInvariant(),
+                    hostName = string.IsNullOrEmpty(dto.hostName) ? "房主" : dto.hostName,
+                    hostIp = pkt.RemoteIp,
+                    port = dto.port > 0 ? dto.port : 8787,
+                    players = Mathf.Max(1, dto.players),
+                    maxPlayers = dto.maxPlayers > 0 ? dto.maxPlayers : 4,
+                    lastSeenUnscaledTime = now
+                };
                 if (!string.IsNullOrEmpty(ownCode) && rx.roomCode == ownCode) continue;
-                rx.lastSeenUnscaledTime = now;
                 int idx = DiscoveredRooms.FindIndex(r => r.roomCode == rx.roomCode);
                 if (idx >= 0)
                 {
@@ -222,7 +293,16 @@ namespace ForgeTax.Multiplayer
                 using (var udp = new UdpClient())
                 {
                     udp.EnableBroadcast = true;
-                    udp.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort));
+                    try { udp.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Broadcast, DiscoveryPort)); } catch { }
+                    string lanIp = EmbeddedCoopHostServer.Instance != null ? EmbeddedCoopHostServer.Instance.LanIpv4 : "";
+                    if (!string.IsNullOrEmpty(lanIp))
+                    {
+                        string[] octets = lanIp.Split('.');
+                        if (octets.Length == 4 && IPAddress.TryParse($"{octets[0]}.{octets[1]}.{octets[2]}.255", out IPAddress subnetBcast))
+                        {
+                            try { udp.Send(bytes, bytes.Length, new IPEndPoint(subnetBcast, DiscoveryPort)); } catch { }
+                        }
+                    }
                 }
             }
             catch { }
