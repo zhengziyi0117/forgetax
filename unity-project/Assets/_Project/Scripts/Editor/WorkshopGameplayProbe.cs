@@ -617,8 +617,9 @@ namespace ForgeTax.Editor
             RunP1AnvilGeometryProbe();
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
-            RunP1NoAdAndWxLeakProbe();
+            // Run before the main probe reloads the scene.
             AnvilSwordOrientationProbe.RunChecks(ctrl, Check);
+            RunP1NoAdAndWxLeakProbe();
             Finish();
         }
 
