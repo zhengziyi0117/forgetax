@@ -1815,6 +1815,7 @@ namespace ForgeTax.Editor
             ctrl.RefreshAll();
             Check(ctrl.GhostPresence.ActiveFloatingOfferCount == 4,
                 $"v25 Sold-out ghost offer hides its 3D floating good immediately (active={ctrl.GhostPresence.ActiveFloatingOfferCount})");
+            GhostMerchantDaggerProbe.RunChecks(ctrl, Check);
 
             // ---- v25 review 34c3627 fixes ----
             {
