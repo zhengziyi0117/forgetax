@@ -326,7 +326,7 @@ namespace ForgeTax.Multiplayer
                 }
                 if (!string.IsNullOrEmpty(env.message))
                 {
-                    string prefix = env.syncCombo > 0 ? $"✨ {env.actorName} · " : $"{env.actorName}：";
+                    string prefix = env.syncCombo > 0 ? $"{env.actorName} · 合击 · " : $"{env.actorName}：";
                     _controller.ShowCoopToast(prefix + env.message);
                 }
             }
