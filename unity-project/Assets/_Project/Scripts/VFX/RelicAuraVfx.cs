@@ -167,7 +167,8 @@ namespace ForgeTax.VFX
                 Renderer r = _glowRenderers[i];
                 if (r == null || !r.gameObject.activeInHierarchy) continue;
                 Color baseEmit = _baseEmission != null && i < _baseEmission.Length ? _baseEmission[i] : Color.black;
-                _mpb.Clear();
+                // Preserve any existing per-renderer MPB values (tint/color); only overwrite emission.
+                r.GetPropertyBlock(_mpb);
                 _mpb.SetColor(EmissionColorId, baseEmit + emit);
                 r.SetPropertyBlock(_mpb);
             }

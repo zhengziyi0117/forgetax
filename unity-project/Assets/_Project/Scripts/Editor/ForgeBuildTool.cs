@@ -350,6 +350,7 @@ namespace ForgeTax.Editor
                 if (!string.IsNullOrEmpty(err))
                     Debug.LogWarning("[WeChatCoopResourceStripper] Editor restore AppHigh URP failed: " + err);
             }
+            CleanupEmptyCoopOnlyTree();
         }
 
         public void OnPreprocessBuild(BuildReport report)
@@ -414,12 +415,34 @@ namespace ForgeTax.Editor
                 if (string.IsNullOrEmpty(err)) restored++;
                 else Debug.LogWarning("[WeChatCoopResourceStripper] Restore AppHigh URP failed: " + err);
             }
+            CleanupEmptyCoopOnlyTree();
             if (restored > 0)
             {
                 AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
                 Debug.Log($"[WeChatCoopResourceStripper] Restored {restored} parked Resource group(s) after WebGL build.");
             }
+        }
+
+        /// <summary>
+        /// After parking/restore, delete leftover empty CoopOnly folders so they are not left
+        /// as untracked empty trees in the working copy.
+        /// </summary>
+        private static void CleanupEmptyCoopOnlyTree()
+        {
+            DeleteFolderIfEmpty(CharactersDst);
+            DeleteFolderIfEmpty("Assets/_Project/CoopOnly/Models");
+            DeleteFolderIfEmpty("Assets/_Project/CoopOnly/Settings");
+            DeleteFolderIfEmpty("Assets/_Project/CoopOnly");
+        }
+
+        private static void DeleteFolderIfEmpty(string assetPath)
+        {
+            if (!AssetDatabase.IsValidFolder(assetPath)) return;
+            if (AssetDatabase.GetSubFolders(assetPath).Length > 0) return;
+            string[] remaining = AssetDatabase.FindAssets(string.Empty, new[] { assetPath });
+            if (remaining != null && remaining.Length > 0) return;
+            AssetDatabase.DeleteAsset(assetPath);
         }
 
         private static void EnsureFolder(string path)

@@ -947,10 +947,22 @@ namespace ForgeTax.Workshop
             if (cam == null) return null;
 
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            // RaycastNonAlloc does not sort by distance — pick the nearest hit to match Physics.Raycast.
             int hitCount = Physics.RaycastNonAlloc(ray, _rayHitBuffer, 5.5f);
             if (hitCount > 0)
             {
-                WorkshopInteractable direct = ResolveInteractable(_rayHitBuffer[0].collider);
+                int nearest = 0;
+                float nearestDist = _rayHitBuffer[0].distance;
+                for (int i = 1; i < hitCount; i++)
+                {
+                    float d = _rayHitBuffer[i].distance;
+                    if (d < nearestDist)
+                    {
+                        nearestDist = d;
+                        nearest = i;
+                    }
+                }
+                WorkshopInteractable direct = ResolveInteractable(_rayHitBuffer[nearest].collider);
                 if (direct != null && (direct.kind != InteractableKind.StarterRelic || NeedsStarterRelicChoice()))
                     return direct;
             }

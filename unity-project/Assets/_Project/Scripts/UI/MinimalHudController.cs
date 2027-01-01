@@ -2696,7 +2696,18 @@ namespace ForgeTax.UI
 
         public static bool IsOnboardingDone()
         {
-            return SaveService.GetInt(OnboardingDonePrefsKey, 0) == 1;
+            if (SaveService.GetInt(OnboardingDonePrefsKey, 0) == 1) return true;
+            // One-time migrate legacy raw PlayerPrefs written before SaveService routing.
+            try
+            {
+                if (PlayerPrefs.GetInt(OnboardingDonePrefsKey, 0) == 1)
+                {
+                    SaveService.SetInt(OnboardingDonePrefsKey, 1);
+                    return true;
+                }
+            }
+            catch { /* ignore storage errors */ }
+            return false;
         }
 
         public static void MarkOnboardingDone()

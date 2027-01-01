@@ -82,7 +82,7 @@ namespace ForgeTax.UI
                 int count = Input.touchCount;
                 for (int i = 0; i < count; i++)
                 {
-                    Touch t = Input.GetTouch(i);
+                    UnityEngine.Touch t = Input.GetTouch(i);
                     if (t.fingerId == _pointerId)
                     {
                         down = t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled;
