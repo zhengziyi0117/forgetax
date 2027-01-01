@@ -819,6 +819,7 @@ namespace ForgeTax.Workshop
                 }
                 if (_offerLoadedIds[i] != itemId || slotGo.transform.childCount == 0)
                 {
+                    string previousOfferId = _offerLoadedIds[i];
                     _offerLoadedIds[i] = itemId;
                     for (int c = slotGo.transform.childCount - 1; c >= 0; c--)
                     {
@@ -826,7 +827,48 @@ namespace ForgeTax.Workshop
                         if (Application.isPlaying) Destroy(ch);
                         else DestroyImmediate(ch);
                     }
-                    RelicModelLibrary.InstantiateGhostItem(itemId, slotGo.transform, 0.34f);
+                    GameObject offerModel = RelicModelLibrary.InstantiateGhostItem(
+                        itemId, slotGo.transform, itemId == "merchant_sword" ? 0.50f : 0.34f);
+                    BoxCollider offerCollider = slotGo.GetComponent<BoxCollider>();
+                    if (itemId == "merchant_sword")
+                        slotGo.transform.localRotation = Quaternion.identity;
+                    if (offerCollider != null && (itemId == "merchant_sword" || previousOfferId == "merchant_sword"))
+                    {
+                        // Keep the interaction volume over the larger dagger; restore the original
+                        // collider whenever this slot is reused by another offer.
+                        offerCollider.center = new Vector3(0f, 0.14f, 0f);
+                        offerCollider.size = new Vector3(0.42f, 0.48f, 0.42f);
+                        if (itemId == "merchant_sword" && offerModel != null)
+                        {
+                            offerModel.transform.localPosition = new Vector3(0f, 0.14f, 0f);
+                            Bounds db = default;
+                            bool found = false;
+                            foreach (MeshFilter mf in offerModel.GetComponentsInChildren<MeshFilter>(true))
+                            {
+                                if (mf.sharedMesh == null) continue;
+                                Bounds mb = mf.sharedMesh.bounds;
+                                Matrix4x4 toSlot = slotGo.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                                for (int c = 0; c < 8; c++)
+                                {
+                                    Vector3 corner = mb.center + Vector3.Scale(mb.extents, new Vector3(
+                                        (c & 1) == 0 ? -1f : 1f,
+                                        (c & 2) == 0 ? -1f : 1f,
+                                        (c & 4) == 0 ? -1f : 1f));
+                                    Vector3 p = toSlot.MultiplyPoint3x4(corner);
+                                    if (!found) { db = new Bounds(p, Vector3.zero); found = true; }
+                                    else db.Encapsulate(p);
+                                }
+                            }
+                            if (found)
+                            {
+                                Bounds combined = new Bounds(offerCollider.center, offerCollider.size);
+                                combined.Encapsulate(db.min - Vector3.one * 0.02f);
+                                combined.Encapsulate(db.max + Vector3.one * 0.02f);
+                                offerCollider.center = combined.center;
+                                offerCollider.size = combined.size;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -846,8 +888,14 @@ namespace ForgeTax.Workshop
 
         private void Update()
         {
+            AdvanceHover(Time.deltaTime);
+        }
+
+        // Shared by runtime Update and deterministic editor probes.
+        private void AdvanceHover(float deltaTime)
+        {
             if (!_isVisible || _isTransitioning || _ghostRoot == null || !_ghostRoot.activeSelf) return;
-            _hoverPhase += Time.deltaTime * 1.4f;
+            _hoverPhase += deltaTime * 1.4f;
             float bob = Mathf.Sin(_hoverPhase) * 0.035f;
             _ghostRoot.transform.localPosition = _baseLocalPos + new Vector3(0f, bob, 0f);
             for (int i = 0; i < _offerSlots.Length; i++)
@@ -856,7 +904,15 @@ namespace ForgeTax.Workshop
                 if (s == null || !s.activeSelf) continue;
                 float slotBob = Mathf.Sin(_hoverPhase * 1.3f + i * 1.25f) * 0.03f;
                 s.transform.localPosition = OfferLocalPositions[i] + new Vector3(0f, slotBob, 0f);
-                s.transform.Rotate(0f, 32f * Time.deltaTime, 0f, Space.Self);
+                if (_offerLoadedIds[i] == "merchant_sword")
+                {
+                    // No evidence of dagger self-rotation in the original screenshots or trailer.
+                    s.transform.localRotation = Quaternion.identity;
+                }
+                else
+                {
+                    s.transform.Rotate(0f, 32f * deltaTime, 0f, Space.Self);
+                }
             }
         }
     }

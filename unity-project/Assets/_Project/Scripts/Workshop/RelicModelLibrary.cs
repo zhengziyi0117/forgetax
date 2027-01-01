@@ -336,12 +336,35 @@ namespace ForgeTax.Workshop
             inst = Object.Instantiate(prefab, parent, false);
             inst.name = "GhostObj_" + ghostItemId;
             inst.transform.localPosition = Vector3.zero;
-            // dagger floats diagonally like ref_05 (tip up-left)
-            inst.transform.localRotation = ghostItemId == "merchant_sword" ? Quaternion.Euler(0f, 0f, 38f) : Quaternion.identity;
+            // ref_05: the dagger floats diagonally, tip toward the upper left of the viewer.
+            // Viewed from the front, this is the merchant's own upper right (+X).
+            inst.transform.localRotation = ghostItemId == "merchant_sword" ? Quaternion.Euler(0f, 0f, -52f) : Quaternion.identity;
             inst.transform.localScale = Vector3.one;
 
             ApplySharedRelicMaterials(inst);
-            NormalizeScaleOnly(inst, targetMaxExtent);
+            if (ghostItemId == "merchant_sword")
+            {
+                // Scale by the true pommel-to-tip length rather than the projected diagonal extent.
+                float length = 0f;
+                foreach (MeshFilter mf in inst.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null) continue;
+                    Bounds mb = mf.sharedMesh.bounds;
+                    Vector3 size = inst.transform.InverseTransformVector(mf.transform.TransformVector(mb.size));
+                    length = Mathf.Max(length, Mathf.Abs(size.x));
+                    length = Mathf.Max(length, Mathf.Abs(size.y));
+                    length = Mathf.Max(length, Mathf.Abs(size.z));
+                }
+                // The generated model is authored at 0.50 m; preserve the smaller scale for previews.
+                if (targetMaxExtent >= 0.5f && length > 0.0001f)
+                    inst.transform.localScale *= targetMaxExtent / length;
+                else
+                    NormalizeScaleOnly(inst, targetMaxExtent);
+            }
+            else
+            {
+                NormalizeScaleOnly(inst, targetMaxExtent);
+            }
 
             // Ticket variants share ghost_ticket.obj and recolor via MaterialPropertyBlock
             Color ticketBase, ticketEmit;
@@ -364,6 +387,11 @@ namespace ForgeTax.Workshop
                 foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
                 {
                     if (r == null || r.sharedMaterial == null) continue;
+                    if (ghostItemId == "merchant_sword")
+                    {
+                        r.SetPropertyBlock(null);
+                        continue;
+                    }
                     if (!r.sharedMaterial.name.Contains("ghost")) { ApplyGhostSheenToRenderer(r); continue; }
                     _mpb ??= new MaterialPropertyBlock();
                     r.GetPropertyBlock(_mpb);
@@ -423,7 +451,26 @@ namespace ForgeTax.Workshop
             {
                 if (r == null) continue;
                 string part = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
-                r.sharedMaterial = GetSharedPartMaterial(part);
+                bool isMerchantKnife = false;
+                Material[] knifeMats = r.sharedMaterials;
+                foreach (Material km in knifeMats)
+                {
+                    if (km != null && (km.name.Contains("merchant_knife_") || km.name.Contains("MerchantKnife_")))
+                        isMerchantKnife = true;
+                }
+                if (isMerchantKnife)
+                {
+                    // Unity may merge the OBJ into one renderer; map every submesh independently.
+                    for (int m = 0; m < knifeMats.Length; m++)
+                    {
+                        string n = knifeMats[m] != null ? knifeMats[m].name.ToLowerInvariant() : "";
+                        string kind = n.Contains("edge") ? "edge" : n.Contains("guard") ? "guard" : n.Contains("grip") ? "grip" : "blade";
+                        knifeMats[m] = GetMerchantKnifeMaterial(kind);
+                    }
+                    r.sharedMaterials = knifeMats;
+                }
+                else
+                    r.sharedMaterial = GetSharedPartMaterial(part);
                 r.shadowCastingMode = HighQualityMaterials
                     ? UnityEngine.Rendering.ShadowCastingMode.On
                     : UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -618,6 +665,40 @@ namespace ForgeTax.Workshop
             }
             SharedMatCache[kind] = m;
             return m;
+        }
+
+        private static Material GetMerchantKnifeMaterial(string part)
+        {
+            string key = "MerchantKnife_" + part;
+            if (SharedMatCache.TryGetValue(key, out Material cached) && cached != null) return cached;
+
+            Shader shader = Shader.Find("ForgeTax/WorkshopLit");
+            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+            Color color;
+            float metallic = 0.15f, smoothness = 0.25f;
+            switch (part)
+            {
+                case "edge": color = new Color(0.180f, 0.230f, 0.200f, 1f); break;
+                case "guard": color = new Color(0.100f, 0.150f, 0.130f, 1f); break;
+                case "grip":
+                    color = new Color(0.065f, 0.060f, 0.052f, 1f);
+                    metallic = 0f; smoothness = 0.15f;
+                    break;
+                default: color = new Color(0.115f, 0.155f, 0.135f, 1f); break;
+            }
+            Material mat = new Material(shader) { name = "Mat_RelicLib_" + key };
+            if (mat.HasProperty(BaseColorId)) mat.SetColor(BaseColorId, color);
+            if (mat.HasProperty(ColorId)) mat.SetColor(ColorId, color);
+            if (mat.HasProperty(EmissionColorId))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor(EmissionColorId, color * 0.08f); // minimal readability, still dark metal
+            }
+            if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", 0f);
+            BaseMatParams[key] = new Vector3(metallic, smoothness, 0f);
+            ApplyMatProfile(mat, metallic, smoothness, 0f, HighQualityMaterials);
+            SharedMatCache[key] = mat;
+            return mat;
         }
 
         public static Material GetSharedSlotRingMaterial()

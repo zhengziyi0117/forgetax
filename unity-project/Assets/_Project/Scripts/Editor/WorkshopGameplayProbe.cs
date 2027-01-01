@@ -1926,11 +1926,41 @@ namespace ForgeTax.Editor
                 var partNames = new List<string>();
                 int dgVerts = 0;
                 if (dg != null) foreach (MeshFilter mf in dg.GetComponentsInChildren<MeshFilter>(true)) { partNames.Add(mf.gameObject.name); if (mf.sharedMesh != null) dgVerts += mf.sharedMesh.vertexCount; }
-                bool hasGuard = partNames.Exists(n => n.Contains("ghost_dagger_guard"));
+                // Inspect actual submeshes because Unity merges the OBJ objects into one renderer.
+                bool hasGuard = false, hasBlade = false, hasGrip = false;
+                bool darkBlade = true;
+                int bladeCount = 0;
+                if (dg != null)
+                {
+                    foreach (MeshFilter mf in dg.GetComponentsInChildren<MeshFilter>(true))
+                    {
+                        Renderer dr = mf.GetComponent<Renderer>();
+                        if (mf.sharedMesh == null || dr == null) continue;
+                        Material[] mats = dr.sharedMaterials;
+                        for (int si = 0; si < mf.sharedMesh.subMeshCount && si < mats.Length; si++)
+                        {
+                            Material dm = mats[si];
+                            if (dm == null || mf.sharedMesh.GetIndexCount(si) == 0) continue;
+                            if (dm.name == "Mat_RelicLib_MerchantKnife_guard") hasGuard = true;
+                            if (dm.name == "Mat_RelicLib_MerchantKnife_grip") hasGrip = true;
+                            if (dm.name == "Mat_RelicLib_MerchantKnife_blade" || dm.name == "Mat_RelicLib_MerchantKnife_edge")
+                            {
+                                if (dm.name == "Mat_RelicLib_MerchantKnife_blade") hasBlade = true;
+                                bladeCount++;
+                                if (dm.shader == null || dm.shader.name != "ForgeTax/WorkshopLit" || !dm.HasProperty("_BaseColor"))
+                                { darkBlade = false; continue; }
+                                Color dc = dm.GetColor("_BaseColor");
+                                if (0.2126f*dc.r + 0.7152f*dc.g + 0.0722f*dc.b >= 0.30f) darkBlade = false;
+                            }
+                        }
+                    }
+                }
+                darkBlade &= bladeCount > 0;
+                bool daggerParts = hasGuard && hasBlade && hasGrip;
                 bool swordUsed = dg != null && (dg.name.StartsWith("GhostSword_") || partNames.Exists(n => n.ToLowerInvariant().Contains("sword")));
                 float tilt = dg != null ? Mathf.Abs(Mathf.DeltaAngle(0f, dg.transform.localEulerAngles.z)) : 0f;
-                Check(mk == "Ghost/ghost_merchant_dagger" && hasGuard && !swordUsed && tilt > 15f && tilt < 75f,
-                    $"v25i ghost merchant_sword uses dagger mesh, diagonal (key={mk}, guard={hasGuard}, swordUsed={swordUsed}, tiltZ={tilt:0.#}, parts={string.Join(",", partNames)})");
+                Check(mk == "Ghost/ghost_merchant_dagger" && daggerParts && darkBlade && !swordUsed && tilt > 15f && tilt < 75f,
+                    $"v25i ghost merchant_sword uses dagger mesh, diagonal (key={mk}, guard={hasGuard}, darkBlade={darkBlade}, swordUsed={swordUsed}, tiltZ={tilt:0.#}, parts={string.Join(",", partNames)})");
                 UnityEngine.Object.DestroyImmediate(dgHost);
 
                 // 3. lottery sheet: symbols per row == printed number, numbers visible
