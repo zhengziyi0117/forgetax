@@ -69,6 +69,7 @@ namespace ForgeTax.UI
 
             EnsureOverlay();
             _canvas.gameObject.SetActive(true);
+            RefreshSkipButtonSafePlacement();
 
             if (_cameraRig != null)
             {
@@ -212,7 +213,7 @@ namespace ForgeTax.UI
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1600f, 720f);
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1.0f;
 
             // Full-screen tap catcher behind skip button
             var tapGo = new GameObject("TapAdvanceArea", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -284,8 +285,8 @@ namespace ForgeTax.UI
             _bodyText.resizeTextMinSize = 18;
             _bodyText.resizeTextMaxSize = 24;
 
-            // Blinking continue prompt at bottom-right
-            _continueHintText = CreateText(card.transform, "ContinueHint", "▼ 点击继续", 16, FontStyle.Bold, new Color(0.98f, 0.78f, 0.45f, 1f), TextAnchor.LowerRight);
+            // Blinking continue prompt at bottom-right (no Unicode glyphs)
+            _continueHintText = CreateText(card.transform, "ContinueHint", "点击继续", 16, FontStyle.Bold, new Color(0.98f, 0.78f, 0.45f, 1f), TextAnchor.LowerRight);
             var chRt = _continueHintText.rectTransform;
             chRt.anchorMin = new Vector2(1f, 0f);
             chRt.anchorMax = new Vector2(1f, 0f);
@@ -293,29 +294,67 @@ namespace ForgeTax.UI
             chRt.anchoredPosition = new Vector2(-24f, 10f);
             chRt.sizeDelta = new Vector2(160f, 26f);
 
-            // Top-right Skip button (128x44)
-            var skipGo = CreateSolidPanel(canvasGo.transform, "SkipIntroBtn", new Color(0.16f, 0.13f, 0.12f, 0.92f), raycast: true);
+            // U-03: Capsule-safe Skip button with >=88px hit target, placed below WeChat top-right capsule band, no Unicode glyphs
+            RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
+            float canvasW = (canvasRt != null && canvasRt.rect.width > 10f) ? canvasRt.rect.width : 1600f;
+            float canvasH = (canvasRt != null && canvasRt.rect.height > 10f) ? canvasRt.rect.height : 720f;
+            MinimalHudController.GetSafeAreaAndCapsuleClearance(
+                canvasW, canvasH,
+                out _, out float rightInset, out float topInset, out _,
+                out _, out float capsuleBottomClearance);
+
+            var skipGo = CreateSolidPanel(canvasGo.transform, "SkipIntroBtn", new Color(0f, 0f, 0f, 0f), raycast: true);
             var skRt = skipGo.GetComponent<RectTransform>();
             skRt.anchorMin = new Vector2(1f, 1f);
             skRt.anchorMax = new Vector2(1f, 1f);
             skRt.pivot = new Vector2(1f, 1f);
-            skRt.anchoredPosition = new Vector2(-28f, -12f);
-            skRt.sizeDelta = new Vector2(128f, 44f);
+            skRt.anchoredPosition = new Vector2(-(32f + rightInset), -(Mathf.Max(96f, capsuleBottomClearance + 16f) + topInset));
+            skRt.sizeDelta = new Vector2(164f, 88f);
             _skipButton = skipGo.AddComponent<Button>();
             _skipButton.onClick.AddListener(FinishIntro);
 
-            var skBorder = CreateSolidPanel(skipGo.transform, "SkipBorderBottom", new Color(0.725f, 0.11f, 0.11f, 0.85f), raycast: false);
+            // Forged visual pill centered inside the 164x88 hit area
+            var skipVisual = CreateSolidPanel(skipGo.transform, "SkipVisualPill", new Color(0.16f, 0.13f, 0.12f, 0.94f), raycast: false);
+            var svRt = skipVisual.GetComponent<RectTransform>();
+            svRt.anchorMin = new Vector2(0.5f, 0.5f);
+            svRt.anchorMax = new Vector2(0.5f, 0.5f);
+            svRt.pivot = new Vector2(0.5f, 0.5f);
+            svRt.anchoredPosition = Vector2.zero;
+            svRt.sizeDelta = new Vector2(148f, 52f);
+            var svOutline = skipVisual.AddComponent<Outline>();
+            svOutline.effectColor = new Color(0.76f, 0.58f, 0.30f, 0.85f);
+            svOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            var skBorder = CreateSolidPanel(skipVisual.transform, "SkipBorderBottom", new Color(0.725f, 0.11f, 0.11f, 0.9f), raycast: false);
             var sbRt = skBorder.GetComponent<RectTransform>();
             sbRt.anchorMin = new Vector2(0f, 0f);
             sbRt.anchorMax = new Vector2(1f, 0f);
             sbRt.pivot = new Vector2(0.5f, 0f);
             sbRt.anchoredPosition = Vector2.zero;
-            sbRt.sizeDelta = new Vector2(0f, 2f);
+            sbRt.sizeDelta = new Vector2(0f, 3f);
 
-            var skTxt = CreateText(skipGo.transform, "SkipLabel", "跳过 ▸▸", 18, FontStyle.Bold, new Color(0.95f, 0.90f, 0.84f, 1f), TextAnchor.MiddleCenter);
-            Stretch(skTxt.rectTransform, 4f, 0f, -4f, 0f);
+            var skTxt = CreateText(skipVisual.transform, "SkipLabel", "跳过演出", 20, FontStyle.Bold, new Color(0.96f, 0.91f, 0.84f, 1f), TextAnchor.MiddleCenter);
+            Stretch(skTxt.rectTransform, 6f, 0f, -6f, 0f);
 
             ForgeFontProvider.ApplyFontToHierarchy(canvasGo, true);
+        }
+
+        private void RefreshSkipButtonSafePlacement()
+        {
+            if (_skipButton == null || _canvas == null) return;
+            RectTransform canvasRt = _canvas.GetComponent<RectTransform>();
+            float canvasW = (canvasRt != null && canvasRt.rect.width > 10f) ? canvasRt.rect.width : 1600f;
+            float canvasH = (canvasRt != null && canvasRt.rect.height > 10f) ? canvasRt.rect.height : 720f;
+            MinimalHudController.GetSafeAreaAndCapsuleClearance(
+                canvasW, canvasH,
+                out _, out float rightInset, out float topInset, out _,
+                out _, out float capsuleBottomClearance);
+            RectTransform skRt = _skipButton.GetComponent<RectTransform>();
+            if (skRt != null)
+            {
+                skRt.anchoredPosition = new Vector2(-(32f + rightInset), -(Mathf.Max(96f, capsuleBottomClearance + 16f) + topInset));
+                skRt.sizeDelta = new Vector2(164f, 88f);
+            }
         }
 
         private static GameObject CreateSolidPanel(Transform parent, string name, Color color, bool raycast)
