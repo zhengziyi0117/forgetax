@@ -610,6 +610,7 @@ namespace ForgeTax.Editor
 
             RunP01SaveRoundTripReflectionProbe();
             RunAuditRegressionChecks(ctrl, hud);
+            HammerOverexposureProbe.RunChecks(ctrl, hud, Check, Info);
 
             RunP02MerchantSwordValueProbe();
             RunP1AnvilGeometryProbe();
