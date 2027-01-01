@@ -644,6 +644,17 @@ namespace ForgeTax.Editor
                 }
                 Physics.SyncTransforms();
             }
+            try
+            {
+                var rigF = UnityEngine.Object.FindObjectOfType<WorkshopCameraRig>(true);
+                var camF = rigF != null ? rigF.GetComponentInChildren<Camera>(true) : Camera.main;
+                if (ctrl != null && camF != null)
+                    SwordRackFollowupProbe.Run(ctrl, camF, ResolveOutDir(), "runprobe", check, info);
+            }
+            catch (Exception ex)
+            {
+                check(false, "P1 rack follow-up probe exception: " + ex);
+            }
         }
 
 

@@ -52,7 +52,7 @@ namespace ForgeTax.Workshop
             new Vector2(-3.72f, -1.15f),
             new Vector2(-3.72f, -0.40f),
             new Vector2(-3.72f,  0.35f),
-            new Vector2(-3.72f,  2.07f), // StarterRelicTable
+            new Vector2(-3.72f,  1.93f), // StarterRelicTable
             new Vector2(-0.74f,  2.48f), // Anvil
             new Vector2(-1.68f, -3.72f), // VendingMachine
             new Vector2( 1.55f, -3.72f), // DragonAltar

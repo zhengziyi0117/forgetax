@@ -17,7 +17,10 @@ namespace ForgeTax.Workshop
         public const float WallSwordBottom = 0.77f;
         public const float WallSwordBackZ = -0.11f;
         public const float WallLabelY = 0.59f;
-        public const float RelicShelfShift = 0.72f;
+        // 0.72 m left a 0.14 m strip of bare wall between the board's right frame (z=0.740) and the shelf's
+        // south end (z=0.880). 0.58 m puts the shelf end flush against the board, as in ugc_03.
+        public const float RelicShelfShift = 0.58f;
+        public const string ValueLabelSeparator = "·";
         public static float WallTotalWidth => MaxRackSlots * WallSlotPitch + 2f * WallFrameWidth;
         public static float WallCenterZ => WallLeftZ + WallTotalWidth * 0.5f;
 
@@ -33,7 +36,8 @@ namespace ForgeTax.Workshop
             string amount = value >= 1000000000L
                 ? ((double)value).ToString("0.###E+00", CultureInfo.InvariantCulture)
                 : value.ToString("N0", CultureInfo.InvariantCulture);
-            return "+" + sword.Level.ToString(CultureInfo.InvariantCulture) + " - " + amount + " G";
+            // Original wall labels read "+30 · 106,054,907 G" (ugc_03). U+00B7 is present in ForgeChinese.otf.
+            return "+" + sword.Level.ToString(CultureInfo.InvariantCulture) + " " + ValueLabelSeparator + " " + amount + " G";
         }
 
         private Transform SetWallPart(string name, Vector3 pos, Vector3 scale, Material wood)

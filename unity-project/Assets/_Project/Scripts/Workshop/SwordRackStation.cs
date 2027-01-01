@@ -26,7 +26,6 @@ namespace ForgeTax.Workshop
         private readonly string[] _slotFormIds = new string[MaxRackSlots];
         private readonly GameObject[] _slotDynamicModels = new GameObject[MaxRackSlots];
         private readonly Renderer[][] _slotDynamicRenderers = new Renderer[MaxRackSlots][];
-        private MaterialPropertyBlock _swordStateMpb;
         private Vector3[] _slotRestPos;
         private Quaternion[] _slotRestRot;
         private Vector3 _hatchRestEuler;
@@ -190,12 +189,22 @@ namespace ForgeTax.Workshop
                 AlignWallSword(slot, next.transform);
             }
 
-            if (_slotDynamicRenderers[slot] != null && _slotDynamicRenderers[slot].Length > 0)
+            // Wall-hung swords keep their own sculpted part materials (white blades, gold trim, dark grips,
+            // green leaves). The tier/heat wash from ApplyForgeState adds a warm emission of up to
+            // ~(0.80, 0.75, 0.44) to every part of a +30 sword, which turns the whole wall sword into a flat
+            // yellow silhouette. The original wall swords (ugc_10: +99 world tree) show no such wash, so the
+            // rack never applies it and clears any block left on a reused instance.
+            ClearSlotForgeState(slot);
+        }
+
+        private void ClearSlotForgeState(int slot)
+        {
+            Renderer[] renderers = _slotDynamicRenderers[slot];
+            if (renderers == null) return;
+            for (int i = 0; i < renderers.Length; i++)
             {
-                if (_swordStateMpb == null) _swordStateMpb = new MaterialPropertyBlock();
-                SwordModelLibrary.ApplyForgeState(
-                    _slotDynamicRenderers[slot], sword, false, false, 0f,
-                    _swordStateMpb, out _, out _);
+                Renderer r = renderers[i];
+                if (r != null && r.HasPropertyBlock()) r.SetPropertyBlock(null);
             }
         }
 
