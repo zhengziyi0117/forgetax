@@ -115,7 +115,6 @@ namespace ForgeTax.Editor
             string prevRelDst = cfg.ProjectConf.relativeDST;
             bool prevDev = cfg.CompileOptions.DevelopBuild;
             bool prevWebgl2 = cfg.CompileOptions.Webgl2;
-            bool prevCompressDataPackage = cfg.ProjectConf.compressDataPackage;
 
             WXConvertCore.WXExportError err;
             try
@@ -128,8 +127,6 @@ namespace ForgeTax.Editor
                 cfg.ProjectConf.relativeDST = relOut;
                 cfg.CompileOptions.DevelopBuild = devBuild;
                 cfg.CompileOptions.Webgl2 = true;
-                cfg.ProjectConf.compressDataPackage = true;
-                Debug.Log($"[ForgeBuildTool] compressDataPackage={(cfg.ProjectConf.compressDataPackage ? 1 : 0)}");
 
                 Debug.Log($"[ForgeBuildTool] Starting WXConvertCore.DoExport(buildWebGL=true) -> DST='{absOut}', relativeDST='{relOut}', DevelopBuild={devBuild}");
                 err = WXConvertCore.DoExport(true);
@@ -141,10 +138,6 @@ namespace ForgeTax.Editor
                 cfg.ProjectConf.relativeDST = prevRelDst;
                 cfg.CompileOptions.DevelopBuild = prevDev;
                 cfg.CompileOptions.Webgl2 = prevWebgl2;
-                cfg.ProjectConf.compressDataPackage = prevCompressDataPackage;
-                // The WeChat SDK saves the config during export; persist the restored values too.
-                EditorUtility.SetDirty(cfg);
-                AssetDatabase.SaveAssetIfDirty(cfg);
             }
 
             if (Application.isBatchMode)
