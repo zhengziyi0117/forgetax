@@ -97,6 +97,10 @@ namespace ForgeTax.Workshop
         private Material _shardMat;
         private Transform _modelAnchor;
         private Vector3 _modelAnchorRestPos;
+        private GameObject _seatingAnvil;
+        private const float AnvilSwordSeatGap = 0.0005f;
+        private float _seatingAnvilTopY;
+        private bool _hasSeatingAnvilTop;
         private GameObject _activeModelObj;
         private Renderer[] _activeModelRenderers;
         private MaterialPropertyBlock _modelMpb;
@@ -448,6 +452,7 @@ namespace ForgeTax.Workshop
             {
                 _modelAnchor.localPosition = _modelAnchorRestPos + new Vector3(0f, -0.012f, 0f);
                 _modelAnchor.localScale = Vector3.one * (_modelScale * (outcome == StrikeOutcome.GreatSuccess ? 1.12f : 1.04f));
+                PreventSwordPenetration();
             }
             if (outcome == StrikeOutcome.GreatSuccess)
             {
@@ -759,6 +764,7 @@ namespace ForgeTax.Workshop
                     _modelAnchor.localEulerAngles = _modelLocalEuler;
                     _modelAnchor.localScale = Vector3.one * _modelScale;
                     _modelAnchor.gameObject.SetActive(_swordVisibleOnAnvil);
+                    SeatActiveModelOnAnvil();
                     if (swordSprite != null) swordSprite.gameObject.SetActive(false);
                     if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(false);
                     _loadedFormId = form.Id;
@@ -827,6 +833,115 @@ namespace ForgeTax.Workshop
                     swordRoot.localEulerAngles = new Vector3(22f, 0f, 0f);
                 if (swordSprite != null) swordSprite.gameObject.SetActive(false);
                 if (bladeRenderer != null) bladeRenderer.gameObject.SetActive(true);
+            }
+        }
+
+        // Each sword form has a different thickness. Adjust only the resting height.
+        private void SeatActiveModelOnAnvil()
+        {
+            if (_modelAnchor == null || _activeModelRenderers == null) return;
+            if (_seatingAnvil == null)
+            {
+                Transform station = _modelAnchor.parent;
+                Transform localAnvil = station != null ? station.Find("Anvil") : null;
+                _seatingAnvil = localAnvil != null ? localAnvil.gameObject : GameObject.Find("Anvil");
+            }
+            if (_seatingAnvil == null) return;
+
+            bool hasAnvil = false;
+            float topY = float.MinValue;
+            foreach (Renderer r in _seatingAnvil.GetComponentsInChildren<Renderer>(false))
+            {
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy || r is ParticleSystemRenderer) continue;
+                topY = Mathf.Max(topY, r.bounds.max.y);
+                hasAnvil = true;
+            }
+            if (!hasAnvil) return;
+
+            _seatingAnvilTopY = topY;
+            _hasSeatingAnvilTop = true;
+            Vector3 currentPos = _modelAnchor.localPosition;
+            Quaternion currentRot = _modelAnchor.localRotation;
+            Vector3 currentScale = _modelAnchor.localScale;
+            _modelAnchor.localPosition = _modelAnchorRestPos;
+            _modelAnchor.localEulerAngles = _modelLocalEuler;
+            _modelAnchor.localScale = Vector3.one * _modelScale;
+
+            float minY;
+            bool hasSword = TryGetActiveModelMinY(out minY);
+
+            Vector3 localDelta = Vector3.zero;
+            if (hasSword)
+            {
+                Vector3 worldDelta = Vector3.up * (topY + AnvilSwordSeatGap - minY);
+                localDelta = _modelAnchor.parent != null
+                    ? _modelAnchor.parent.InverseTransformVector(worldDelta)
+                    : worldDelta;
+                _modelAnchorRestPos += localDelta;
+            }
+
+            _modelAnchor.localPosition = currentPos + localDelta;
+            _modelAnchor.localRotation = currentRot;
+            _modelAnchor.localScale = currentScale;
+            PreventSwordPenetration();
+        }
+
+        private bool TryGetActiveModelMinY(out float minY)
+        {
+            minY = float.MaxValue;
+            bool hasSword = false;
+            if (_activeModelRenderers == null) return false;
+            for (int i = 0; i < _activeModelRenderers.Length; i++)
+            {
+                Renderer r = _activeModelRenderers[i];
+                if (r == null || !r.enabled) continue;
+                if (r.gameObject.activeInHierarchy)
+                {
+                    minY = Mathf.Min(minY, r.bounds.min.y);
+                    hasSword = true;
+                }
+                else
+                {
+                    Bounds b = r.localBounds;
+                    Matrix4x4 m = r.localToWorldMatrix;
+                    float y = m.MultiplyPoint3x4(b.center).y;
+                    float extent = Mathf.Abs(m.m10) * b.extents.x
+                        + Mathf.Abs(m.m11) * b.extents.y
+                        + Mathf.Abs(m.m12) * b.extents.z;
+                    minY = Mathf.Min(minY, y - extent);
+                    hasSword = true;
+                }
+            }
+            return hasSword;
+        }
+
+        // Impact feedback may rebound or wobble, but must not push the sword into the anvil.
+        private void PreventSwordPenetration()
+        {
+            if (!_hasSeatingAnvilTop || _modelAnchor == null || _activeModelObj == null) return;
+            float minY;
+            if (!TryGetActiveModelMinY(out minY)) return;
+            float lift = _seatingAnvilTopY + AnvilSwordSeatGap - minY;
+            if (lift > 0f)
+            {
+                Vector3 pos = _modelAnchor.position;
+                pos.y += lift;
+                _modelAnchor.position = pos;
+            }
+        }
+
+        public void SettleSwordBodyForProbe()
+        {
+            _depressTimer = 99f;
+            _jitterTimer = 99f;
+            _damageWobbleTimer = 99f;
+            _scalePopTimer = 99f;
+            if (_modelAnchor != null)
+            {
+                _modelAnchor.localPosition = _modelAnchorRestPos;
+                _modelAnchor.localEulerAngles = _modelLocalEuler;
+                _modelAnchor.localScale = Vector3.one * _modelScale;
+                _swordBodyIdle = true;
             }
         }
 
@@ -1057,6 +1172,7 @@ namespace ForgeTax.Workshop
             _modelAnchor.localPosition = _modelAnchorRestPos + posOffset;
             _modelAnchor.localEulerAngles = _modelLocalEuler + rotOffset;
             _modelAnchor.localScale = Vector3.one * (_modelScale * scaleMult);
+            PreventSwordPenetration();
         }
 
         private void UpdateGreatPillar(float dt)

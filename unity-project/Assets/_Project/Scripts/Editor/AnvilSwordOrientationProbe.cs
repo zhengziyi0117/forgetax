@@ -118,6 +118,14 @@ namespace ForgeTax.Editor
             foreach (var c in cases)
             {
                 av.UpdateSwordAppearance(c.sw, c.frenzy);
+                // Check penetration before resetting any in-progress impact feedback.
+                float activeClearance = 0f;
+                if (av.ActiveModelRenderers != null && av.ActiveModelRenderers.Length > 0)
+                {
+                    activeClearance = ComputeRenderersBounds(av.ActiveModelRenderers).min.y - anvilFaceTopY;
+                    LogInfo($"u06 [{c.label}] clearance before settling={activeClearance:F4}m");
+                }
+                av.SettleSwordBodyForProbe();
                 Transform anchor = av.transform.parent != null ? av.transform.parent.Find("Sword3D_AnvilAnchor") : null;
                 if (anchor == null)
                 {
@@ -151,10 +159,54 @@ namespace ForgeTax.Editor
                     $"u06 [{c.label}]: sword tip points RIGHT (+X) like anvil horn (tipDirX={tipWorldDirX:F2}, leftMaxW={leftHalfMaxWidth:F3}, rightMaxW={rightHalfMaxWidth:F3})");
                 check(swordSpanX > swordSpanY * 2.5f,
                     $"u06 [{c.label}]: sword lies flat horizontally on anvil face (spanX={swordSpanX:F3}m, spanY={swordSpanY:F3}m)");
-                check(clearanceY >= -0.025f && clearanceY <= 0.12f,
+                check(activeClearance >= 0f && clearanceY >= 0f && clearanceY <= 0.002f,
                     $"u06 [{c.label}]: sword rests on anvil face without clipping or floating (clearanceY={clearanceY:F4}m)");
                 check(overhangLeft <= 0.14f && overhangRight <= 0.25f,
                     $"u06 [{c.label}]: sword stays centered over anvil face without hanging far off left edge (overhangL={overhangLeft:F3}m, overhangR={overhangRight:F3}m)");
+            }
+
+            if (!string.IsNullOrEmpty(shotOutDir))
+            {
+                av.UpdateSwordAppearance(hotSw, true);
+                av.SetSwordVisible(true);
+
+                foreach (StrikeOutcome hit in new[] { StrikeOutcome.Success, StrikeOutcome.GreatSuccess })
+                {
+                    av.PoseHitFrameForCapture(hit);
+                    float hitClearance = ComputeRenderersBounds(av.ActiveModelRenderers).min.y - anvilFaceTopY;
+                    check(hitClearance >= 0f && hitClearance <= 0.002f,
+                        $"u06 hit frame [{hit}]: sword does not penetrate anvil (clearanceY={hitClearance:F4}m)");
+                }
+
+                var feedback = typeof(AnvilSwordVisual).GetMethod("UpdateSwordBodyFeedback",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                float lowest = float.MaxValue;
+                if (feedback != null)
+                {
+                    foreach (StrikeOutcome hit in new[] { StrikeOutcome.Success, StrikeOutcome.Damage, StrikeOutcome.GreatSuccess })
+                    {
+                        av.ApplyImpactFeedback(hit);
+                        for (int i = 0; i < 30; i++)
+                        {
+                            feedback.Invoke(av, new object[] { 0.01f });
+                            lowest = Mathf.Min(lowest, ComputeRenderersBounds(av.ActiveModelRenderers).min.y - anvilFaceTopY);
+                        }
+                    }
+                }
+                check(feedback != null && lowest >= 0f,
+                    $"u06 impact animation: minimum clearance remains non-negative (minimum={lowest:F4}m)");
+
+                av.SetSwordVisible(false);
+                av.UpdateSwordAppearance(merchantSw, false);
+                av.SetSwordVisible(true);
+                av.SettleSwordBodyForProbe();
+                float hiddenClearance = ComputeRenderersBounds(av.ActiveModelRenderers).min.y - anvilFaceTopY;
+                check(hiddenClearance >= 0f && hiddenClearance <= 0.002f,
+                    $"u06 form changed while hidden: sword rests on anvil (clearanceY={hiddenClearance:F4}m)");
+
+                av.UpdateSwordAppearance(hotSw, true);
+                av.SetSwordVisible(true);
+                RunRayChecks(ctrl, check, LogInfo, shotOutDir, shotPrefix);
             }
 
             // Capture screenshots with delivered worn_sword (+1) on anvil matching ref_01_anvil.jpg camera
@@ -180,6 +232,156 @@ namespace ForgeTax.Editor
                     CaptureCamera(cam, 1560, 720, Path.Combine(shotOutDir, $"{shotPrefix}_19p5x9_1560x720.png"));
                 }
             }
+        }
+
+        private static bool _recordingMainBaseline;
+
+        public static void RunRayChecksCli()
+        {
+            string outDir = WorkshopGameplayProbe.ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
+            ForgeGameController ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>();
+            var engine = new ForgeEngine();
+            engine.StartNewRun();
+            ctrl.InitializeForProbe(engine);
+            ctrl.RefreshAll();
+            var sw = engine.State.Swords.Count > 0 ? engine.State.Swords[0] : engine.SpawnNewSword(0, null, SwordSource.Delivered);
+            ctrl.anvilSwordVisual.SetSwordVisible(true);
+            ctrl.anvilSwordVisual.UpdateSwordAppearance(sw, false);
+            ctrl.anvilSwordVisual.SetSwordVisible(true);
+            var lines = new List<string>();
+            bool failed = false;
+            _recordingMainBaseline = true;
+            RunRayChecks(ctrl, (ok, msg) =>
+            {
+                lines.Add((ok ? "[PASS] " : "[FAIL] ") + msg);
+                if (!ok) failed = true;
+            }, msg => lines.Add("[INFO] " + msg), outDir, GetArg("-shotPrefix") ?? "main");
+            _recordingMainBaseline = false;
+            File.WriteAllLines(Path.Combine(outDir, "anvil_ray_report.txt"), lines);
+            if (failed) throw new Exception("Anvil ray checks failed");
+        }
+
+        private static void RunRayChecks(ForgeGameController ctrl, Action<bool, string> check,
+            Action<string> info, string outDir, string prefix)
+        {
+            GameObject hit = GameObject.Find("Anvil_InteractHit");
+            Camera cam = Camera.main;
+            WorkshopCameraRig rig = ctrl.cameraRig;
+            if (hit == null || cam == null || rig == null)
+            {
+                check(false, "u06 ray checks: Anvil_InteractHit, camera and rig present");
+                return;
+            }
+
+            Vector3 rigPos = rig.transform.position;
+            Quaternion rigRot = rig.transform.rotation;
+            Vector3 camPos = cam.transform.position;
+            Quaternion camRot = cam.transform.rotation;
+            float aspect = cam.aspect;
+            var swordAnchor = GameObject.Find("Sword3D_AnvilAnchor");
+            if (swordAnchor == null)
+            {
+                foreach (Transform t in UnityEngine.Object.FindObjectsOfType<Transform>(true))
+                {
+                    if (t.name == "Sword3D_AnvilAnchor" && t.gameObject.scene.IsValid())
+                    {
+                        swordAnchor = t.gameObject;
+                        break;
+                    }
+                }
+            }
+            var sb = new System.Text.StringBuilder();
+            try
+            {
+                Physics.SyncTransforms();
+                cam.aspect = 1600f / 720f;
+                rig.transform.position = new Vector3(-0.70f, 1.56f, 0.55f);
+                rig.LookAtWorldPointImmediate(hit.GetComponent<Collider>().bounds.center);
+
+                string center = NearestRayHit(cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f)));
+                info("u06 centre ray => " + center);
+                sb.AppendLine("centre: " + center);
+                check(center == "Anvil_InteractHit", "u06 centre ray hits Anvil_InteractHit (actual=" + center + ")");
+
+                sb.Append("grid:");
+                for (int y = 0; y < 7; y++)
+                {
+                    var row = new System.Text.StringBuilder();
+                    for (int x = 0; x < 7; x++)
+                    {
+                        float vx = 0.2f + x * 0.1f;
+                        float vy = 0.15f + y * 0.1f;
+                        string name = NearestRayHit(cam.ViewportPointToRay(new Vector3(vx, vy, 0f)));
+                        if (x > 0) row.Append(',');
+                        row.Append(name);
+                    }
+                    sb.AppendLine();
+                    sb.Append(row.ToString());
+                    info("u06 grid vy=" + (0.15f + y * 0.1f).ToString("F2") + ": " + row.ToString());
+                }
+                sb.AppendLine();
+                int colliders = swordAnchor != null ? swordAnchor.GetComponentsInChildren<Collider>(true).Length : -1;
+                sb.AppendLine("sword colliders: " + colliders);
+
+                string baseline = GetArg("-rayBaseline");
+                string[] actual = sb.ToString().Replace("\r", "").Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                // Recorded from main b7c5f00 at the same camera pose.
+                string[] expectedGrid = new[]
+                {
+                    "Floor,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Floor",
+                    "Floor,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Floor",
+                    "Floor,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Floor",
+                    "Floor,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Floor",
+                    "Wall_North_Anvil,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Wall_North_Anvil",
+                    "Wall_North_Anvil,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Wall_North_Anvil",
+                    "Wall_North_Anvil,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Anvil_InteractHit,Wall_North_Anvil",
+                };
+                bool baselineRun = _recordingMainBaseline;
+                if (!baselineRun)
+                {
+                    if (!string.IsNullOrEmpty(baseline))
+                    {
+                        string[] external = File.ReadAllLines(baseline);
+                        expectedGrid = new string[7];
+                        for (int i = 0; i < 7 && i + 2 < external.Length; i++) expectedGrid[i] = external[i + 2];
+                    }
+                    bool gridMatch = actual.Length == 10;
+                    for (int i = 0; gridMatch && i < 7; i++)
+                        if (expectedGrid[i] != actual[i + 2]) gridMatch = false;
+                    check(gridMatch, "u06 7x7 ray grid matches main baseline");
+                    check(colliders == 0, "u06 sword has no colliders, matching main (count=" + colliders + ")");
+                }
+                File.WriteAllText(Path.Combine(outDir, (string.IsNullOrEmpty(prefix) ? "after" : prefix) + "_anvil_rays.txt"), sb.ToString());
+            }
+            finally
+            {
+                rig.transform.position = rigPos;
+                rig.transform.rotation = rigRot;
+                cam.transform.position = camPos;
+                cam.transform.rotation = camRot;
+                cam.aspect = aspect;
+            }
+        }
+
+        private static string NearestRayHit(Ray ray)
+        {
+            string name = "-";
+            float best = float.MaxValue;
+            foreach (RaycastHit h in Physics.RaycastAll(ray, 12f, ~0, QueryTriggerInteraction.Collide))
+            {
+                if (h.distance < best)
+                {
+                    best = h.distance;
+                    name = h.collider.name;
+                }
+                else if (h.distance == best && string.CompareOrdinal(h.collider.name, name) < 0)
+                {
+                    name = h.collider.name;
+                }
+            }
+            return name;
         }
 
         private static Bounds ComputeAnvilBodyBounds(GameObject anvilGo, out float hornDirX, out float faceTopY, out float faceMinX, out float faceMaxX)
