@@ -88,7 +88,7 @@ namespace ForgeTax.Workshop
             CaptureRestTransforms();
             ApplyDragonEyeAngle();
             EnsureU09Visuals();
-            if (dragonEyeRenderer != null)
+            if (dragonEyeRenderer != null && dragonEyeRenderer.name != "DragonEye_SlitQuad")
             {
                 _eyeMat = dragonEyeRenderer.material;
             }
@@ -485,8 +485,8 @@ namespace ForgeTax.Workshop
                     Renderer r = clawMarkRenderers[i];
                     if (r == null) continue;
                     bool lit = i < _currentRage;
-                    Color baseCol = lit ? new Color(0.92f, 0.16f, 0.12f, 1f) : new Color(0.58f, 0.12f, 0.10f, 1f);
-                    Color emitCol = lit ? new Color(1.0f, 0.14f, 0.08f) * 2.6f : new Color(0.45f, 0.06f, 0.04f) * 0.45f;
+                    Color baseCol = lit ? new Color(0.66f, 0.12f, 0.09f, 1f) : new Color(0.44f, 0.09f, 0.07f, 1f);
+                    Color emitCol = lit ? new Color(0.45f, 0.07f, 0.04f) * 0.8f : new Color(0.18f, 0.03f, 0.02f) * 0.25f;
                     Material shared = r.sharedMaterial;
                     if (shared != null && shared.HasProperty(EmissionColorId))
                     {
@@ -743,7 +743,7 @@ namespace ForgeTax.Workshop
                 if (br != null && unlit != null)
                 {
                     Material darkGreyMat = new Material(unlit);
-                    Color darkGrey = new Color(0.085f, 0.088f, 0.092f, 1f);
+                    Color darkGrey = new Color(0.011f, 0.011f, 0.012f, 1f);
                     if (darkGreyMat.HasProperty(BaseColorId)) darkGreyMat.SetColor(BaseColorId, darkGrey);
                     if (darkGreyMat.HasProperty(ColorId)) darkGreyMat.SetColor(ColorId, darkGrey);
                     br.sharedMaterial = darkGreyMat;
@@ -769,11 +769,11 @@ namespace ForgeTax.Workshop
             lintel.transform.localEulerAngles = Vector3.zero;
             lintel.transform.localScale = new Vector3(2.86f, 0.34f, 0.44f);
             Renderer lr = lintel.GetComponent<Renderer>();
-            Shader lit = Shader.Find("ForgeTax/WorkshopLit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            if (lr != null && lit != null)
+            Shader lintSh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
+            if (lr != null && lintSh != null)
             {
-                Material lintelMat = new Material(lit);
-                Color stoneCol = new Color(0.44f, 0.43f, 0.38f, 1f);
+                Material lintelMat = new Material(lintSh);
+                Color stoneCol = new Color(0.52f, 0.51f, 0.47f, 1f);
                 if (lintelMat.HasProperty(BaseColorId)) lintelMat.SetColor(BaseColorId, stoneCol);
                 if (lintelMat.HasProperty(ColorId)) lintelMat.SetColor(ColorId, stoneCol);
                 if (lintelMat.HasProperty("_Metallic")) lintelMat.SetFloat("_Metallic", 0.02f);
@@ -809,8 +809,8 @@ namespace ForgeTax.Workshop
                 }
                 quadGo.transform.SetParent(eyeT.parent, false);
                 quadGo.transform.localPosition = new Vector3(eyeT.localPosition.x, eyeT.localPosition.y + 0.18f, 0.20f);
-                quadGo.transform.localEulerAngles = new Vector3(0f, 0f, -5f);
-                quadGo.transform.localScale = new Vector3(1.10f, 0.360f, 1f);
+                quadGo.transform.localEulerAngles = Vector3.zero;
+                quadGo.transform.localScale = new Vector3(1.28f, 0.275f, 1f);
 
                 Texture2D eyeTex = CreateDragonEyeTexture(256, 128);
                 _u09OwnedAssets.Add(eyeTex);
@@ -841,8 +841,8 @@ namespace ForgeTax.Workshop
             Shader spriteSh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
             Material sharedHeadMat = new Material(spriteSh);
             sharedHeadMat.mainTexture = headTex;
-            if (sharedHeadMat.HasProperty(BaseColorId)) sharedHeadMat.SetColor(BaseColorId, new Color(0.92f, 0.18f, 0.14f, 1f));
-            if (sharedHeadMat.HasProperty(ColorId)) sharedHeadMat.SetColor(ColorId, new Color(0.92f, 0.18f, 0.14f, 1f));
+            if (sharedHeadMat.HasProperty(BaseColorId)) sharedHeadMat.SetColor(BaseColorId, new Color(0.58f, 0.10f, 0.08f, 1f));
+            if (sharedHeadMat.HasProperty(ColorId)) sharedHeadMat.SetColor(ColorId, new Color(0.58f, 0.10f, 0.08f, 1f));
             _u09OwnedAssets.Add(sharedHeadMat);
 
             for (int i = 0; i < clawMarkRenderers.Length; i++)
@@ -912,21 +912,36 @@ namespace ForgeTax.Workshop
             }
             _u09OwnedAssets.Add(copperMat);
 
+            Material baseCopperMat = new Material(lit);
+            Color darkRedCopper = new Color(0.45f, 0.18f, 0.10f, 1f);
+            if (baseCopperMat.HasProperty(BaseColorId)) baseCopperMat.SetColor(BaseColorId, darkRedCopper);
+            if (baseCopperMat.HasProperty(ColorId)) baseCopperMat.SetColor(ColorId, darkRedCopper);
+            if (baseCopperMat.HasProperty("_Metallic")) baseCopperMat.SetFloat("_Metallic", 0.42f);
+            if (baseCopperMat.HasProperty("_Smoothness")) baseCopperMat.SetFloat("_Smoothness", 0.38f);
+            if (baseCopperMat.HasProperty("_Glossiness")) baseCopperMat.SetFloat("_Glossiness", 0.38f);
+            if (baseCopperMat.HasProperty(EmissionColorId))
+            {
+                baseCopperMat.EnableKeyword("_EMISSION");
+                baseCopperMat.SetColor(EmissionColorId, new Color(0.025f, 0.008f, 0.004f, 1f));
+            }
+            _u09OwnedAssets.Add(baseCopperMat);
+
             foreach (Renderer r in bellRoot.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
                 string rn = r.name;
-                if (rn.IndexOf("Base", StringComparison.OrdinalIgnoreCase) >= 0 || rn.IndexOf("Plunger", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (rn.IndexOf("Plunger", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                bool isBase = rn.IndexOf("Base", StringComparison.OrdinalIgnoreCase) >= 0; if (isBase) r.transform.localPosition = new Vector3(r.transform.localPosition.x, r.transform.localPosition.y - 0.004f, r.transform.localPosition.z); Material targetMat = isBase ? baseCopperMat : copperMat;
                 var mats = r.sharedMaterials;
                 if (mats != null && mats.Length > 1)
                 {
                     var next = new Material[mats.Length];
-                    for (int m = 0; m < mats.Length; m++) next[m] = copperMat;
+                    for (int m = 0; m < mats.Length; m++) next[m] = targetMat;
                     r.sharedMaterials = next;
                 }
                 else
                 {
-                    r.sharedMaterial = copperMat;
+                    r.sharedMaterial = targetMat;
                 }
             }
         }
@@ -1031,9 +1046,9 @@ namespace ForgeTax.Workshop
                     float radial = Mathf.Sqrt(nx * nx * 0.72f + ny * ny * 1.15f);
                     float angle = Mathf.Atan2(ny, nx);
                     float veins = 0.88f + 0.12f * Mathf.Sin(angle * 22f + radial * 9f);
-                    Color core = new Color(0.94f, 0.54f, 0.21f, 1f);
-                    Color mid = new Color(0.84f, 0.30f, 0.10f, 1f);
-                    Color rim = new Color(0.35f, 0.075f, 0.025f, 1f);
+                    Color core = new Color(0.98f, 0.58f, 0.23f, 1f);
+                    Color mid = new Color(0.88f, 0.33f, 0.11f, 1f);
+                    Color rim = new Color(0.38f, 0.085f, 0.028f, 1f);
                     Color c = radial < 0.48f
                         ? Color.Lerp(core, mid, radial / 0.48f)
                         : Color.Lerp(mid, rim, Mathf.Clamp01((radial - 0.48f) / 0.52f));
