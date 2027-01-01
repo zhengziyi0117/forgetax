@@ -631,12 +631,12 @@ namespace ForgeTax.Workshop
 
             // Reposition slanted dark plaque cleanly below the front lip of AltarTable (matching frame_003.jpg)
             // Positioned cleanly on lower front of AltarTable so top clears multi-line station prompt and bottom clears toast
-            signGo.transform.position = new Vector3(1.55f, 0.62f, -2.15f);
-            signGo.transform.eulerAngles = new Vector3(22f, 180f, 0f);
-            signGo.transform.localScale = Vector3.one * 0.00140f;
+            signGo.transform.position = new Vector3(1.55f, 0.30f, -2.15f);
+            signGo.transform.eulerAngles = new Vector3(16f, 180f, 0f);
+            signGo.transform.localScale = Vector3.one * 0.00130f;
 
             RectTransform rootRt = signGo.GetComponent<RectTransform>();
-            if (rootRt != null) rootRt.sizeDelta = new Vector2(760f, 188f);
+            if (rootRt != null) rootRt.sizeDelta = new Vector2(760f, 184f);
 
             // Clear old flat layout children except root background
             Font font = (tributeSignText != null && tributeSignText.font != null)
@@ -810,7 +810,7 @@ namespace ForgeTax.Workshop
                 quadGo.transform.SetParent(eyeT.parent, false);
                 quadGo.transform.localPosition = new Vector3(eyeT.localPosition.x, eyeT.localPosition.y + 0.18f, 0.20f);
                 quadGo.transform.localEulerAngles = new Vector3(0f, 0f, -5f);
-                quadGo.transform.localScale = new Vector3(0.92f, 0.29f, 1f);
+                quadGo.transform.localScale = new Vector3(1.10f, 0.360f, 1f);
 
                 Texture2D eyeTex = CreateDragonEyeTexture(256, 128);
                 _u09OwnedAssets.Add(eyeTex);
@@ -1031,9 +1031,9 @@ namespace ForgeTax.Workshop
                     float radial = Mathf.Sqrt(nx * nx * 0.72f + ny * ny * 1.15f);
                     float angle = Mathf.Atan2(ny, nx);
                     float veins = 0.88f + 0.12f * Mathf.Sin(angle * 22f + radial * 9f);
-                    Color core = new Color(0.96f, 0.38f, 0.13f, 1f);
-                    Color mid = new Color(0.76f, 0.19f, 0.06f, 1f);
-                    Color rim = new Color(0.24f, 0.04f, 0.02f, 1f);
+                    Color core = new Color(0.94f, 0.54f, 0.21f, 1f);
+                    Color mid = new Color(0.84f, 0.30f, 0.10f, 1f);
+                    Color rim = new Color(0.35f, 0.075f, 0.025f, 1f);
                     Color c = radial < 0.48f
                         ? Color.Lerp(core, mid, radial / 0.48f)
                         : Color.Lerp(mid, rim, Mathf.Clamp01((radial - 0.48f) / 0.52f));

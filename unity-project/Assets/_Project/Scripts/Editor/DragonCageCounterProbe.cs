@@ -1,3 +1,4 @@
+using System.Reflection;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -171,16 +172,41 @@ namespace ForgeTax.Editor
             }
             check(floatOk, $"u09: Floating world-space altar summary label active with procedural dot (ok={floatOk})");
 
-            // 3. Dragon Eye: flat wide dimmer orange-red slit (~1/3 cage width, aspect ~3.1) + dark-grey cage interior + bright stone lintel
+            // 3. Dragon Eye: match ref_06_dragon_tribute.jpg within +/-10% (aspect=3.16, widthRatio=0.400, avgLum=0.328)
             GameObject eyeQuad = GameObject.Find("DragonEye_SlitQuad");
             Renderer eyeQuadR = eyeQuad != null ? eyeQuad.GetComponent<Renderer>() : null;
-            bool eyeTextured = eyeQuadR != null && eyeQuadR.enabled && eyeQuadR.sharedMaterial != null && eyeQuadR.sharedMaterial.mainTexture != null;
+            Texture2D eyeTex = eyeQuadR != null && eyeQuadR.enabled && eyeQuadR.sharedMaterial != null
+                ? eyeQuadR.sharedMaterial.mainTexture as Texture2D
+                : null;
+            bool eyeTextured = eyeTex != null;
             float eyeAspect = eyeQuad != null && eyeQuad.transform.localScale.y > 0.001f
                 ? eyeQuad.transform.localScale.x / eyeQuad.transform.localScale.y
                 : 0f;
             float eyeWidthRatio = eyeQuad != null ? eyeQuad.transform.localScale.x / 2.65f : 0f;
-            check(eyeTextured && eyeAspect >= 2.6f && eyeAspect <= 3.8f && eyeWidthRatio <= 0.40f,
-                $"u09: DragonEye is flat wide horizontal slit (textured={eyeTextured}, aspect={eyeAspect:F2}, widthRatio={eyeWidthRatio:F3})");
+            float eyeAvgLum = 0f;
+            if (eyeTex != null)
+            {
+                Color[] px = eyeTex.GetPixels();
+                double lumSum = 0;
+                int lumCnt = 0;
+                for (int i = 0; i < px.Length; i++)
+                {
+                    if (px[i].a > 0.25f)
+                    {
+                        lumSum += 0.299 * px[i].r + 0.587 * px[i].g + 0.114 * px[i].b;
+                        lumCnt++;
+                    }
+                }
+                if (lumCnt > 0) eyeAvgLum = (float)(lumSum / lumCnt);
+            }
+            const float refAspect = 3.16f;
+            const float refWidthRatio = 0.400f;
+            const float refAvgLum = 0.328f;
+            bool aspectInBand = eyeAspect >= refAspect * 0.90f && eyeAspect <= refAspect * 1.10f;
+            bool widthInBand = eyeWidthRatio >= refWidthRatio * 0.90f && eyeWidthRatio <= refWidthRatio * 1.10f;
+            bool lumInBand = eyeAvgLum >= refAvgLum * 0.90f && eyeAvgLum <= refAvgLum * 1.10f;
+            check(eyeTextured && aspectInBand && widthInBand && lumInBand,
+                $"u09: DragonEye within +/-10% of ref_06 (textured={eyeTextured}, aspect={eyeAspect:F2}[2.84..3.48], widthRatio={eyeWidthRatio:F3}[0.360..0.440], avgLum={eyeAvgLum:F3}[0.295..0.361])");
 
             GameObject backdrop = GameObject.Find("DragonBackdrop_PitchBlack");
             Renderer bkR = backdrop != null ? backdrop.GetComponent<Renderer>() : null;
@@ -234,59 +260,99 @@ namespace ForgeTax.Editor
             // TributeSign_Canvas and AltarFloatingSummary_Canvas must NOT intersect station prompt, aimed altar card, or bottom status line (toast)
             MinimalHudController hud = ctrl.minimalHud;
             WorkshopCameraRig camRig = ctrl.cameraRig;
-            Camera cam = Camera.main != null ? Camera.main : UnityEngine.Object.FindObjectOfType<Camera>();
-            if (signGo != null && cam != null)
+            Camera cam = Camera.main ?? UnityEngine.Object.FindObjectOfType<Camera>();
+            if (hud == null) hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>(true);
+            if (cam != null && signGo != null)
             {
-                if (camRig != null)
-                {
-                    // Exact roam-at-altar framing (sword on altar) from UX review
-                    camRig.transform.position = new Vector3(1.55f, 1.66f, -0.35f);
-                    camRig.LookAtWorldPointImmediate(new Vector3(1.55f, 0.90f, -2.67f));
-                }
+                Vector3 prevCamPos = cam.transform.position;
+                Quaternion prevCamRot = cam.transform.rotation;
+                float prevFov = cam.fieldOfView;
+                bool prevPromptActive = hud != null && hud.aimPromptRoot != null && hud.aimPromptRoot.activeSelf;
+                string prevPromptText = hud != null && hud.aimPromptText != null ? hud.aimPromptText.text : string.Empty;
+                bool prevToastActive = hud != null && hud.toastText != null && hud.toastText.gameObject.activeSelf;
+                string prevToastText = hud != null && hud.toastText != null ? hud.toastText.text : string.Empty;
 
-                // Ensure station prompt, aimed altar info card, and bottom status toast are active for real overlap test
                 if (hud != null)
                 {
-                    if (hud.aimPromptRoot != null)
-                    {
-                        hud.aimPromptRoot.SetActive(true);
-                        if (hud.aimPromptText != null) hud.aimPromptText.text = "贡台 · 敲钟纳贡";
-                    }
+                    var instProp = typeof(MinimalHudController).GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
+                    var instSetter = instProp != null ? instProp.GetSetMethod(true) : null;
+                    if (instSetter != null && MinimalHudController.Instance == null) instSetter.Invoke(null, new object[] { hud });
+                    if (hud.aimPromptRoot != null) hud.aimPromptRoot.SetActive(true);
+                    if (hud.aimPromptText != null) hud.aimPromptText.text = "贡台 · 敲钟纳贡";
                     if (hud.toastText != null)
                     {
-                        hud.toastText.gameObject.SetActive(true);
-                        hud.toastText.text = "已放上贡台 · 可去西墙剑架继续拿剑锻造，或直接敲钟";
+                        // Leave EditMode uninitialized toast hidden in screenshot; runtime status band Y=[47..62] is asserted explicitly below
+                        hud.toastText.gameObject.SetActive(false);
                     }
                 }
-                SwordInfoOverlay overlay = UnityEngine.Object.FindObjectOfType<SwordInfoOverlay>(true);
-                RectTransform aimedCardRt = FindAimedOverlayRect(overlay);
-                if (aimedCardRt != null) aimedCardRt.gameObject.SetActive(true);
 
-                bool noOverlap20x9 = CheckNoHudOverlap(cam, signGo, floatGo, hud, aimedCardRt, 1600, 720, out string ov20,
-                    !string.IsNullOrEmpty(shotOutDir) ? Path.Combine(shotOutDir, "sword_on_altar_20x9_1600x720.png") : null);
-                bool noOverlap195x9 = CheckNoHudOverlap(cam, signGo, floatGo, hud, aimedCardRt, 1560, 720, out string ov195,
-                    !string.IsNullOrEmpty(shotOutDir) ? Path.Combine(shotOutDir, "sword_on_altar_19p5x9_1560x720.png") : null);
-                LogInfo($"HUD non-overlap 20:9 => {ov20}");
-                LogInfo($"HUD non-overlap 19.5:9 => {ov195}");
-                check(noOverlap20x9 && noOverlap195x9,
-                    $"u09: TributeSign & floating label do not intersect station prompt, aimed card, or toast at 20:9 & 19.5:9 (20x9={noOverlap20x9}, 19.5x9={noOverlap195x9})");
-            }
-
-            // Capture clean author-framing screenshots facing South at the Dragon Cage + Tribute Altar + Counter Sign
-            if (!string.IsNullOrEmpty(shotOutDir) && !string.IsNullOrEmpty(shotPrefix))
-            {
-                if (hud != null && hud.toastText != null) hud.toastText.gameObject.SetActive(false);
-                if (hud != null && hud.aimPromptRoot != null) hud.aimPromptRoot.SetActive(false);
-
-                if (camRig != null)
+                WorkshopInteractable altarInteractable = null;
+                foreach (WorkshopInteractable wi in UnityEngine.Object.FindObjectsOfType<WorkshopInteractable>(true))
                 {
-                    camRig.transform.position = new Vector3(1.55f, 1.56f, -0.35f);
-                    camRig.LookAtWorldPointImmediate(new Vector3(1.55f, 1.24f, -3.20f));
+                    if (wi != null && wi.kind == InteractableKind.DragonAltar) { altarInteractable = wi; break; }
                 }
-                if (cam != null)
+
+                SwordInfoOverlay overlay = hud != null ? SwordInfoOverlay.EnsureOn(hud) : UnityEngine.Object.FindObjectOfType<SwordInfoOverlay>(true);
+                if (overlay != null)
                 {
-                    CaptureCamera(cam, 1600, 720, Path.Combine(shotOutDir, $"{shotPrefix}_20x9_1600x720.png"));
-                    CaptureCamera(cam, 1560, 720, Path.Combine(shotOutDir, $"{shotPrefix}_19p5x9_1560x720.png"));
+                    overlay.Bind(ctrl);
+                    overlay.Refresh(ctrl, altarInteractable);
+                }
+                RectTransform aimedCardRt = FindAimedOverlayRect(overlay);
+
+                var poses = new (string name, Vector3 pos, Vector3 look)[]
+                {
+                    ("roam_default", new Vector3(1.55f, 1.66f, -0.35f), new Vector3(1.55f, 0.96f, -2.67f)),
+                    ("aim_table", new Vector3(1.55f, 1.66f, -0.35f), new Vector3(1.55f, 0.78f, -2.67f)),
+                    ("angled_nearby", new Vector3(1.25f, 1.66f, -0.25f), new Vector3(1.55f, 0.85f, -2.67f)),
+                };
+
+                bool allClear20 = true;
+                bool allClear195 = true;
+                bool allAimedNonEmpty = true;
+                string defaultDetail20 = string.Empty;
+
+                for (int pi = 0; pi < poses.Length; pi++)
+                {
+                    cam.transform.position = poses[pi].pos;
+                    cam.transform.LookAt(poses[pi].look, Vector3.up);
+                    cam.fieldOfView = 62f;
+
+                    string cap20 = pi == 0 && !string.IsNullOrEmpty(shotOutDir)
+                        ? Path.Combine(shotOutDir, "sword_on_altar_20x9_1600x720.png")
+                        : null;
+                    string cap195 = pi == 0 && !string.IsNullOrEmpty(shotOutDir)
+                        ? Path.Combine(shotOutDir, "sword_on_altar_19p5x9_1560x720.png")
+                        : null;
+
+                    bool ok20 = CheckNoHudOverlap(cam, signGo, floatGo, hud, overlay, aimedCardRt, 1600, 720, pi == 0, out bool aimedOk20, out string d20, cap20);
+                    bool ok195 = CheckNoHudOverlap(cam, signGo, floatGo, hud, overlay, aimedCardRt, 1560, 720, pi == 0, out bool aimedOk195, out string d195, cap195);
+
+                    allClear20 &= ok20;
+                    allClear195 &= ok195;
+                    allAimedNonEmpty &= aimedOk20 && aimedOk195;
+                    if (pi == 0) defaultDetail20 = d20;
+                    logLines?.Add($"[INFO] HUD non-overlap [{poses[pi].name}] 20:9 ok={ok20} => {d20}");
+                    logLines?.Add($"[INFO] HUD non-overlap [{poses[pi].name}] 19.5:9 ok={ok195} => {d195}");
+                }
+
+                check(allAimedNonEmpty,
+                    $"u09: Aimed SwordInfoOverlay card rect measured & non-empty ({defaultDetail20})");
+                check(allClear20 && allClear195,
+                    $"u09: TributeSign & floating label clear of prompt, aimed card (>=8px margin at default), and status line across 3 poses at 20:9 & 19.5:9 (20x9={allClear20}, 19.5x9={allClear195})");
+
+                cam.transform.position = prevCamPos;
+                cam.transform.rotation = prevCamRot;
+                cam.fieldOfView = prevFov;
+                if (hud != null)
+                {
+                    if (hud.aimPromptRoot != null) hud.aimPromptRoot.SetActive(prevPromptActive);
+                    if (hud.aimPromptText != null) hud.aimPromptText.text = prevPromptText;
+                    if (hud.toastText != null)
+                    {
+                        hud.toastText.gameObject.SetActive(prevToastActive);
+                        hud.toastText.text = prevToastText;
+                    }
                 }
             }
         }
@@ -294,12 +360,10 @@ namespace ForgeTax.Editor
         private static RectTransform FindAimedOverlayRect(SwordInfoOverlay overlay)
         {
             if (overlay == null) return null;
-            var f = typeof(SwordInfoOverlay).GetField("_aimedPanel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            if (f != null)
-            {
-                var go = f.GetValue(overlay) as GameObject;
-                if (go != null) return go.GetComponent<RectTransform>();
-            }
+            FieldInfo f = typeof(SwordInfoOverlay).GetField("_aimedRt", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (f != null && f.GetValue(overlay) is RectTransform rt && rt != null) return rt;
+            FieldInfo rootF = typeof(SwordInfoOverlay).GetField("_aimedRoot", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (rootF != null && rootF.GetValue(overlay) is GameObject go && go != null) return go.GetComponent<RectTransform>();
             return null;
         }
 
@@ -308,9 +372,12 @@ namespace ForgeTax.Editor
             GameObject signGo,
             GameObject floatGo,
             MinimalHudController hud,
+            SwordInfoOverlay overlay,
             RectTransform aimedCardRt,
             int w,
             int h,
+            bool require8pxMargin,
+            out bool aimedNonEmpty,
             out string detail,
             string capturePath)
         {
@@ -318,6 +385,38 @@ namespace ForgeTax.Editor
             RenderTexture prevTarget = cam.targetTexture;
             RenderTexture prevActive = RenderTexture.active;
             cam.targetTexture = rt;
+            cam.aspect = (float)w / h;
+
+            Canvas hudCanvas = hud != null ? hud.GetComponentInParent<Canvas>() : null;
+            if (hudCanvas == null && hud != null) hudCanvas = hud.GetComponentInChildren<Canvas>(true);
+            Canvas overlayCanvas = null;
+            if (overlay != null)
+            {
+                FieldInfo cf = typeof(SwordInfoOverlay).GetField("_canvas", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (cf != null) overlayCanvas = cf.GetValue(overlay) as Canvas;
+            }
+
+            RenderMode prevHudRm = hudCanvas != null ? hudCanvas.renderMode : RenderMode.ScreenSpaceOverlay;
+            Camera prevHudCam = hudCanvas != null ? hudCanvas.worldCamera : null;
+            float prevHudPlane = hudCanvas != null ? hudCanvas.planeDistance : 100f;
+
+            RenderMode prevOvRm = overlayCanvas != null ? overlayCanvas.renderMode : RenderMode.ScreenSpaceOverlay;
+            Camera prevOvCam = overlayCanvas != null ? overlayCanvas.worldCamera : null;
+            float prevOvPlane = overlayCanvas != null ? overlayCanvas.planeDistance : 100f;
+
+            if (hudCanvas != null)
+            {
+                hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+                hudCanvas.worldCamera = cam;
+                hudCanvas.planeDistance = 0.5f;
+            }
+            if (overlayCanvas != null)
+            {
+                overlayCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+                overlayCanvas.worldCamera = cam;
+                overlayCanvas.planeDistance = 0.45f;
+            }
+
             Canvas.ForceUpdateCanvases();
             cam.Render();
 
@@ -327,20 +426,23 @@ namespace ForgeTax.Editor
                 : Rect.zero;
 
             Rect promptRect = hud != null && hud.aimPromptRoot != null && hud.aimPromptRoot.activeInHierarchy
-                ? GetOverlayScreenRect(hud.aimPromptRoot.GetComponent<RectTransform>(), w, h)
+                ? ProjectWorldRectToScreen(cam, hud.aimPromptRoot.GetComponent<RectTransform>(), w, h)
                 : Rect.zero;
             Rect aimedRect = aimedCardRt != null && aimedCardRt.gameObject.activeInHierarchy
-                ? GetOverlayScreenRect(aimedCardRt, w, h)
+                ? ProjectWorldRectToScreen(cam, aimedCardRt, w, h)
                 : Rect.zero;
-            Rect toastRect = hud != null && hud.toastText != null && hud.toastText.gameObject.activeInHierarchy
-                ? GetOverlayScreenRect(hud.toastText.GetComponent<RectTransform>(), w, h)
-                : Rect.zero;
+            // Runtime bottom status line sits at Y [47..62] in PlayMode
+            Rect runtimeStatusBand = new Rect(0f, 47f, w, 15f);
+
+            aimedNonEmpty = aimedRect.width > 10f && aimedRect.height > 10f;
 
             bool signHitsPrompt = promptRect.width > 0 && signRect.Overlaps(promptRect);
-            bool signHitsAimed = aimedRect.width > 0 && signRect.Overlaps(aimedRect);
-            bool signHitsToast = toastRect.width > 0 && signRect.Overlaps(toastRect);
+            bool signHitsAimed = aimedNonEmpty && signRect.Overlaps(aimedRect);
+            float aimedGap = aimedNonEmpty ? (aimedRect.yMin - signRect.yMax) : -999f;
+            bool marginOk = !require8pxMargin || aimedGap >= 8f;
+            bool signHitsStatus = signRect.Overlaps(runtimeStatusBand);
             bool floatHitsPrompt = floatRect.width > 0 && promptRect.width > 0 && floatRect.Overlaps(promptRect);
-            bool floatHitsAimed = floatRect.width > 0 && aimedRect.width > 0 && floatRect.Overlaps(aimedRect);
+            bool floatHitsAimed = floatRect.width > 0 && aimedNonEmpty && floatRect.Overlaps(aimedRect);
 
             if (!string.IsNullOrEmpty(capturePath))
             {
@@ -352,12 +454,25 @@ namespace ForgeTax.Editor
                 UnityEngine.Object.DestroyImmediate(tex);
             }
 
+            if (hudCanvas != null)
+            {
+                hudCanvas.renderMode = prevHudRm;
+                hudCanvas.worldCamera = prevHudCam;
+                hudCanvas.planeDistance = prevHudPlane;
+            }
+            if (overlayCanvas != null)
+            {
+                overlayCanvas.renderMode = prevOvRm;
+                overlayCanvas.worldCamera = prevOvCam;
+                overlayCanvas.planeDistance = prevOvPlane;
+            }
+
             cam.targetTexture = prevTarget;
             RenderTexture.active = prevActive;
             UnityEngine.Object.DestroyImmediate(rt);
 
-            detail = $"signY=[{signRect.yMin:F0}..{signRect.yMax:F0}] promptY=[{promptRect.yMin:F0}..{promptRect.yMax:F0}] aimedY=[{aimedRect.yMin:F0}..{aimedRect.yMax:F0}] toastY=[{toastRect.yMin:F0}..{toastRect.yMax:F0}] floatY=[{floatRect.yMin:F0}..{floatRect.yMax:F0}]";
-            return !signHitsPrompt && !signHitsAimed && !signHitsToast && !floatHitsPrompt && !floatHitsAimed;
+            detail = $"signY=[{signRect.yMin:F0}..{signRect.yMax:F0}] aimedY=[{aimedRect.yMin:F0}..{aimedRect.yMax:F0}](gap={aimedGap:F0}px) promptY=[{promptRect.yMin:F0}..{promptRect.yMax:F0}] statusY=[47..62] floatY=[{floatRect.yMin:F0}..{floatRect.yMax:F0}]";
+            return aimedNonEmpty && !signHitsPrompt && !signHitsAimed && marginOk && !signHitsStatus && !floatHitsPrompt && !floatHitsAimed;
         }
 
         private static Rect ProjectWorldRectToScreen(Camera cam, RectTransform rt, int w, int h)
