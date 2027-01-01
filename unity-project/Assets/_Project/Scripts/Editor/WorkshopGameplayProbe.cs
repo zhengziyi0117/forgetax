@@ -572,6 +572,7 @@ namespace ForgeTax.Editor
             RunP1AnvilGeometryProbe();
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
+            DragonCageCounterProbe.RunChecks(ctrl, Check);
             Finish();
         }
 
