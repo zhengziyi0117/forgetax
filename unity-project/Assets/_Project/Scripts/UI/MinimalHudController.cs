@@ -991,7 +991,7 @@ namespace ForgeTax.UI
                     {
                         if (tenths != _lastFrenzyTextTenths || !_lastFrenzyTextUrgent)
                         {
-                            _frenzyStripText.text = $"! 即将结束  {rem:0.0}s !";
+                            _frenzyStripText.text = $"即将结束  {rem:0.0}s";
                             _lastFrenzyTextTenths = tenths;
                             _lastFrenzyTextUrgent = true;
                         }
