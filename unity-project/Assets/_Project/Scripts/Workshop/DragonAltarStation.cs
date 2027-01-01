@@ -788,7 +788,7 @@ namespace ForgeTax.Workshop
             }
 
             // Flat, wide dimmer orange-red horizontal slit eye (~1/3 cage width, aspect ~3.17 matching ref_06's 3.13)
-            if (dragonEyeRenderer != null)
+            if (dragonEyeRenderer != null && dragonEyeRenderer.name != "DragonEye_SlitQuad")
             {
                 Transform eyeT = dragonEyeRenderer.transform;
                 dragonEyeRenderer.enabled = false;
