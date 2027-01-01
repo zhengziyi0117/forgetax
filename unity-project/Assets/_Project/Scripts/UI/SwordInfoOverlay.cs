@@ -106,12 +106,13 @@ namespace ForgeTax.UI
                 return;
             }
 
-            // Never leak sword cards over blocking modals, main menu, or codex.
+            // Never leak sword cards (including top-center held sword strip) over cutscenes, blocking modals, main menu, or codex.
             MinimalHudController hud = MinimalHudController.Instance;
-            if (_controller.HasBlockingModalOpen() || (hud != null && hud.IsMainMenuOrCodexOpen))
+            if (_controller.HasBlockingModalOpen()
+                || _controller.IsInputLocked
+                || (hud != null && (hud.IsMainMenuOrCodexOpen || hud.IsAnyCutscenePlaying() || hud.IsAnyBlockingModalOpen())))
             {
-                HideAimedImmediate();
-                SetHeldVisible(false);
+                HideAllForOverlayOrCutscene();
                 return;
             }
 
@@ -149,6 +150,14 @@ namespace ForgeTax.UI
             }
             _hintRoot.SetActive(true);
             LayoutDirectionHint();
+        }
+
+        /// <summary>Immediately hides held sword strip, aimed card, and direction hint during cutscenes or blocking overlays.</summary>
+        public void HideAllForOverlayOrCutscene()
+        {
+            HideAimedImmediate();
+            SetHeldVisible(false);
+            HideDirectionHint();
         }
 
         public void HideDirectionHint()

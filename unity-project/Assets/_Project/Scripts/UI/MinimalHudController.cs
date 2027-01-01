@@ -470,7 +470,7 @@ namespace ForgeTax.UI
         /// </summary>
         private void SyncOverlayAndCutsceneHudVisibility()
         {
-            if (IsMainMenuOrCodexOpen) ApplyTitleScreenHudVisibility();
+            ApplyTitleScreenHudVisibility();
             bool cutscene = IsAnyCutscenePlaying();
             bool modal = IsAnyBlockingModalOpen();
             bool blockGameplayChrome = cutscene || modal;
@@ -500,6 +500,7 @@ namespace ForgeTax.UI
                     crosshairRect.gameObject.SetActive(false);
                 if (relicInspectCard != null && relicInspectCard.activeSelf)
                     relicInspectCard.SetActive(false);
+                _swordInfoOverlay?.HideAllForOverlayOrCutscene();
                 _overlayChromeHidden = true;
             }
             else if (_overlayChromeHidden)
@@ -511,7 +512,10 @@ namespace ForgeTax.UI
                     if (floatingJoystickZone != null) floatingJoystickZone.gameObject.SetActive(true);
                     if (crosshairRect != null) crosshairRect.gameObject.SetActive(true);
                     if (_controller != null && _controller.Engine != null)
+                    {
                         RefreshContextualButtons(_controller.Engine);
+                        _swordInfoOverlay?.Refresh(_controller, null);
+                    }
                 }
             }
 
