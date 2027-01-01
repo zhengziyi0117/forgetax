@@ -571,6 +571,7 @@ namespace ForgeTax.Editor
             RunP1AnvilGeometryProbe();
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
+            AnvilSwordOrientationProbe.RunChecks(ctrl, Check);
             Finish();
         }
 

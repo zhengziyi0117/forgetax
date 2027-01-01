@@ -150,7 +150,8 @@ namespace ForgeTax.Workshop
         public Renderer[] ActiveModelRenderers => _activeModelRenderers;
 
         [Header("Sculpted 3D Sword Layout (Anvil broad-face)")]
-        [SerializeField] private Vector3 _modelLocalEuler = new Vector3(10f, 0f, 0f);
+        // U-06: OBJ importer flips X so canonical +X tip becomes -X in Unity; Y=180 points tip RIGHT (+X) like anvil horn & ref_01_anvil.jpg.
+        [SerializeField] private Vector3 _modelLocalEuler = new Vector3(-10f, 180f, 0f);
         [SerializeField] private float _modelScale = 0.68f;
 
         private void Awake()
@@ -182,7 +183,9 @@ namespace ForgeTax.Workshop
             if (parent == null) parent = transform;
             GameObject anchorGo = new GameObject("Sword3D_AnvilAnchor");
             anchorGo.transform.SetParent(parent, false);
-            _modelAnchorRestPos = swordRoot != null ? swordRoot.localPosition : new Vector3(0f, 0.04f, 0f);
+            Vector3 basePos = swordRoot != null ? swordRoot.localPosition : new Vector3(0f, 0.04f, 0f);
+            // Center flipped sword over the anvil face and seat flush on the top face (no hover/clipping).
+            _modelAnchorRestPos = basePos + new Vector3(-0.14f, -0.042f, 0f);
             anchorGo.transform.localPosition = _modelAnchorRestPos;
             anchorGo.transform.localEulerAngles = _modelLocalEuler;
             anchorGo.transform.localScale = Vector3.one * _modelScale;
