@@ -422,15 +422,16 @@ namespace ForgeTax.Workshop
                 if (rowH <= 1f) rowH = 44f;
                 float lineGap = lines > 1 ? Mathf.Min(22f, (rowH - 2f) / lines) : 0f;
                 float symSize = lines == 1 ? 23f : Mathf.Min(19f, Mathf.Min(cell * 0.80f, lineGap - 1.5f));
+                float boxSize = symSize * 0.86f;
                 for (int i = 0; i < symbols; i++)
                 {
                     int line = i / perLine;
                     int col = i % perLine;
                     float x = symStart + col * cell + cell * 0.5f;
                     float y = lines > 1 ? ((lines - 1) * 0.5f - line) * lineGap : 0f;
-                    if (i < baseShown) MakeLotGlyph(cells.transform, t, "□", new Color(0.20f, 0.18f, 0.16f), x, y, symSize);
-                    else if (i < baseShown + removed) MakeLotGlyph(cells.transform, t, "×", new Color(0.72f, 0.20f, 0.16f), x, y, symSize);
-                    else MakeLotPlusSquare(cells.transform, t, x, y, symSize * 0.86f);
+                    if (i < baseShown) MakeLotIcon(cells.transform, "LotBase", GetLotBaseSprite(), x, y, boxSize);
+                    else if (i < baseShown + removed) MakeLotIcon(cells.transform, "LotRemoved", GetLotRemovedSprite(), x, y, boxSize);
+                    else MakeLotIcon(cells.transform, "LotPlus", GetLotPlusSprite(), x, y, boxSize);
                 }
 
                 GameObject num = new GameObject("LotNum_v25", typeof(RectTransform));
@@ -460,29 +461,13 @@ namespace ForgeTax.Workshop
             }
         }
 
-        private static void MakeLotGlyph(Transform parent, UnityEngine.UI.Text src, string glyph, Color col, float x, float y, float size)
-        {
-            GameObject go = new GameObject("LotGlyph", typeof(RectTransform));
-            go.transform.SetParent(parent, false);
-            RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = new Vector2(x, y);
-            rt.sizeDelta = new Vector2(size + 6f, size + 6f);
-            UnityEngine.UI.Text tx = go.AddComponent<UnityEngine.UI.Text>();
-            tx.font = src.font;
-            tx.fontSize = Mathf.RoundToInt(size);
-            tx.alignment = TextAnchor.MiddleCenter;
-            tx.color = col;
-            tx.horizontalOverflow = HorizontalWrapMode.Overflow;
-            tx.verticalOverflow = VerticalWrapMode.Overflow;
-            tx.raycastTarget = false;
-            tx.text = glyph;
-        }
+        private static Sprite _lotBaseSprite;
+        private static Sprite _lotRemovedSprite;
+        private static Sprite _lotPlusSprite;
 
-        private static void MakeLotPlusSquare(Transform parent, UnityEngine.UI.Text src, float x, float y, float size)
+        private static void MakeLotIcon(Transform parent, string name, Sprite sprite, float x, float y, float size)
         {
-            GameObject go = new GameObject("LotPlus", typeof(RectTransform));
+            GameObject go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
@@ -490,23 +475,103 @@ namespace ForgeTax.Workshop
             rt.anchoredPosition = new Vector2(x, y);
             rt.sizeDelta = new Vector2(size, size);
             UnityEngine.UI.Image img = go.AddComponent<UnityEngine.UI.Image>();
-            img.color = new Color(0.10f, 0.36f, 0.24f, 1f);
+            img.sprite = sprite;
+            img.color = Color.white;
+            img.preserveAspect = true;
             img.raycastTarget = false;
-            GameObject pg = new GameObject("Plus", typeof(RectTransform));
-            pg.transform.SetParent(go.transform, false);
-            RectTransform prt = pg.GetComponent<RectTransform>();
-            prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
-            prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
-            UnityEngine.UI.Text tx = pg.AddComponent<UnityEngine.UI.Text>();
-            tx.font = src.font;
-            tx.fontSize = Mathf.RoundToInt(size * 0.95f);
-            tx.fontStyle = FontStyle.Bold;
-            tx.alignment = TextAnchor.MiddleCenter;
-            tx.color = new Color(0.93f, 0.95f, 0.88f, 1f);
-            tx.horizontalOverflow = HorizontalWrapMode.Overflow;
-            tx.verticalOverflow = VerticalWrapMode.Overflow;
-            tx.raycastTarget = false;
-            tx.text = "+";
+        }
+
+        private static Sprite GetLotBaseSprite()
+        {
+            if (_lotBaseSprite != null) return _lotBaseSprite;
+            const int S = 32;
+            Texture2D tex = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            tex.name = "LotBase_ProcTex";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 ink = new Color32(51, 46, 41, 255);
+            Color32[] px = new Color32[S * S];
+            const int pad = 2;
+            const int border = 3;
+            for (int y = 0; y < S; y++)
+            {
+                for (int x = 0; x < S; x++)
+                {
+                    bool inBox = x >= pad && x < S - pad && y >= pad && y < S - pad;
+                    bool onBorder = inBox && (x < pad + border || x >= S - pad - border || y < pad + border || y >= S - pad - border);
+                    px[y * S + x] = onBorder ? ink : clear;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            _lotBaseSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), S);
+            return _lotBaseSprite;
+        }
+
+        private static Sprite GetLotRemovedSprite()
+        {
+            if (_lotRemovedSprite != null) return _lotRemovedSprite;
+            const int S = 32;
+            Texture2D tex = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            tex.name = "LotRemoved_ProcTex";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 ink = new Color32(51, 46, 41, 255);
+            Color32 red = new Color32(186, 46, 38, 255);
+            Color32[] px = new Color32[S * S];
+            const int pad = 2;
+            const int border = 3;
+            for (int y = 0; y < S; y++)
+            {
+                for (int x = 0; x < S; x++)
+                {
+                    bool inBox = x >= pad && x < S - pad && y >= pad && y < S - pad;
+                    if (!inBox) { px[y * S + x] = clear; continue; }
+                    float d1 = Mathf.Abs(x - y);
+                    float d2 = Mathf.Abs((x + y) - (S - 1));
+                    bool onCross = (d1 <= 2.3f || d2 <= 2.3f);
+                    bool onBorder = x < pad + border || x >= S - pad - border || y < pad + border || y >= S - pad - border;
+                    px[y * S + x] = onCross ? red : (onBorder ? ink : clear);
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            _lotRemovedSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), S);
+            return _lotRemovedSprite;
+        }
+
+        private static Sprite GetLotPlusSprite()
+        {
+            if (_lotPlusSprite != null) return _lotPlusSprite;
+            const int S = 32;
+            Texture2D tex = new Texture2D(S, S, TextureFormat.RGBA32, false);
+            tex.name = "LotPlus_ProcTex";
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color32 clear = new Color32(0, 0, 0, 0);
+            Color32 green = new Color32(26, 92, 61, 255);
+            Color32 plus = new Color32(238, 242, 224, 255);
+            Color32[] px = new Color32[S * S];
+            const int pad = 2;
+            float mid = (S - 1) * 0.5f;
+            for (int y = 0; y < S; y++)
+            {
+                for (int x = 0; x < S; x++)
+                {
+                    bool inBox = x >= pad && x < S - pad && y >= pad && y < S - pad;
+                    if (!inBox) { px[y * S + x] = clear; continue; }
+                    float dx = Mathf.Abs(x - mid);
+                    float dy = Mathf.Abs(y - mid);
+                    bool onPlus = (dx <= 2.2f && dy <= 8.5f) || (dy <= 2.2f && dx <= 8.5f);
+                    px[y * S + x] = onPlus ? plus : green;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            _lotPlusSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), S);
+            return _lotPlusSprite;
         }
 
         private void EnsureEquippedShelfBuilt()
