@@ -458,7 +458,7 @@ namespace ForgeTax.UI
                 string wsUrl = r.WsUrl;
                 string rCode = r.roomCode;
                 Button b = CreateButton(_lanListContainer, $"LanRoom_{i}",
-                    $"⚡ {r.hostName} · {r.roomCode} ({r.players}/{r.maxPlayers}) · 点此加入",
+                    $"{r.hostName} · {r.roomCode} ({r.players}/{r.maxPlayers}) · 点此加入",
                     new Color(0.18f, 0.24f, 0.16f, 0.96f), OkGreen, Parchment, 14);
                 b.onClick.AddListener(() =>
                 {
