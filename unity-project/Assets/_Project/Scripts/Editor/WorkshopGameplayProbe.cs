@@ -9,6 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using ForgeTax.Core;
+using ForgeTax.Platform;
 using ForgeTax.UI;
 using ForgeTax.VFX;
 using ForgeTax.Workshop;
@@ -568,6 +569,7 @@ namespace ForgeTax.Editor
             RunP01SaveRoundTripReflectionProbe();
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
+            RunP1NoAdAndWxLeakProbe();
             Finish();
         }
 
@@ -577,7 +579,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v21_shots";
+            string shotDir = ResolveProbeOutDir("v21_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -665,7 +667,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v22_shots";
+            string shotDir = ResolveProbeOutDir("v22_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -940,7 +942,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v23_shots";
+            string shotDir = ResolveProbeOutDir("v23_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -1237,7 +1239,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v24_shots";
+            string shotDir = ResolveProbeOutDir("v24_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -1467,7 +1469,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v24_unified_shots";
+            string shotDir = ResolveProbeOutDir("v24_unified_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -2087,7 +2089,7 @@ namespace ForgeTax.Editor
 
         public static void CaptureV25TrackAShots()
         {
-            const string shotDir = "/workspace/forge-fix-round/v25_track_a_shots";
+            string shotDir = ResolveProbeOutDir("v25_track_a_shots");
             Directory.CreateDirectory(shotDir);
 
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
@@ -2306,7 +2308,7 @@ namespace ForgeTax.Editor
             // v25 review 29923c6: zoom crops of the iron_comb in the card preview and in a vending 3D bay
             try
             {
-                const string cropDir = "/workspace/forge-fix-round/v25_track_a_shots";
+                string cropDir = ResolveProbeOutDir("v25_track_a_shots");
                 RelicPreviewRig.BindPreviewProvider();
                 var rp = RelicPreviewRig.Instance;
                 if (rp != null)
@@ -2501,7 +2503,7 @@ namespace ForgeTax.Editor
         [MenuItem("ForgeTax/Verify/Capture v26 UI Shots")]
         public static void CaptureV26UiShots()
         {
-            const string shotDir = "/workspace/forge-fix-round/v26_ui_shots";
+            string shotDir = ResolveProbeOutDir("v26_ui_shots");
             Directory.CreateDirectory(shotDir);
 
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
@@ -2838,7 +2840,7 @@ namespace ForgeTax.Editor
             {
                 RelicPreviewRig.BindPreviewProvider();
                 Texture2D th = RelicPreviewRig.Instance != null ? RelicPreviewRig.Instance.GetRelicPreview("iron_comb") as Texture2D : null;
-                Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to /workspace/forge-fix-round/v25k/preview_thumb.png");
+                Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to " + Path.Combine(ResolveProbeOutDir("v25k"), "preview_thumb.png"));
                 if (th != null)
                 {
                     var prt = RenderTexture.GetTemporary(th.width, th.height, 0);
@@ -2847,8 +2849,8 @@ namespace ForgeTax.Editor
                     var pt = new Texture2D(th.width, th.height, TextureFormat.RGB24, false);
                     pt.ReadPixels(new Rect(0, 0, th.width, th.height), 0, 0); pt.Apply();
                     RenderTexture.active = pa; RenderTexture.ReleaseTemporary(prt);
-                    Directory.CreateDirectory("/workspace/forge-fix-round/v25k");
-                    File.WriteAllBytes("/workspace/forge-fix-round/v25k/preview_thumb.png", pt.EncodeToPNG());
+                    Directory.CreateDirectory(ResolveProbeOutDir("v25k"));
+                    File.WriteAllBytes(Path.Combine(ResolveProbeOutDir("v25k"), "preview_thumb.png"), pt.EncodeToPNG());
                     UnityEngine.Object.DestroyImmediate(pt);
                 }
             }
@@ -2896,7 +2898,7 @@ namespace ForgeTax.Editor
 
         private static void RunV25lCombMaterialChecks(ForgeGameController ctrl, WorkshopCameraRig rig)
         {
-            const string outDir = "/workspace/forge-fix-round/v25l";
+            string outDir = ResolveProbeOutDir("v25l");
             Directory.CreateDirectory(outDir);
             int matsBefore = Resources.FindObjectsOfTypeAll<Material>().Length;
 
@@ -2961,8 +2963,9 @@ namespace ForgeTax.Editor
             string summary = $"[P0-1 Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            Directory.CreateDirectory("/workspace/forgetax-fix/p0-1-evidence");
-            File.WriteAllText("/workspace/forgetax-fix/p0-1-evidence/p0_1_reflection_probe.log", Log.ToString());
+            string p01Dir = ResolveProbeOutDir();
+            Directory.CreateDirectory(p01Dir);
+            File.WriteAllText(Path.Combine(p01Dir, "p0_1_reflection_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
 
@@ -3188,13 +3191,138 @@ namespace ForgeTax.Editor
             }
         }
 
+        /// <summary>
+        /// Resolves probe output directory: uses CLI `-probeOut <dir>` when supplied,
+        /// otherwise defaults to project-relative `<project>/Logs/ProbeOutput` (gitignored).
+        /// </summary>
+        public static string ResolveProbeOutDir(string subDir = null)
+        {
+            string baseDir = null;
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    baseDir = args[i + 1];
+                    break;
+                }
+            }
+            if (string.IsNullOrEmpty(baseDir))
+            {
+                string projRoot = Directory.GetParent(Application.dataPath).FullName;
+                baseDir = Path.Combine(projRoot, "Logs", "ProbeOutput");
+            }
+            return string.IsNullOrEmpty(subDir) ? baseDir : Path.Combine(baseDir, subDir);
+        }
+
+        [MenuItem("ForgeTax/Run P1 No-Ad Off-WeChat & WX Leak Probe")]
+        public static void RunP1NoAdProbeCli()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            _pass = _fail = 0;
+            Log.Length = 0;
+            RunP1NoAdAndWxLeakProbe();
+            string summary = $"[P1 No-Ad Probe] SUMMARY: {_pass} passed, {_fail} failed";
+            Log.AppendLine(summary);
+            Debug.Log(summary);
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "p1_noad_probe.log"), Log.ToString());
+            if (_fail > 0) throw new Exception(summary);
+        }
+
+        private static void RunP1NoAdAndWxLeakProbe()
+        {
+            // (a) Off-WeChat platform flags & ad service
+            Check(!PlatformFeatureFlags.UsesWeChatRewardedAds, "p1-noad: UsesWeChatRewardedAds is false in Editor/non-WeChat");
+            var ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>();
+            var hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>();
+            var adSvc = UnityEngine.Object.FindObjectOfType<WeChatAdService>();
+            Check(ctrl != null && hud != null && adSvc != null, "p1-noad: scene has ForgeGameController, MinimalHudController, WeChatAdService");
+            if (ctrl == null || hud == null || adSvc == null) return;
+
+            Check(!adSvc.IsSupported, "p1-noad: WeChatAdService.IsSupported is false off-WeChat");
+            Check(!ctrl.CanUseRewardedAds, "p1-noad: ForgeGameController.CanUseRewardedAds is false off-WeChat");
+
+            // WeChatAdService.ShowRewardedVideo must NOT grant reward off-WeChat
+            bool mockRewarded = false;
+            string mockErr = null;
+            adSvc.ShowRewardedVideo(AdPlacement.ForgiveDragonRage, () => mockRewarded = true, err => mockErr = err);
+            Check(!mockRewarded && !string.IsNullOrEmpty(mockErr), $"p1-noad: ShowRewardedVideo rejects off-WeChat (rewarded={mockRewarded}, err={mockErr})");
+
+            // (b) Game-over & Altar UI show no ad button off-WeChat; ad handlers grant nothing (even with adService == null)
+            var eng = new ForgeEngine(new SystemRng(2027));
+            eng.StartNewRun();
+            eng.State.DragonRage = 3;
+            eng.State.GameOver = true;
+            eng.State.Phase = GamePhase.GameOver;
+            eng.State.AdRageForgiveUsedInRun = false;
+            typeof(ForgeGameController).GetProperty("Engine").SetValue(ctrl, eng);
+            hud.Bind(ctrl);
+            hud.Refresh(eng, WorkshopStation.DragonAltarAndBell );
+
+            string primaryLabel = hud.endRunPrimaryLabel != null ? hud.endRunPrimaryLabel.text : "";
+            Check(primaryLabel == "重新开始" && !primaryLabel.Contains("广告") && !primaryLabel.Contains("复活"),
+                $"p1-noad: GameOver primary button is '重新开始' with no ad-revive text (actual='{primaryLabel}')");
+
+            bool altarHasAdBtn = hud.tertiaryActionButton != null && hud.tertiaryActionButton.gameObject.activeSelf
+                                 && hud.tertiaryActionLabel != null && hud.tertiaryActionLabel.text.Contains("广告");
+            Check(!altarHasAdBtn, "p1-noad: Dragon Altar does not show 消怒广告 button off-WeChat");
+
+            // Calling ad handlers grants NO reward (both with adService and with adService == null)
+            ctrl.OnForgiveRageWithAdClicked();
+            Check(eng.State.DragonRage == 3 && eng.State.GameOver && !eng.State.AdRageForgiveUsedInRun,
+                "p1-noad: OnForgiveRageWithAdClicked grants no reward off-WeChat");
+            var prevAdSvc = ctrl.adService;
+            ctrl.adService = null;
+            ctrl.OnForgiveRageWithAdClicked();
+            ctrl.OnFreeAdRerollClicked();
+            ctrl.adService = prevAdSvc;
+            Check(eng.State.DragonRage == 3 && eng.State.GameOver && !eng.State.AdRageForgiveUsedInRun && !eng.State.AdRerollUsedToday,
+                "p1-noad: ad handlers grant no reward off-WeChat even when adService == null");
+
+            // (c) EventSystem still has WXTouchInputOverride attached, disabled in Editor, and 3 consecutive scene reloads leak 0 WXSDKManagerHandler & 0 errors
+            var es = UnityEngine.Object.FindObjectOfType<EventSystem>();
+            var wxTouch = es != null ? es.GetComponent<WXTouchInputOverride>() : null;
+            Check(es != null && wxTouch != null && !wxTouch.enabled,
+                $"p1-noad: EventSystem keeps WXTouchInputOverride attached (present={wxTouch != null}, enabled={wxTouch != null && wxTouch.enabled})");
+
+            int errorCount = 0;
+            void OnLog(string cond, string stack, LogType type)
+            {
+                if (type == LogType.Error || type == LogType.Exception || cond.Contains("Some objects were not cleaned up") || cond.Contains("WXSDKManagerHandler"))
+                    errorCount++;
+            }
+            Application.logMessageReceived += OnLog;
+            try
+            {
+                for (int r = 0; r < 3; r++)
+                {
+                    EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                }
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnLog;
+            }
+            var wxHandlers = Resources.FindObjectsOfTypeAll<GameObject>();
+            int leakedHandlers = 0;
+            foreach (var go in wxHandlers)
+            {
+                if (go != null && go.name == "WXSDKManagerHandler") leakedHandlers++;
+            }
+            Check(leakedHandlers == 0, $"p1-noad: 3 consecutive scene reloads leave 0 WXSDKManagerHandler objects (actual={leakedHandlers})");
+            Check(errorCount == 0, $"p1-noad: 3 consecutive scene reloads emit 0 errors/WX leak logs (actual={errorCount})");
+        }
+
         private static void Finish()
         {
             string summary = $"[Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            Directory.CreateDirectory("/workspace/forge-fix-round");
-            File.WriteAllText("/workspace/forge-fix-round/v20_gameplay_probe.log", Log.ToString());
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "v20_gameplay_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
     }
