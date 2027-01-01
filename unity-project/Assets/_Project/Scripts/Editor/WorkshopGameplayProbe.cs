@@ -566,6 +566,7 @@ namespace ForgeTax.Editor
             RunV25lCombMaterialChecks(ctrl, camRig);
 
             RunP01SaveRoundTripReflectionProbe();
+            HammerOverexposureProbe.RunChecks(ctrl, hud, Check, Info);
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
