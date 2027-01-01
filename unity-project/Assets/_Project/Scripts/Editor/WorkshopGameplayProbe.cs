@@ -3132,19 +3132,10 @@ namespace ForgeTax.Editor
                 if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
                 {
                     string p = args[i + 1];
-                    if (string.IsNullOrEmpty(defaultSubPath))
-                    {
-                        Directory.CreateDirectory(p);
-                        return p;
-                    }
-                    if (Path.HasExtension(p))
-                    {
-                        string dir = Path.GetDirectoryName(p);
-                        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                        return p;
-                    }
-                    Directory.CreateDirectory(p);
-                    return Path.Combine(p, defaultSubPath);
+                    string baseDir = Path.HasExtension(p) ? Path.GetDirectoryName(p) : p;
+                    if (string.IsNullOrWhiteSpace(baseDir)) baseDir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs");
+                    Directory.CreateDirectory(baseDir);
+                    return string.IsNullOrEmpty(defaultSubPath) ? baseDir : Path.Combine(baseDir, defaultSubPath);
                 }
             }
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
@@ -3623,7 +3614,22 @@ namespace ForgeTax.Editor
             Log.AppendLine(summary);
             Debug.Log(summary);
             string probeOutDir = ResolveProbeOutDir(); Directory.CreateDirectory(probeOutDir);
-            File.WriteAllText(Path.Combine(probeOutDir, "v20_gameplay_probe.log"), Log.ToString());
+            string probeLogPath = Path.Combine(probeOutDir, "v20_gameplay_probe.log");
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    string p = args[i + 1];
+                    if (Path.HasExtension(p))
+                    {
+                        // A file-style -probeOut names the gameplay log; artifacts stay in its directory.
+                        probeLogPath = Path.Combine(probeOutDir, Path.GetFileName(p));
+                    }
+                    break;
+                }
+            }
+            File.WriteAllText(probeLogPath, Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
     }
