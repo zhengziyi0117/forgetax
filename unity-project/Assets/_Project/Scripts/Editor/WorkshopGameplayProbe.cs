@@ -9,6 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using ForgeTax.Core;
+using ForgeTax.Platform;
 using ForgeTax.UI;
 using ForgeTax.VFX;
 using ForgeTax.Workshop;
@@ -616,6 +617,7 @@ namespace ForgeTax.Editor
             RunP1AnvilGeometryProbe();
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
+            RunP1NoAdAndWxLeakProbe();
             Finish();
         }
 
@@ -3609,6 +3611,124 @@ namespace ForgeTax.Editor
             CheckWinding(stumpMf, "stump");
             CheckWinding(bandsMf, "stump_bands");
             CheckWinding(bodyMf, "anvil_body");
+        }
+
+        [MenuItem("ForgeTax/Run P1 No-Ad Off-WeChat & WX Leak Probe")]
+        public static void RunP1NoAdProbeCli()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            _pass = _fail = 0;
+            Log.Length = 0;
+            RunP1NoAdAndWxLeakProbe();
+            string summary = $"[P1 No-Ad Probe] SUMMARY: {_pass} passed, {_fail} failed";
+            Log.AppendLine(summary);
+            Debug.Log(summary);
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "p1_noad_probe.log"), Log.ToString());
+            if (_fail > 0) throw new Exception(summary);
+        }
+
+        private static void RunP1NoAdAndWxLeakProbe()
+        {
+            // (a) Off-WeChat platform flags & ad service
+            Check(!PlatformFeatureFlags.UsesWeChatRewardedAds, "p1-noad: UsesWeChatRewardedAds is false in Editor/non-WeChat");
+            var ctrl = UnityEngine.Object.FindObjectOfType<ForgeGameController>();
+            var hud = UnityEngine.Object.FindObjectOfType<MinimalHudController>();
+            var adSvc = UnityEngine.Object.FindObjectOfType<WeChatAdService>();
+            Check(ctrl != null && hud != null && adSvc != null, "p1-noad: scene has ForgeGameController, MinimalHudController, WeChatAdService");
+            if (ctrl == null || hud == null || adSvc == null) return;
+
+            Check(!adSvc.IsSupported, "p1-noad: WeChatAdService.IsSupported is false off-WeChat");
+            Check(!ctrl.CanUseRewardedAds, "p1-noad: ForgeGameController.CanUseRewardedAds is false off-WeChat");
+
+            // WeChatAdService.ShowRewardedVideo must NOT grant reward off-WeChat
+            bool mockRewarded = false;
+            string mockErr = null;
+            adSvc.ShowRewardedVideo(AdPlacement.ForgiveDragonRage, () => mockRewarded = true, err => mockErr = err);
+            Check(!mockRewarded && !string.IsNullOrEmpty(mockErr), $"p1-noad: ShowRewardedVideo rejects off-WeChat (rewarded={mockRewarded}, err={mockErr})");
+
+            // (b) Game-over & Altar UI show no ad button off-WeChat; ad handlers grant nothing (even with adService == null)
+            var eng = new ForgeEngine(new SystemRng(2027));
+            eng.StartNewRun();
+            eng.State.DragonRage = 3;
+            eng.State.GameOver = true;
+            eng.State.Phase = GamePhase.GameOver;
+            eng.State.AdRageForgiveUsedInRun = false;
+            typeof(ForgeGameController).GetProperty("Engine").SetValue(ctrl, eng);
+            hud.Bind(ctrl);
+            hud.Refresh(eng, WorkshopStation.DragonAltarAndBell );
+
+            string primaryLabel = hud.endRunPrimaryLabel != null ? hud.endRunPrimaryLabel.text : "";
+            Check(primaryLabel == "重新开始" && !primaryLabel.Contains("广告") && !primaryLabel.Contains("复活"),
+                $"p1-noad: GameOver primary button is '重新开始' with no ad-revive text (actual='{primaryLabel}')");
+
+            bool altarHasAdBtn = hud.tertiaryActionButton != null && hud.tertiaryActionButton.gameObject.activeSelf
+                                 && hud.tertiaryActionLabel != null && hud.tertiaryActionLabel.text.Contains("广告");
+            Check(!altarHasAdBtn, "p1-noad: Dragon Altar does not show 消怒广告 button off-WeChat");
+
+            // Vending machine popup must hide the 「广告免费刷新」 button off-WeChat
+            var vendingOverlay = RelicPanelOverlay.EnsureOn(hud);
+            vendingOverlay.Bind(ctrl);
+            eng.State.AdRerollUsedToday = false;
+            vendingOverlay.ShowVendingShowcase();
+            var adRefreshField = typeof(RelicPanelOverlay).GetField("_adRefreshBtn", BindingFlags.Instance | BindingFlags.NonPublic);
+            var adRefreshBtn = adRefreshField != null ? adRefreshField.GetValue(vendingOverlay) as UnityEngine.UI.Button : null;
+            bool vendingAdBtnVisible = adRefreshBtn != null && adRefreshBtn.gameObject.activeSelf;
+            Check(adRefreshBtn != null && !vendingAdBtnVisible,
+                $"p1-noad: Vending popup hides 广告免费刷新 button off-WeChat (exists={adRefreshBtn != null}, activeSelf={vendingAdBtnVisible})");
+            vendingOverlay.Close();
+
+            // Calling ad handlers grants NO reward (both with adService and with adService == null)
+            ctrl.OnForgiveRageWithAdClicked();
+            Check(eng.State.DragonRage == 3 && eng.State.GameOver && !eng.State.AdRageForgiveUsedInRun,
+                "p1-noad: OnForgiveRageWithAdClicked grants no reward off-WeChat");
+            var prevAdSvc = ctrl.adService;
+            ctrl.adService = null;
+            ctrl.OnForgiveRageWithAdClicked();
+            ctrl.OnFreeAdRerollClicked();
+            ctrl.adService = prevAdSvc;
+            Check(eng.State.DragonRage == 3 && eng.State.GameOver && !eng.State.AdRageForgiveUsedInRun && !eng.State.AdRerollUsedToday,
+                "p1-noad: ad handlers grant no reward off-WeChat even when adService == null");
+
+            // (c) Two-part WXTouchInputOverride acceptance:
+            //     (c1) Source scene WorkshopMain.unity has WXTouchInputOverride attached on EventSystem (disabled in Editor to avoid teardown leak)
+            //     (c2) Build-time WeChatTouchSceneProcessor enables WXTouchInputOverride for WebGL/WeChat builds
+            var es = UnityEngine.Object.FindObjectOfType<EventSystem>();
+            var wxTouch = es != null ? es.GetComponent<WXTouchInputOverride>() : null;
+            Check(es != null && wxTouch != null && !wxTouch.enabled,
+                $"p1-noad: source scene EventSystem has WXTouchInputOverride attached & disabled in Editor (present={wxTouch != null}, enabled={wxTouch != null && wxTouch.enabled})");
+
+            int enabledByProcessor = WeChatTouchSceneProcessor.EnableWxTouchInputOverrideInScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), requireOnEventSystem: true);
+            Check(enabledByProcessor >= 1 && wxTouch != null && wxTouch.enabled,
+                $"p1-noad: WeChatTouchSceneProcessor enables WXTouchInputOverride for WebGL build (enabledCount={enabledByProcessor}, enabled={wxTouch != null && wxTouch.enabled})");
+
+            int errorCount = 0;
+            void OnLog(string cond, string stack, LogType type)
+            {
+                if (type == LogType.Error || type == LogType.Exception || cond.Contains("Some objects were not cleaned up") || cond.Contains("WXSDKManagerHandler"))
+                    errorCount++;
+            }
+            Application.logMessageReceived += OnLog;
+            try
+            {
+                for (int r = 0; r < 3; r++)
+                {
+                    EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                }
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnLog;
+            }
+            var wxHandlers = Resources.FindObjectsOfTypeAll<GameObject>();
+            int leakedHandlers = 0;
+            foreach (var go in wxHandlers)
+            {
+                if (go != null && go.name == "WXSDKManagerHandler") leakedHandlers++;
+            }
+            Check(leakedHandlers == 0, $"p1-noad: 3 consecutive scene reloads leave 0 WXSDKManagerHandler objects (actual={leakedHandlers})");
+            Check(errorCount == 0, $"p1-noad: 3 consecutive scene reloads emit 0 errors/WX leak logs (actual={errorCount})");
         }
 
         private static void Finish()
