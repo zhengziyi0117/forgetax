@@ -17,7 +17,7 @@ namespace ForgeTax.Editor
         private const string ScenePath = "Assets/_Project/Scenes/WorkshopMain.unity";
         private const int W = 1600;
         private const int H = 720;
-        private const string OutDir = "/workspace/forge-fix-round";
+        private static string OutDir => WorkshopGameplayProbe.ResolveProbeOutPath();
 
         [MenuItem("ForgeTax/Verify Joystick + Capture 1600x720 (20:9) Game Views")]
         public static void VerifyAndCapture1600x720()

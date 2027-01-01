@@ -2644,9 +2644,9 @@ namespace ForgeTax.Core
             };
 
             // PR #9 save migration: unversioned save that serialized valueMult (Merchant swords had duplicate 2x ValueMult).
-            // - a88a76b saves have neither saveVersion nor valueMult -> keep existing handling.
-            // - PR #9 saves have no saveVersion but DO have valueMult -> halve ValueMult and PeakValue for Merchant swords
-            //   (do NOT check ValueMult >= 2 since relic stacking can legitimately exceed 2).
+            // - a88a76b saves (neither saveVersion nor valueMult) have their doubled PeakValue corrected in LoadFromJson
+            //   against theoretical peak value (with loaded relics) so already-single-2x peaks are never under-halved.
+            // - PR #9 saves (no saveVersion, HAS valueMult) halve ValueMult and PeakValue unconditionally.
             // - Versioned saves (saveVersion >= 2) already use single-2x -> load as-is.
             if (!hasSaveVersion && d.ContainsKey("valueMult") && sw.Source == SwordSource.Merchant)
             {
@@ -3008,6 +3008,123 @@ namespace ForgeTax.Core
                 if (root.TryGetValue("prevStrikeSnapshot", out var snapObj) && snapObj is Dictionary<string, object> snapDict)
                 {
                     s.PrevStrikeSnapshot = ParseStrikeSnapshotJson(snapDict, hasSaveVersion);
+                }
+
+                // Legacy save migration (!hasSaveVersion): also migrate PendingShatter.PeakValue and Stats.MaxSwordValue
+                // when they reflect a doubled Merchant sword peak.
+                if (!hasSaveVersion)
+                {
+                    bool hadMerchantSword = false;
+                    long maxPreMigrationMerchantPeak = 0;
+                    long maxPostMigrationNonMerchantPeak = 0;
+                    long maxPostMigrationAnyPeak = 0;
+
+                    bool hasIronSignet = s.Relics != null && s.Relics.Contains("iron_signet");
+                    bool hasDragonSignet = s.Relics != null && s.Relics.Contains("dragon_signet");
+                    long ComputeTheoreticalPeak(Sword psw)
+                    {
+                        int pkLv = Math.Max(psw.Level, psw.PeakLevel);
+                        double gMult = psw.GreatMult <= 0 ? 1.0 : psw.GreatMult;
+                        double vMult = psw.ValueMult <= 0 ? 1.0 : psw.ValueMult;
+                        double baseVal = psw.BaseValue * Math.Pow(ForgeData.BaseValueMult, pkLv) + psw.FlatBonusValue;
+                        double v = baseVal * gMult * vMult;
+                        if (hasIronSignet) v *= 1.25;
+                        if (hasDragonSignet && pkLv >= 12) v *= 1.5;
+                        return Math.Max(1L, (long)Math.Round(v, MidpointRounding.AwayFromZero));
+                    }
+
+                    void InspectRawSwordList(List<object> rawList, List<Sword> parsedList)
+                    {
+                        if (rawList == null || parsedList == null) return;
+                        int count = Math.Min(rawList.Count, parsedList.Count);
+                        for (int idx = 0; idx < count; idx++)
+                        {
+                            Sword psw = parsedList[idx];
+                            if (psw == null) continue;
+                            if (psw.Source == SwordSource.Merchant)
+                            {
+                                hadMerchantSword = true;
+                                if (rawList[idx] is Dictionary<string, object> rawDict)
+                                {
+                                    long rawPeak = GetLong(rawDict, "peakValue", 0);
+                                    if (rawPeak > maxPreMigrationMerchantPeak) maxPreMigrationMerchantPeak = rawPeak;
+                                    // a88a76b-era save (no saveVersion AND no valueMult key):
+                                    // ValueMult defaulted to 1.0, but PeakValue was serialized with duplicate 2x.
+                                    // Halve PeakValue when it exceeds the sword's theoretical peak at PeakLevel.
+                                    if (!rawDict.ContainsKey("valueMult") && psw.PeakValue > 0)
+                                    {
+                                        long theoPeak = ComputeTheoreticalPeak(psw);
+                                        if (psw.PeakValue > theoPeak)
+                                        {
+                                            long halved = Math.Max(1L, (long)Math.Round(psw.PeakValue * 0.5, MidpointRounding.AwayFromZero));
+                                            psw.PeakValue = Math.Max(1L, Math.Min(halved, theoPeak));
+                                        }
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                if (psw.PeakValue > maxPostMigrationNonMerchantPeak) maxPostMigrationNonMerchantPeak = psw.PeakValue;
+                            }
+                            if (psw.PeakValue > maxPostMigrationAnyPeak) maxPostMigrationAnyPeak = psw.PeakValue;
+                        }
+                    }
+
+                    if (root.TryGetValue("swords", out var rawSwObj) && rawSwObj is List<object> rawSwList)
+                    {
+                        InspectRawSwordList(rawSwList, s.Swords);
+                    }
+                    if (s.PrevStrikeSnapshot != null
+                        && root.TryGetValue("prevStrikeSnapshot", out var rawSnapObj)
+                        && rawSnapObj is Dictionary<string, object> rawSnapDict
+                        && rawSnapDict.TryGetValue("swords", out var rawSnapSwObj)
+                        && rawSnapSwObj is List<object> rawSnapSwList)
+                    {
+                        InspectRawSwordList(rawSnapSwList, s.PrevStrikeSnapshot.Swords);
+                    }
+
+                    if (s.PendingShatter != null && s.PendingShatter.PeakValue > 0)
+                    {
+                        bool pendingIsMerchant = false;
+                        for (int i = 0; i < s.Swords.Count; i++)
+                        {
+                            if (s.Swords[i].Id == s.PendingShatter.SwordId && s.Swords[i].Source == SwordSource.Merchant)
+                            {
+                                pendingIsMerchant = true;
+                                break;
+                            }
+                        }
+                        if (!pendingIsMerchant && s.PrevStrikeSnapshot != null && s.PrevStrikeSnapshot.Swords != null)
+                        {
+                            for (int i = 0; i < s.PrevStrikeSnapshot.Swords.Count; i++)
+                            {
+                                if (s.PrevStrikeSnapshot.Swords[i].Id == s.PendingShatter.SwordId
+                                    && s.PrevStrikeSnapshot.Swords[i].Source == SwordSource.Merchant)
+                                {
+                                    pendingIsMerchant = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (pendingIsMerchant)
+                        {
+                            hadMerchantSword = true;
+                            if (s.PendingShatter.PeakValue > maxPreMigrationMerchantPeak)
+                                maxPreMigrationMerchantPeak = s.PendingShatter.PeakValue;
+                            s.PendingShatter.PeakValue = Math.Max(1L, (long)Math.Round(s.PendingShatter.PeakValue * 0.5, MidpointRounding.AwayFromZero));
+                            if (s.PendingShatter.PeakValue > maxPostMigrationAnyPeak)
+                                maxPostMigrationAnyPeak = s.PendingShatter.PeakValue;
+                        }
+                    }
+
+                    if (hadMerchantSword
+                        && s.Stats.MaxSwordValue > 0
+                        && s.Stats.MaxSwordValue > maxPostMigrationNonMerchantPeak
+                        && s.Stats.MaxSwordValue <= maxPreMigrationMerchantPeak)
+                    {
+                        long halvedMax = Math.Max(1L, (long)Math.Round(s.Stats.MaxSwordValue * 0.5, MidpointRounding.AwayFromZero));
+                        s.Stats.MaxSwordValue = Math.Max(maxPostMigrationAnyPeak, halvedMax);
+                    }
                 }
 
                 State = s;
