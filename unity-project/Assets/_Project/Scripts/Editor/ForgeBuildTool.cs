@@ -733,7 +733,7 @@ public class ForgeTaxApkProvider extends ContentProvider {
 
             if (addPermissions)
             {
-                var existing = new HashSet<string>(StringComparer.Ordinal);
+                var existing = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
                 System.Xml.XmlNodeList perms = manifestElem.SelectNodes("uses-permission");
                 if (perms != null)
                 {
