@@ -179,7 +179,7 @@ namespace ForgeTax.Workshop
                 else if (inFrenzy)
                 {
                     statusBadgeText.text = _frenzyUrgent
-                        ? $"【⚠ 入神即将结束 {ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)} · 注意收锤】"
+                        ? $"【入神即将结束 {ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)} · 注意收锤】"
                         : $"【入神·连续锻造中 {ForgeUiText.FormatSecondsLeft(engine.State.Frenzy.TimeLeft)} · 破坏率 0.0%】";
                     statusBadgeText.color = frenzyStateCol;
                 }

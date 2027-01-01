@@ -2023,7 +2023,7 @@ namespace ForgeTax.Editor
                         foreach (RectTransform ch in cells) { float right = ch.anchoredPosition.x + ch.sizeDelta.x * 0.5f; if (right > 575f) overlap = true; }
                     // 破坏 keeps removed base tickets visible as red ×, so its printed number = live count + × marks
                     int removedShown = 0;
-                    if (cells != null) foreach (Transform ch in cells) { var gt = ch.GetComponent<UnityEngine.UI.Text>(); if (gt != null && gt.text == "×") removedShown++; }
+                    if (cells != null) foreach (Transform ch in cells) { var gt = ch.GetComponent<UnityEngine.UI.Text>(); if (ch.name == "LotRemoved" || (gt != null && gt.text == "×")) removedShown++; }
                     int expect = r == 0 ? live[r] + removedShown : live[r];
                     bool ok = sym == printed && printed == expect && vis && !overlap;
                     lotOk &= ok;
@@ -2140,7 +2140,7 @@ namespace ForgeTax.Editor
                             string gapDesc = $"lineVGap={(float.IsInfinity(lineGap) ? "n/a" : lineGap.ToString("0.0"))},gapAbove={(float.IsInfinity(aboveGap) ? "n/a" : aboveGap.ToString("0.0"))},gapBelow={(float.IsInfinity(belowGap) ? "n/a" : belowGap.ToString("0.0"))}";
                             int removedShown = 0;
                             Transform rr = lc != null ? lc.Find("LotRow_" + r + "/LotCells_v25") : null;
-                            if (rr != null) foreach (Transform ch in rr) { var gt = ch.GetComponent<UnityEngine.UI.Text>(); if (gt != null && gt.text == "×") removedShown++; }
+                            if (rr != null) foreach (Transform ch in rr) { var gt = ch.GetComponent<UnityEngine.UI.Text>(); if (ch.name == "LotRemoved" || (gt != null && gt.text == "×")) removedShown++; }
                             int expect = r == 0 ? liveL[r] + removedShown : liveL[r];
                             bool linesOk = rowSyms[r] <= 17 ? rowLines[r] == 1 : rowLines[r] == 2;
                             bool ok = rowSyms[r] == rowPrinted[r] && rowPrinted[r] == expect && self == 0 && numHit == 0 && diaHit == 0 && neigh == 0 && outRow == 0 && linesOk && vOk;
@@ -2151,6 +2151,10 @@ namespace ForgeTax.Editor
                     }
                     stL.OssuaryTicketDamage = saveDmg; stL.OssuaryTicketSuccess = saveSuc; stL.OssuaryTicketGreat = saveGreat;
                     lt.Refresh(ctrl.Engine);
+                }
+                {
+                    var (_, _, glyphLines) = StarterRelicBoardGlyphProbe.RunChecks(ctrl.starterRelicTable, ctrl.Engine);
+                    foreach (var gl in glyphLines) Check(gl.StartsWith("[PASS]"), gl.Length > 7 ? gl.Substring(7) : gl);
                 }
             }
         }
