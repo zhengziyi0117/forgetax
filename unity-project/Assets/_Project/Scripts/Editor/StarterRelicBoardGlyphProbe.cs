@@ -223,15 +223,19 @@ namespace ForgeTax.Editor
             Check(totalCellImages > 0 && validSpriteCount == totalCellImages,
                 $"glyph: all {totalCellImages} lot cells use valid procedural Image sprites (valid={validSpriteCount}, base={baseCount}, removed={removedCount}, plus={plusCount})");
 
-            // 2b. Verify header legend uses the same procedural sprites as cells ([red × box] 移除, [green + square] 增加)
-            Transform leg = lots.Find("LotsLegend_Sprites");
-            var remIcon = leg != null ? leg.Find("LegendRemovedIcon")?.GetComponent<Image>() : null;
-            var addIcon = leg != null ? leg.Find("LegendAddedIcon")?.GetComponent<Image>() : null;
-            var remLbl = leg != null ? leg.Find("LegendRemovedIcon_Label")?.GetComponent<Text>() : null;
-            var addLbl = leg != null ? leg.Find("LegendAddedIcon_Label")?.GetComponent<Text>() : null;
-            bool legOk = remIcon != null && remIcon.sprite != null && addIcon != null && addIcon.sprite != null
-                && remLbl != null && remLbl.text == "移除" && addLbl != null && addLbl.text == "增加";
-            Check(legOk, $"glyph: header legend uses procedural sprites + wording (removedSprite={remIcon?.sprite != null}, addedSprite={addIcon?.sprite != null}, labels='{remLbl?.text}'/'{addLbl?.text}')");
+            // 2b. Header legend must stay main's unboxed text "× 移除   + 增加" and must not use the boxed cell sprites.
+            Transform spriteLegend = lots.Find("LotsLegend_Sprites");
+            Transform legendTf = lots.Find("LotsLegend");
+            Text legendTx = legendTf != null ? legendTf.GetComponent<Text>() : null;
+            int legendImages = 0;
+            if (legendTf != null) legendImages += legendTf.GetComponentsInChildren<Image>(true).Length;
+            if (spriteLegend != null) legendImages += spriteLegend.GetComponentsInChildren<Image>(true).Length;
+            string legendText = legendTx != null ? legendTx.text : "";
+            bool legendTextOk = legendTx != null && legendTx.enabled && legendTf.gameObject.activeInHierarchy
+                && legendText == "× 移除   + 增加";
+            bool noBoxedLegend = spriteLegend == null && legendImages == 0;
+            Check(legendTextOk && noBoxedLegend,
+                $"glyph: header legend is unboxed text '× 移除   + 增加' and does not use boxed cell sprites (text='{legendText}', spriteLegend={(spriteLegend != null)}, legendImages={legendImages})");
 
             // 2c. Verify 0 unsupported characters across non-excluded runtime Scripts/** against ForgeChinese.otf
             Font chineseFont = ForgeTax.UI.ForgeFontProvider.GetFont();
