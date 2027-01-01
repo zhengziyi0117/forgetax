@@ -44,14 +44,6 @@ namespace ForgeTax.Editor
             Debug.Log("[Probe] INFO " + s);
         }
 
-        /// <summary>
-        /// Resolves the output directory for probe logs and screenshots.
-        /// Uses CLI argument "-probeOut &lt;dir&gt;" when provided, otherwise defaults to
-        /// "&lt;project&gt;/Logs/ProbeOutput" (project-relative and gitignored).
-        /// </summary>
-        // Compatibility wrapper; ResolveProbeOutPath is the single implementation.
-        public static string ResolveProbeOutDir(string subDir = null) => ResolveProbeOutPath(subDir);
-
         [MenuItem("ForgeTax/Run Track 1 Physical Loop & Anti-Stuck Probe (v20)")]
         public static void RunProbe()
         {
@@ -609,7 +601,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            string shotDir = ResolveProbeOutPath("v21_shots");
+            string shotDir = ResolveProbeOutDir("v21_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -697,7 +689,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            string shotDir = ResolveProbeOutPath("v22_shots");
+            string shotDir = ResolveProbeOutDir("v22_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -972,7 +964,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            string shotDir = ResolveProbeOutPath("v23_shots");
+            string shotDir = ResolveProbeOutDir("v23_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -1276,7 +1268,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            string shotDir = ResolveProbeOutPath("v24_shots");
+            string shotDir = ResolveProbeOutDir("v24_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -1506,7 +1498,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            string shotDir = ResolveProbeOutPath("v24_unified_shots");
+            string shotDir = ResolveProbeOutDir("v24_unified_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -2141,7 +2133,7 @@ namespace ForgeTax.Editor
 
         public static void CaptureV25TrackAShots()
         {
-            string shotDir = ResolveProbeOutPath("v25_track_a_shots");
+            string shotDir = ResolveProbeOutDir("v25_track_a_shots");
             Directory.CreateDirectory(shotDir);
 
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
@@ -2360,7 +2352,7 @@ namespace ForgeTax.Editor
             // v25 review 29923c6: zoom crops of the iron_comb in the card preview and in a vending 3D bay
             try
             {
-                string cropDir = ResolveProbeOutPath("v25_track_a_shots");
+                string cropDir = ResolveProbeOutDir("v25_track_a_shots");
                 RelicPreviewRig.BindPreviewProvider();
                 var rp = RelicPreviewRig.Instance;
                 if (rp != null)
@@ -2676,7 +2668,7 @@ namespace ForgeTax.Editor
         [MenuItem("ForgeTax/Verify/Capture v26 UI Shots")]
         public static void CaptureV26UiShots()
         {
-            string shotDir = ResolveProbeOutPath("v26_ui_shots");
+            string shotDir = ResolveProbeOutDir("v26_ui_shots");
             Directory.CreateDirectory(shotDir);
 
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
@@ -3013,7 +3005,7 @@ namespace ForgeTax.Editor
             {
                 RelicPreviewRig.BindPreviewProvider();
                 Texture2D th = RelicPreviewRig.Instance != null ? RelicPreviewRig.Instance.GetRelicPreview("iron_comb") as Texture2D : null;
-                Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to " + Path.Combine(ResolveProbeOutPath("v25k"), "preview_thumb.png"));
+                Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to " + Path.Combine(ResolveProbeOutDir("v25k"), "preview_thumb.png"));
                 if (th != null)
                 {
                     var prt = RenderTexture.GetTemporary(th.width, th.height, 0);
@@ -3022,7 +3014,7 @@ namespace ForgeTax.Editor
                     var pt = new Texture2D(th.width, th.height, TextureFormat.RGB24, false);
                     pt.ReadPixels(new Rect(0, 0, th.width, th.height), 0, 0); pt.Apply();
                     RenderTexture.active = pa; RenderTexture.ReleaseTemporary(prt);
-                    string v25kDir = ResolveProbeOutPath("v25k"); Directory.CreateDirectory(v25kDir);
+                    string v25kDir = ResolveProbeOutDir("v25k"); Directory.CreateDirectory(v25kDir);
                     File.WriteAllBytes(Path.Combine(v25kDir, "preview_thumb.png"), pt.EncodeToPNG());
                     UnityEngine.Object.DestroyImmediate(pt);
                 }
@@ -3071,7 +3063,7 @@ namespace ForgeTax.Editor
 
         private static void RunV25lCombMaterialChecks(ForgeGameController ctrl, WorkshopCameraRig rig)
         {
-            string outDir = ResolveProbeOutPath("v25l");
+            string outDir = ResolveProbeOutDir("v25l");
             Directory.CreateDirectory(outDir);
             int matsBefore = Resources.FindObjectsOfTypeAll<Material>().Length;
 
@@ -3127,7 +3119,12 @@ namespace ForgeTax.Editor
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
         }
 
-        public static string ResolveProbeOutPath(string defaultSubPath = null)
+        /// <summary>
+        /// Resolves the output directory for probe logs and screenshots.
+        /// Uses CLI argument "-probeOut &lt;dir or file&gt;" when provided, otherwise defaults to
+        /// "&lt;project&gt;/Logs" (project-relative and gitignored).
+        /// </summary>
+        public static string ResolveProbeOutDir(string defaultSubPath = null)
         {
             var args = Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length - 1; i++)
@@ -3625,7 +3622,7 @@ namespace ForgeTax.Editor
             string summary = $"[Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            string probeOutDir = ResolveProbeOutPath(); Directory.CreateDirectory(probeOutDir);
+            string probeOutDir = ResolveProbeOutDir(); Directory.CreateDirectory(probeOutDir);
             File.WriteAllText(Path.Combine(probeOutDir, "v20_gameplay_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }

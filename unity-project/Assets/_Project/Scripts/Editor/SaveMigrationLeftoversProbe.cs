@@ -14,13 +14,13 @@ namespace ForgeTax.Editor
     /// 1) a88a76b-era saves (no saveVersion, no valueMult): merchant PeakValue migration using real exported saves.
     /// 2) PR #9-format saves (no saveVersion, has valueMult): PendingShatter.PeakValue + Stats.MaxSwordValue migration.
     /// 3) SwordCodexStore one-time guarded migration + idempotency across reloads.
-    /// 4) ResolveProbeOutPath + zero hard-coded /workspace paths in probe/verifier scripts.
+    /// 4) ResolveProbeOutDir + zero hard-coded /workspace paths in probe/verifier scripts.
     /// </summary>
     public static class SaveMigrationLeftoversProbe
     {
         public static void RunStandaloneCli()
         {
-            string outDir = WorkshopGameplayProbe.ResolveProbeOutPath();
+            string outDir = WorkshopGameplayProbe.ResolveProbeOutDir();
             Directory.CreateDirectory(outDir);
             string realSavesDir = GetArg("-realSavesDir");
             bool runWebgl = string.Equals(GetArg("-webglCompile"), "true", StringComparison.OrdinalIgnoreCase);
@@ -170,10 +170,10 @@ namespace ForgeTax.Editor
                 PlayerPrefs.Save();
             }
 
-            // --- 4. ResolveProbeOutPath & zero /workspace hard-codes ---
-            string resolved = WorkshopGameplayProbe.ResolveProbeOutPath("sub_check");
+            // --- 4. ResolveProbeOutDir & zero /workspace hard-codes ---
+            string resolved = WorkshopGameplayProbe.ResolveProbeOutDir("sub_check");
             check(!string.IsNullOrEmpty(resolved) && resolved.EndsWith("sub_check"),
-                $"ResolveProbeOutPath returns valid path ({resolved})");
+                $"ResolveProbeOutDir returns valid path ({resolved})");
             string editorDir = Path.Combine(Application.dataPath, "_Project", "Scripts", "Editor");
             string wgpText = File.ReadAllText(Path.Combine(editorDir, "WorkshopGameplayProbe.cs"));
             string wsvText = File.ReadAllText(Path.Combine(editorDir, "WorkshopScreenshotVerifier.cs"));
