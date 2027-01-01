@@ -3269,6 +3269,18 @@ namespace ForgeTax.Editor
                                  && hud.tertiaryActionLabel != null && hud.tertiaryActionLabel.text.Contains("广告");
             Check(!altarHasAdBtn, "p1-noad: Dragon Altar does not show 消怒广告 button off-WeChat");
 
+            // Vending machine popup must hide the 「广告免费刷新」 button off-WeChat
+            var vendingOverlay = RelicPanelOverlay.EnsureOn(hud);
+            vendingOverlay.Bind(ctrl);
+            eng.State.AdRerollUsedToday = false;
+            vendingOverlay.ShowVendingShowcase();
+            var adRefreshField = typeof(RelicPanelOverlay).GetField("_adRefreshBtn", BindingFlags.Instance | BindingFlags.NonPublic);
+            var adRefreshBtn = adRefreshField != null ? adRefreshField.GetValue(vendingOverlay) as UnityEngine.UI.Button : null;
+            bool vendingAdBtnVisible = adRefreshBtn != null && adRefreshBtn.gameObject.activeSelf;
+            Check(adRefreshBtn != null && !vendingAdBtnVisible,
+                $"p1-noad: Vending popup hides 广告免费刷新 button off-WeChat (exists={adRefreshBtn != null}, activeSelf={vendingAdBtnVisible})");
+            vendingOverlay.Close();
+
             // Calling ad handlers grants NO reward (both with adService and with adService == null)
             ctrl.OnForgiveRageWithAdClicked();
             Check(eng.State.DragonRage == 3 && eng.State.GameOver && !eng.State.AdRageForgiveUsedInRun,
@@ -3281,11 +3293,17 @@ namespace ForgeTax.Editor
             Check(eng.State.DragonRage == 3 && eng.State.GameOver && !eng.State.AdRageForgiveUsedInRun && !eng.State.AdRerollUsedToday,
                 "p1-noad: ad handlers grant no reward off-WeChat even when adService == null");
 
-            // (c) EventSystem still has WXTouchInputOverride attached, disabled in Editor, and 3 consecutive scene reloads leak 0 WXSDKManagerHandler & 0 errors
+            // (c) Two-part WXTouchInputOverride acceptance:
+            //     (c1) Source scene WorkshopMain.unity has WXTouchInputOverride attached on EventSystem (disabled in Editor to avoid teardown leak)
+            //     (c2) Build-time WeChatTouchSceneProcessor enables WXTouchInputOverride for WebGL/WeChat builds
             var es = UnityEngine.Object.FindObjectOfType<EventSystem>();
             var wxTouch = es != null ? es.GetComponent<WXTouchInputOverride>() : null;
             Check(es != null && wxTouch != null && !wxTouch.enabled,
-                $"p1-noad: EventSystem keeps WXTouchInputOverride attached (present={wxTouch != null}, enabled={wxTouch != null && wxTouch.enabled})");
+                $"p1-noad: source scene EventSystem has WXTouchInputOverride attached & disabled in Editor (present={wxTouch != null}, enabled={wxTouch != null && wxTouch.enabled})");
+
+            int enabledByProcessor = WeChatTouchSceneProcessor.EnableWxTouchInputOverrideInScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), requireOnEventSystem: true);
+            Check(enabledByProcessor >= 1 && wxTouch != null && wxTouch.enabled,
+                $"p1-noad: WeChatTouchSceneProcessor enables WXTouchInputOverride for WebGL build (enabledCount={enabledByProcessor}, enabled={wxTouch != null && wxTouch.enabled})");
 
             int errorCount = 0;
             void OnLog(string cond, string stack, LogType type)
