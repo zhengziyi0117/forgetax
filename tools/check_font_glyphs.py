@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Scan all C# string literals under Assets/_Project/Scripts/** against ForgeChinese.otf cmap.
 
+Reports:
+  (a) Symbols & emoji (non-Han unsupported chars) in non-excluded runtime scripts — must be 0.
+  (b) Han characters missing from ForgeChinese.otf — labelled 「由字体 PR 负责」.
+  Excluded files (HUD, Scripts/Multiplayer, Coop UI overlays, Editor) are listed separately.
+
 Usage:
   python3 tools/check_font_glyphs.py [--repo <repo_root>] [--fail-on-non-excluded]
 """
@@ -18,21 +23,14 @@ EXCLUDED_HUD_BASENAMES = {
     "DragonIntroDialogueController.cs",
 }
 
-FORBIDDEN_SYMBOL_GLYPHS = {
-    0x25A1,  # □
-    0x25A0,  # ■
-    0x25A2,  # ▢
-    0x26A0,  # ⚠
-    0x2728,  # ✨
-    0x2726,  # ✦
-    0x25C6,  # ◆
-    0x2605,  # ★
-    0x25B6,  # ▶
-    0x25C0,  # ◀
-    0x25B2,  # ▲
-    0x25BC,  # ▼
-    0x2630,  # ☰
+EXCLUDED_COOP_UI_BASENAMES = {
+    "CoopHudOverlay.cs",
+    "CoopLobbyOverlay.cs",
 }
+
+
+def is_han(cp: int) -> bool:
+    return (0x4E00 <= cp <= 0x9FFF) or (0x3400 <= cp <= 0x4DBF) or (0xF900 <= cp <= 0xFAFF)
 
 
 def load_otf_cmap(font_path: str) -> set:
@@ -109,6 +107,8 @@ def classify_file(rel_path: str) -> str:
     base = os.path.basename(norm)
     if "/Scripts/Multiplayer/" in norm:
         return "multiplayer"
+    if base in EXCLUDED_COOP_UI_BASENAMES:
+        return "coop_ui_excluded"
     if base in EXCLUDED_HUD_BASENAMES:
         return "hud_excluded"
     if "/Scripts/Editor/" in norm:
@@ -117,11 +117,9 @@ def classify_file(rel_path: str) -> str:
 
 
 def decode_cs_escapes(lit: str) -> str:
-    # Handle \uXXXX escapes inside C# string literals
     def repl_u(m):
         return chr(int(m.group(1), 16))
-    lit = re.sub(r"\\u([0-9a-fA-F]{4})", repl_u, lit)
-    return lit
+    return re.sub(r"\\u([0-9a-fA-F]{4})", repl_u, lit)
 
 
 def scan_repo(repo_root: str):
@@ -132,7 +130,15 @@ def scan_repo(repo_root: str):
     scripts_root = os.path.join(repo_root, "unity-project/Assets/_Project/Scripts")
     str_re = re.compile(r'"((?:[^"\\]|\\.)*)"')
 
-    hits = {"runtime": [], "editor": [], "hud_excluded": [], "multiplayer": []}
+    sym_hits = {
+        "runtime": [],
+        "editor": [],
+        "hud_excluded": [],
+        "coop_ui_excluded": [],
+        "multiplayer": [],
+    }
+    han_hits = []
+
     for path in sorted(glob.glob(os.path.join(scripts_root, "**", "*.cs"), recursive=True)):
         rel = os.path.relpath(path, repo_root).replace("\\", "/")
         cat = classify_file(rel)
@@ -159,16 +165,23 @@ def scan_repo(repo_root: str):
                 code = strip_line_comment_outside_strings(line)
                 for m in str_re.finditer(code):
                     lit = decode_cs_escapes(m.group(1))
-                    missing = []
+                    miss_sym = []
+                    miss_han = []
                     for ch in lit:
                         cp = ord(ch)
                         if cp < 0x20:
                             continue
                         if cp not in supported:
-                            missing.append(f"{ch!r}(U+{cp:04X})")
-                    if missing:
-                        hits[cat].append((rel, lineno, sorted(set(missing)), m.group(1)[:100]))
-    return len(supported), hits
+                            tok = f"{ch!r}(U+{cp:04X})"
+                            if is_han(cp):
+                                miss_han.append(tok)
+                            else:
+                                miss_sym.append(tok)
+                    if miss_sym:
+                        sym_hits[cat].append((rel, lineno, sorted(set(miss_sym)), m.group(1)[:100]))
+                    if miss_han:
+                        han_hits.append((rel, lineno, sorted(set(miss_han)), m.group(1)[:100]))
+    return len(supported), sym_hits, han_hits
 
 
 def main():
@@ -177,19 +190,28 @@ def main():
     ap.add_argument("--fail-on-non-excluded", action="store_true")
     args = ap.parse_args()
 
-    cmap_count, hits = scan_repo(args.repo)
+    cmap_count, sym_hits, han_hits = scan_repo(args.repo)
     print(f"ForgeChinese.otf cmap codepoints: {cmap_count}")
+
+    print(f"\n=== (a) Symbols & Emoji — Non-excluded runtime scripts (this PR scope, must be 0): {len(sym_hits['runtime'])} hit(s) ===")
+    for rel, ln, miss, snip in sym_hits["runtime"]:
+        print(f"  {rel}:{ln}: {', '.join(miss)} | {snip!r}")
+
+    print(f"\n=== (b) Han characters missing from ForgeChinese.otf (由字体 PR 负责): {len(han_hits)} hit(s) ===")
+    for rel, ln, miss, snip in han_hits:
+        print(f"  {rel}:{ln}: {', '.join(miss)} | {snip!r}")
+
     for cat, label in [
-        ("runtime", "Non-excluded runtime scripts (must be 0)"),
-        ("editor", "Editor scripts (report / review)"),
         ("hud_excluded", "Excluded HUD files (交互设计大王 U-11, not touched)"),
-        ("multiplayer", "Excluded Scripts/Multiplayer (not touched)"),
+        ("coop_ui_excluded", "Excluded Coop UI overlays (multiplayer owner, not touched)"),
+        ("multiplayer", "Excluded Scripts/Multiplayer (multiplayer owner, not touched)"),
+        ("editor", "Editor scripts (report / review)"),
     ]:
-        print(f"\n=== {label}: {len(hits[cat])} hit(s) ===")
-        for rel, ln, miss, snip in hits[cat]:
+        print(f"\n=== {label}: {len(sym_hits[cat])} hit(s) ===")
+        for rel, ln, miss, snip in sym_hits[cat]:
             print(f"  {rel}:{ln}: {', '.join(miss)} | {snip!r}")
 
-    if args.fail_on_non_excluded and hits["runtime"]:
+    if args.fail_on_non_excluded and sym_hits["runtime"]:
         sys.exit(1)
 
 

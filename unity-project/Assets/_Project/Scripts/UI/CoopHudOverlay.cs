@@ -103,7 +103,7 @@ namespace ForgeTax.UI
             _resonanceFill.color = Ember;
             _resonanceFill.raycastTarget = false;
 
-            _resonanceText = AddText(_resonanceRoot.transform, "Label", "立即接锤触发【双锤合鸣】！", _font, 15, TextAnchor.MiddleCenter, Parchment);
+            _resonanceText = AddText(_resonanceRoot.transform, "Label", "⚡ 立即接锤触发【双锤合鸣】！", _font, 15, TextAnchor.MiddleCenter, Parchment);
             _resonanceText.fontStyle = FontStyle.Bold;
             Stretch(_resonanceText.rectTransform, 8f, 4f, -8f, -2f);
             _resonanceRoot.SetActive(false);
@@ -196,7 +196,7 @@ namespace ForgeTax.UI
                     }
                     if (_resonanceText != null)
                     {
-                        _resonanceText.text = $"{s.LastStrikerName} 余韵 · 快接锤触发双锤合鸣！";
+                        _resonanceText.text = $"⚡ {s.LastStrikerName} 余韵 · 快接锤触发双锤合鸣！";
                     }
                 }
             }

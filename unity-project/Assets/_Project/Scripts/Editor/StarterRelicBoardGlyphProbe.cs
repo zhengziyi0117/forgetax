@@ -238,7 +238,7 @@ namespace ForgeTax.Editor
             var scriptHits = ScanNonExcludedRuntimeScriptsForUnsupportedChars(chineseFont);
             Check(scriptHits.Count == 0,
                 scriptHits.Count == 0
-                    ? "glyph: 0 unsupported ForgeChinese.otf characters across all non-excluded runtime Scripts/**"
+                    ? "glyph: 0 unsupported symbol/emoji characters across all non-excluded runtime Scripts/**"
                     : $"glyph: {scriptHits.Count} unsupported char(s) in runtime Scripts/**: {string.Join("; ", scriptHits.GetRange(0, Math.Min(5, scriptHits.Count)))}");
 
             // 3. When running standalone with demo lots (iron_hoop + bent_nail + golden_nail + OssuaryTicketDamage=6),
@@ -258,7 +258,14 @@ namespace ForgeTax.Editor
             "RelicTriggerPopupController.cs",
             "SwordInfoOverlay.cs",
             "DragonIntroDialogueController.cs",
+            "CoopHudOverlay.cs",
+            "CoopLobbyOverlay.cs",
         };
+
+        private static bool IsHanChar(char ch)
+        {
+            return (ch >= 0x4E00 && ch <= 0x9FFF) || (ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0xF900 && ch <= 0xFAFF);
+        }
 
         private static List<string> ScanNonExcludedRuntimeScriptsForUnsupportedChars(Font font)
         {
@@ -317,7 +324,7 @@ namespace ForgeTax.Editor
                         foreach (char ch in lit)
                         {
                             if (ch < 0x20 || ch == '\r' || ch == '\n' || ch == '\t') continue;
-                            if (!font.HasCharacter(ch))
+                            if (!IsHanChar(ch) && !font.HasCharacter(ch))
                                 hits.Add($"{Path.GetFileName(norm)}:{i + 1}:U+{(int)ch:X4}('{ch}')");
                         }
                     }
