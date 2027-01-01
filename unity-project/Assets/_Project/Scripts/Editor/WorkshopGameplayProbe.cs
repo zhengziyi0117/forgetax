@@ -2510,46 +2510,167 @@ namespace ForgeTax.Editor
 
         private static void LayoutRightThumbAsserts(MinimalHudController hud)
         {
-            // v0.28.0 (2958595): compact low-profile bottom-right action column (184w, y=28+bottomInset;
-            // A=184x66@0, B=184x52@76, C=184x48@138; D drop=126x52 @ x=-196, y=28 left of A).
-            hud.ApplySafeArea();
-            RectTransform bar = hud.bottomActionBarRect;
-            Check(bar != null, "v28 bottomActionBarRect present");
-            if (bar == null) return;
-            Check(bar.anchoredPosition.y >= 27f,
-                $"v28 action column y ~= 28+bottomInset (y={bar.anchoredPosition.y})");
-            Check(bar.sizeDelta.x <= 220f, $"v28 action column width is thumb-sized not 650-row (w={bar.sizeDelta.x})");
+            // Rule-based U-01 right-thumb action column assertions (in CanvasScaler reference units:
+            // reference height = 720, so 20:9 = 1600x720 and 19.5:9 = 1560x720).
+            // Holds regardless of whether PR #11 (fix/ui-u01-u04) merges before or after this PR.
+            // On current main (v0.28.0: A=184x66, B=184x52, C=184x48, D=126x52), the >=88 height checks
+            // are EXPECTED to fail and are tagged [KNOWN U-01 -> PR #11] (still counted in _fail).
+            const float MinTouchHeight = 88f;
+            const float RightThumbMinXFrac = 0.55f; // right 45% of reference canvas width
+            const float RightThumbMaxYFrac = 0.72f; // bottom 72% of reference canvas height (PR #11 Slot C tops at 480/720=66.7%)
+            const float TopCapsuleBand = 88f;       // WeChat top-right capsule clearance
 
-            void CheckBtn(UnityEngine.UI.Button btn, string name, float expectH, float expectBottomY)
-            {
-                if (btn == null) { Check(false, $"v28 {name} missing"); return; }
-                RectTransform rt = btn.GetComponent<RectTransform>();
-                Check(rt != null && Mathf.Abs(rt.sizeDelta.y - expectH) < 1f,
-                    $"v28 {name} height {expectH} (got {rt?.sizeDelta.y})");
-                Check(rt != null && Mathf.Abs(rt.anchoredPosition.y - expectBottomY) < 1f,
-                    $"v28 {name} bottomY {expectBottomY} (got {rt?.anchoredPosition.y})");
-                Check(rt != null && Mathf.Abs(rt.sizeDelta.x - 184f) < 1f,
-                    $"v28 {name} width 184 (got {rt?.sizeDelta.x})");
-            }
-            CheckBtn(hud.primaryActionButton, "A primary", 66f, 0f);
-            CheckBtn(hud.secondaryActionButton, "B secondary", 52f, 76f);
-            CheckBtn(hud.tertiaryActionButton, "C tertiary", 48f, 138f);
+            RectTransform bar = hud.bottomActionBarRect;
+            Check(bar != null, "u01 bottomActionBarRect present");
+            if (bar == null) return;
 
             var dropField = typeof(MinimalHudController).GetField("_dropButtonRect",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             hud.SetDropButtonVisible(true);
             RectTransform dropRt = dropField != null ? dropField.GetValue(hud) as RectTransform : null;
-            Check(dropRt != null, "v28 drop button rect created");
-            if (dropRt != null)
+            Check(dropRt != null, "u01 drop button rect created");
+
+            Canvas hudCanvas = hud.GetComponent<Canvas>();
+            RectTransform canvasRt = hud.GetComponent<RectTransform>();
+            Camera mainCam = Camera.main;
+            var origRenderMode = hudCanvas != null ? hudCanvas.renderMode : RenderMode.ScreenSpaceOverlay;
+            var origWorldCam = hudCanvas != null ? hudCanvas.worldCamera : null;
+            var origTargetTex = mainCam != null ? mainCam.targetTexture : null;
+
+            bool prevA = hud.primaryActionButton != null && hud.primaryActionButton.gameObject.activeSelf;
+            bool prevB = hud.secondaryActionButton != null && hud.secondaryActionButton.gameObject.activeSelf;
+            bool prevC = hud.tertiaryActionButton != null && hud.tertiaryActionButton.gameObject.activeSelf;
+            bool prevD = dropRt != null && dropRt.gameObject.activeSelf;
+            if (hud.primaryActionButton != null) hud.primaryActionButton.gameObject.SetActive(true);
+            if (hud.secondaryActionButton != null) hud.secondaryActionButton.gameObject.SetActive(true);
+            if (hud.tertiaryActionButton != null) hud.tertiaryActionButton.gameObject.SetActive(true);
+            if (dropRt != null) dropRt.gameObject.SetActive(true);
+
+            var aspects = new (string label, int w, int h)[]
             {
-                Check(Mathf.Abs(dropRt.sizeDelta.x - 126f) < 1f && Mathf.Abs(dropRt.sizeDelta.y - 52f) < 1f,
-                    $"v28 D drop size 126x52 (got {dropRt.sizeDelta})");
-                Check(dropRt.anchoredPosition.y >= 27f,
-                    $"v28 D drop y ~= 28+bottomInset (got {dropRt.anchoredPosition.y})");
-                Check(dropRt.anchoredPosition.x <= -190f,
-                    $"v28 D drop sits left of A (width 184, x={dropRt.anchoredPosition.x})");
+                ("20:9 1600x720", 1600, 720),
+                ("19.5:9 1560x720", 1560, 720),
+            };
+
+            Rect GetCanvasSpaceRect(RectTransform rt, RectTransform rootRt, float cW, float cH)
+            {
+                Vector3[] wc = new Vector3[4];
+                rt.GetWorldCorners(wc);
+                float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 lp = rootRt.InverseTransformPoint(wc[i]);
+                    float x = lp.x + cW * 0.5f;
+                    float y = lp.y + cH * 0.5f;
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+                return Rect.MinMaxRect(minX, minY, maxX, maxY);
             }
-            hud.SetDropButtonVisible(false);
+
+            try
+            {
+                foreach (var asp in aspects)
+                {
+                    RenderTexture tmpRt = null;
+                    if (hudCanvas != null && mainCam != null)
+                    {
+                        tmpRt = new RenderTexture(asp.w, asp.h, 16, RenderTextureFormat.ARGB32);
+                        mainCam.targetTexture = tmpRt;
+                        hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+                        hudCanvas.worldCamera = mainCam;
+                        mainCam.Render();
+                    }
+                    Canvas.ForceUpdateCanvases();
+                    hud.ApplySafeArea();
+                    Canvas.ForceUpdateCanvases();
+
+                    float canvasW = (canvasRt != null && canvasRt.rect.width > 10f) ? canvasRt.rect.width : asp.w;
+                    float canvasH = (canvasRt != null && canvasRt.rect.height > 10f) ? canvasRt.rect.height : asp.h;
+
+                    Rect sa = Screen.safeArea;
+                    float sw = Mathf.Max(1f, Screen.width);
+                    float sh = Mathf.Max(1f, Screen.height);
+                    float rightInset = Mathf.Max(0f, (sw - sa.xMax) / sw * canvasW);
+                    float bottomInset = Mathf.Max(0f, sa.yMin / sh * canvasH);
+                    float topInset = Mathf.Max(0f, (sh - sa.yMax) / sh * canvasH);
+
+                    var btns = new List<(string name, Rect rect)>();
+                    void Collect(string name, RectTransform rt)
+                    {
+                        if (rt == null || canvasRt == null) return;
+                        btns.Add((name, GetCanvasSpaceRect(rt, canvasRt, canvasW, canvasH)));
+                    }
+                    Collect("A primary", hud.primaryActionButton != null ? hud.primaryActionButton.GetComponent<RectTransform>() : null);
+                    Collect("B secondary", hud.secondaryActionButton != null ? hud.secondaryActionButton.GetComponent<RectTransform>() : null);
+                    Collect("C tertiary", hud.tertiaryActionButton != null ? hud.tertiaryActionButton.GetComponent<RectTransform>() : null);
+                    Collect("D drop", dropRt);
+
+                    // 1) U-01 minimum touch height >= 88 in reference canvas units (height=720)
+                    foreach (var b in btns)
+                    {
+                        Check(b.rect.height >= MinTouchHeight - 0.5f,
+                            $"[KNOWN U-01 → PR #11] u01 ({asp.label}) {b.name} height >= {MinTouchHeight:0} ref-canvas units (got {b.rect.height:F1}, size={b.rect.width:F0}x{b.rect.height:F0})");
+                    }
+
+                    // 2) Right-thumb zone & safe-area bounds (right 45% width, bottom 72% height, inside safe area & below 88px capsule band)
+                    float zoneMinX = RightThumbMinXFrac * canvasW;
+                    float zoneMaxX = canvasW - rightInset + 0.5f;
+                    float zoneMinY = bottomInset - 0.5f;
+                    float zoneMaxY = Mathf.Min(RightThumbMaxYFrac * canvasH, canvasH - TopCapsuleBand - topInset) + 0.5f;
+                    var zoneBad = new List<string>();
+                    foreach (var b in btns)
+                    {
+                        bool inZone = b.rect.xMin >= zoneMinX - 0.5f && b.rect.xMax <= zoneMaxX
+                            && b.rect.yMin >= zoneMinY && b.rect.yMax <= zoneMaxY;
+                        if (!inZone)
+                            zoneBad.Add($"{b.name}[x={b.rect.xMin:F0}..{b.rect.xMax:F0},y={b.rect.yMin:F0}..{b.rect.yMax:F0}]");
+                    }
+                    Check(btns.Count == 4 && zoneBad.Count == 0,
+                        $"u01 ({asp.label}) all right-thumb buttons inside right-thumb zone [x>={zoneMinX:F0}..{zoneMaxX:F0}, y>={zoneMinY:F0}..{zoneMaxY:F0}] (count={btns.Count}, out={string.Join(",", zoneBad)})");
+
+                    // 3) Pairwise non-overlap among visible action buttons (A/B/C/D)
+                    var overlaps = new List<string>();
+                    const float eps = 0.5f;
+                    for (int i = 0; i < btns.Count; i++)
+                    {
+                        for (int j = i + 1; j < btns.Count; j++)
+                        {
+                            Rect r1 = btns[i].rect, r2 = btns[j].rect;
+                            bool ov = r1.xMin < r2.xMax - eps && r1.xMax > r2.xMin + eps
+                                   && r1.yMin < r2.yMax - eps && r1.yMax > r2.yMin + eps;
+                            if (ov) overlaps.Add($"{btns[i].name}<->{btns[j].name}");
+                        }
+                    }
+                    Check(overlaps.Count == 0,
+                        $"[KNOWN U-01 → PR #11] u01 ({asp.label}) no two right-thumb buttons overlap (overlaps={string.Join(",", overlaps)})");
+
+                    if (tmpRt != null)
+                    {
+                        mainCam.targetTexture = origTargetTex;
+                        tmpRt.Release();
+                        UnityEngine.Object.DestroyImmediate(tmpRt);
+                    }
+                }
+            }
+            finally
+            {
+                if (hudCanvas != null)
+                {
+                    hudCanvas.renderMode = origRenderMode;
+                    hudCanvas.worldCamera = origWorldCam;
+                }
+                if (mainCam != null) mainCam.targetTexture = origTargetTex;
+                if (hud.primaryActionButton != null) hud.primaryActionButton.gameObject.SetActive(prevA);
+                if (hud.secondaryActionButton != null) hud.secondaryActionButton.gameObject.SetActive(prevB);
+                if (hud.tertiaryActionButton != null) hud.tertiaryActionButton.gameObject.SetActive(prevC);
+                if (dropRt != null) dropRt.gameObject.SetActive(prevD);
+                hud.SetDropButtonVisible(false);
+                Canvas.ForceUpdateCanvases();
+                hud.ApplySafeArea();
+            }
         }
 
         [MenuItem("ForgeTax/Verify/Capture v26 UI Shots")]
