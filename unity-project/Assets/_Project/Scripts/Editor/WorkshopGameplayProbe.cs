@@ -567,6 +567,7 @@ namespace ForgeTax.Editor
             RunV25lCombMaterialChecks(ctrl, camRig);
 
             RunP01SaveRoundTripReflectionProbe();
+            HammerOverexposureProbe.RunChecks(ctrl, hud, Check, Info);
 
             RunP02MerchantSwordValueProbe();
             RunP1AnvilGeometryProbe();
