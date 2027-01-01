@@ -32,6 +32,8 @@ namespace ForgeTax.Workshop
         private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
         private static readonly int BumpMapId = Shader.PropertyToID("_BumpMap");
         private static readonly int BumpScaleId = Shader.PropertyToID("_BumpScale");
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int SpecContrastId = Shader.PropertyToID("_SpecContrast");
 
         private static Material _sharedIronMat;
         private static Material _sharedWoodMat;
@@ -42,17 +44,17 @@ namespace ForgeTax.Workshop
         public static void ApplyVisualProfile(bool highQuality)
         {
             _highQualityMats = highQuality;
-            if (_sharedIronMat != null) ApplyMatProfile(_sharedIronMat, 0.78f, 0.42f, 0.50f, highQuality);
-            if (_sharedWoodMat != null) ApplyMatProfile(_sharedWoodMat, 0.02f, 0.24f, 0.50f, highQuality);
-            if (_sharedLeatherMat != null) ApplyMatProfile(_sharedLeatherMat, 0.04f, 0.28f, 0.50f, highQuality);
-            if (_sharedBrassMat != null) ApplyMatProfile(_sharedBrassMat, 0.86f, 0.50f, 0.40f, highQuality);
+            if (_sharedIronMat != null) ApplyMatProfile(_sharedIronMat, 0.52f, 0.28f, 0.55f, highQuality);
+            if (_sharedWoodMat != null) ApplyMatProfile(_sharedWoodMat, 0.02f, 0.22f, 0.50f, highQuality);
+            if (_sharedLeatherMat != null) ApplyMatProfile(_sharedLeatherMat, 0.04f, 0.24f, 0.50f, highQuality);
+            if (_sharedBrassMat != null) ApplyMatProfile(_sharedBrassMat, 0.68f, 0.32f, 0.40f, highQuality);
         }
 
         private static void ApplyMatProfile(Material m, float baseMetal, float baseSmooth, float baseBump, bool highQuality)
         {
-            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, highQuality ? Mathf.Clamp01(baseMetal + 0.08f) : baseMetal);
-            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, highQuality ? Mathf.Clamp01(baseSmooth + 0.14f) : baseSmooth);
-            if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, highQuality ? Mathf.Clamp(baseBump + 0.22f, 0.1f, 1.3f) : baseBump);
+            if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, highQuality ? Mathf.Clamp01(baseMetal + 0.06f) : baseMetal);
+            if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, highQuality ? Mathf.Clamp01(baseSmooth + 0.06f) : baseSmooth);
+            if (m.HasProperty(BumpScaleId)) m.SetFloat(BumpScaleId, highQuality ? Mathf.Clamp(baseBump + 0.20f, 0.1f, 1.3f) : baseBump);
         }
 
         // 20:9 landscape first-person poses matching ref_01_anvil.jpg (idle) & frame_018.jpg (impact)
@@ -380,11 +382,30 @@ namespace ForgeTax.Workshop
                 foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
                 {
                     if (r == null) continue;
-                    string key = (r.gameObject.name + " " + (r.sharedMaterial != null ? r.sharedMaterial.name : "")).ToLowerInvariant();
-                    if (key.Contains("brass") || key.Contains("gold")) r.sharedMaterial = _sharedBrassMat;
-                    else if (key.Contains("leather") || key.Contains("wrap")) r.sharedMaterial = _sharedLeatherMat;
-                    else if (key.Contains("wood") || key.Contains("handle")) r.sharedMaterial = _sharedWoodMat;
-                    else r.sharedMaterial = _sharedIronMat;
+                    // BlacksmithHammer.obj imports as a single multi-submesh MeshRenderer (wood/brass/leather/iron);
+                    // map EVERY slot in sharedMaterials rather than only slot 0 (sharedMaterial), otherwise slots 1..3
+                    // stay on Unity's auto-imported URP Lit .mtl materials and blow out to pure white under anvil spots.
+                    Material[] mats = r.sharedMaterials;
+                    if (mats != null && mats.Length > 0)
+                    {
+                        bool changed = false;
+                        for (int i = 0; i < mats.Length; i++)
+                        {
+                            string matName = mats[i] != null ? mats[i].name : "";
+                            string key = (r.gameObject.name + " " + matName).ToLowerInvariant();
+                            Material target;
+                            if (key.Contains("brass") || key.Contains("gold")) target = _sharedBrassMat;
+                            else if (key.Contains("leather") || key.Contains("wrap")) target = _sharedLeatherMat;
+                            else if (key.Contains("wood") || key.Contains("handle")) target = _sharedWoodMat;
+                            else target = _sharedIronMat;
+                            if (mats[i] != target)
+                            {
+                                mats[i] = target;
+                                changed = true;
+                            }
+                        }
+                        if (changed) r.sharedMaterials = mats;
+                    }
                     r.shadowCastingMode = ShadowCastingMode.Off;
                     r.receiveShadows = false;
                 }
@@ -472,38 +493,38 @@ namespace ForgeTax.Workshop
             if (_sharedIronMat == null)
             {
                 _sharedIronMat = CreateMat(sh, "Mat_FPHammer_ForgedIron",
-                    new Color(0.18f, 0.168f, 0.165f), 0.78f, 0.42f, "metal");
+                    new Color(0.14f, 0.135f, 0.138f), 0.52f, 0.28f, "metal", specContrast: 0.85f);
             }
             if (_sharedWoodMat == null)
             {
                 _sharedWoodMat = CreateMat(sh, "Mat_FPHammer_WalnutWood",
-                    new Color(0.32f, 0.205f, 0.130f), 0.02f, 0.24f, "wood");
+                    new Color(0.28f, 0.18f, 0.115f), 0.02f, 0.22f, "wood", specContrast: 0.80f);
             }
             if (_sharedLeatherMat == null)
             {
                 _sharedLeatherMat = CreateMat(sh, "Mat_FPHammer_LeatherWrap",
-                    new Color(0.55f, 0.23f, 0.17f), 0.04f, 0.28f, "wood");
+                    new Color(0.42f, 0.17f, 0.12f), 0.04f, 0.24f, "wood", specContrast: 0.80f);
             }
             if (_sharedBrassMat == null)
             {
                 _sharedBrassMat = CreateMat(sh, "Mat_FPHammer_BrassCollar",
-                    new Color(0.86f, 0.66f, 0.26f), 0.86f, 0.50f, "metal");
+                    new Color(0.48f, 0.36f, 0.16f), 0.68f, 0.32f, "metal", specContrast: 0.85f);
             }
             ApplyVisualProfile(_highQualityMats);
         }
 
-        private static Material CreateMat(Shader sh, string name, Color color, float metallic, float smoothness, string texPrefix)
+        private static Material CreateMat(Shader sh, string name, Color color, float metallic, float smoothness, string texPrefix, float specContrast = 0.85f)
         {
             Material m = new Material(sh) { name = name, hideFlags = HideFlags.DontSave };
             if (m.HasProperty(BaseColorId)) m.SetColor(BaseColorId, color);
             if (m.HasProperty(ColorId)) m.SetColor(ColorId, color);
             if (m.HasProperty(MetallicId)) m.SetFloat(MetallicId, metallic);
             if (m.HasProperty(SmoothnessId)) m.SetFloat(SmoothnessId, smoothness);
-            int emitId = Shader.PropertyToID("_EmissionColor");
-            if (m.HasProperty(emitId))
+            if (m.HasProperty(SpecContrastId)) m.SetFloat(SpecContrastId, specContrast);
+            if (m.HasProperty(EmissionColorId))
             {
-                m.EnableKeyword("_EMISSION");
-                m.SetColor(emitId, color * 0.22f);
+                m.DisableKeyword("_EMISSION");
+                m.SetColor(EmissionColorId, Color.black);
             }
 
             Texture2D albedo = Resources.Load<Texture2D>("RelicTex/" + texPrefix + "_albedo");
