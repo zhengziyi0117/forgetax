@@ -398,10 +398,10 @@ namespace ForgeTax.UI
         public void SetDropButtonVisible(bool visible)
         {
             _dropButtonVisible = visible && !IsMainMenuOrCodexOpen;
-            if (_dropButton != null && _dropButton.gameObject.activeSelf)
-                _dropButton.gameObject.SetActive(false);
             if (_controller != null && _controller.Engine != null)
                 RefreshContextualButtons(_controller.Engine);
+            else if (_dropButton != null && !visible && _dropButton.gameObject.activeSelf)
+                _dropButton.gameObject.SetActive(false);
         }
 
         public void ShowMainMenu(bool hasSave, int savedDay, long savedGold, int savedRelics, int codexUnlocked, int codexTotal)
@@ -432,7 +432,110 @@ namespace ForgeTax.UI
         private void OnRelicPanelClosed()
         {
             if (_controller != null) _controller.RefreshAll();
-            else SetTouchInterceptionBlocked(IsMenuModalOpen || _ghostModalOpen);
+            else SyncOverlayAndCutsceneHudVisibility();
+        }
+
+        private bool _overlayChromeHidden;
+        private bool _cutsceneTopChromeHidden;
+
+        /// <summary>
+        /// True when any cutscene (dragon intro, tribute settlement, morning delivery, vending sequence) is playing.
+        /// </summary>
+        public bool IsAnyCutscenePlaying()
+        {
+            if (_controller == null) return false;
+            return _controller.IsInputLocked
+                || (_controller.MorningDeliveryDirector != null && _controller.MorningDeliveryDirector.IsDayStartRoutinePlaying);
+        }
+
+        /// <summary>
+        /// True when any blocking modal overlay is open (title/codex/settings/relic panel/menu/ghost/shatter/boss/end-run).
+        /// </summary>
+        public bool IsAnyBlockingModalOpen()
+        {
+            if (IsMenuModalOpen || _ghostModalOpen) return true;
+            if (_controller != null && _controller.HasBlockingModalOpen()) return true;
+            if (shatterRescuePanel != null && shatterRescuePanel.activeSelf) return true;
+            if (bossPanel != null && bossPanel.activeSelf) return true;
+            if (endRunPanel != null && endRunPanel.activeSelf) return true;
+            if (ghostMerchantPanel != null && ghostMerchantPanel.activeSelf) return true;
+            if (menuPanel != null && menuPanel.activeSelf) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Uniformly hides joystick, action bars, crosshair/prompts and blocks TouchLookPad + FloatingJoystickZone
+        /// whenever any modal popup or cutscene is active; hides top-left status/menu chrome during cutscenes too.
+        /// Restores cleanly when closed/finished.
+        /// </summary>
+        private void SyncOverlayAndCutsceneHudVisibility()
+        {
+            bool cutscene = IsAnyCutscenePlaying();
+            bool modal = IsAnyBlockingModalOpen();
+            bool blockGameplayChrome = cutscene || modal;
+
+            SetTouchInterceptionBlocked(blockGameplayChrome);
+
+            if (blockGameplayChrome)
+            {
+                if (virtualJoystick != null) virtualJoystick.ResetStick();
+                if (virtualJoystickRect != null && virtualJoystickRect.gameObject.activeSelf)
+                    virtualJoystickRect.gameObject.SetActive(false);
+                if (floatingJoystickZone != null && floatingJoystickZone.gameObject.activeSelf)
+                    floatingJoystickZone.gameObject.SetActive(false);
+                if (bottomActionBarRect != null && bottomActionBarRect.gameObject.activeSelf)
+                    bottomActionBarRect.gameObject.SetActive(false);
+                if (relicActionBarRect != null && relicActionBarRect.gameObject.activeSelf)
+                    relicActionBarRect.gameObject.SetActive(false);
+                if (_dropButton != null && _dropButton.gameObject.activeSelf)
+                    _dropButton.gameObject.SetActive(false);
+                if (aimPromptRoot != null && aimPromptRoot.activeSelf)
+                    aimPromptRoot.SetActive(false);
+                if (_approachHintRoot != null && _approachHintRoot.activeSelf)
+                    _approachHintRoot.SetActive(false);
+                if (_edgeDiamondRoot != null && _edgeDiamondRoot.activeSelf)
+                    _edgeDiamondRoot.SetActive(false);
+                if (crosshairRect != null && crosshairRect.gameObject.activeSelf)
+                    crosshairRect.gameObject.SetActive(false);
+                if (relicInspectCard != null && relicInspectCard.activeSelf)
+                    relicInspectCard.SetActive(false);
+                _overlayChromeHidden = true;
+            }
+            else if (_overlayChromeHidden)
+            {
+                _overlayChromeHidden = false;
+                if (!IsMainMenuOrCodexOpen)
+                {
+                    if (virtualJoystickRect != null) virtualJoystickRect.gameObject.SetActive(true);
+                    if (floatingJoystickZone != null) floatingJoystickZone.gameObject.SetActive(true);
+                    if (crosshairRect != null) crosshairRect.gameObject.SetActive(true);
+                    if (_controller != null && _controller.Engine != null)
+                        RefreshContextualButtons(_controller.Engine);
+                }
+            }
+
+            // During cutscenes (dragon intro, tribute, morning delivery), also hide top-left HUD bar & menu button
+            if (cutscene && !IsMainMenuOrCodexOpen)
+            {
+                if (menuButtonRect != null && menuButtonRect.gameObject.activeSelf)
+                    menuButtonRect.gameObject.SetActive(false);
+                if (topCornerStripRect != null && topCornerStripRect.gameObject.activeSelf)
+                    topCornerStripRect.gameObject.SetActive(false);
+                if (topBannerRect != null && topBannerRect.gameObject.activeSelf)
+                    topBannerRect.gameObject.SetActive(false);
+                if (toastText != null && toastText.gameObject.activeSelf)
+                    toastText.gameObject.SetActive(false);
+                _cutsceneTopChromeHidden = true;
+            }
+            else if (_cutsceneTopChromeHidden)
+            {
+                _cutsceneTopChromeHidden = false;
+                if (!IsMainMenuOrCodexOpen)
+                {
+                    if (menuButtonRect != null) menuButtonRect.gameObject.SetActive(true);
+                    if (topCornerStripRect != null) topCornerStripRect.gameObject.SetActive(true);
+                }
+            }
         }
 
         private readonly Dictionary<GameObject, bool> _titleHiddenHudStates = new Dictionary<GameObject, bool>();
@@ -932,15 +1035,15 @@ namespace ForgeTax.UI
                     _dropButtonRect.anchorMin = new Vector2(1f, 0f);
                     _dropButtonRect.anchorMax = new Vector2(1f, 0f);
                     _dropButtonRect.pivot = new Vector2(1f, 0f);
-                    _dropButtonRect.anchoredPosition = new Vector2(-196f, 28f);
-                    _dropButtonRect.sizeDelta = new Vector2(126f, 52f);
+                    _dropButtonRect.anchoredPosition = new Vector2(-288f, 180f);
+                    _dropButtonRect.sizeDelta = new Vector2(160f, 88f);
                 }
                 if (_dropButtonLabel != null)
                 {
-                    _dropButtonLabel.text = "丢在地上";
-                    _dropButtonLabel.fontSize = 16;
+                    _dropButtonLabel.text = ForgeUiText.DropToFloor;
+                    _dropButtonLabel.fontSize = 20;
                 }
-                StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 52f);
+                StyleSecondaryForgeButton(_dropButton, _dropButtonLabel, minHeight: 88f);
                 Outline dropOutline = _dropButton.GetComponent<Outline>();
                 if (dropOutline != null) dropOutline.effectColor = new Color(0.55f, 0.24f, 0.18f, 0.85f);
                 _dropButton.gameObject.SetActive(false);
@@ -953,11 +1056,12 @@ namespace ForgeTax.UI
             _dropButtonRect.anchorMin = new Vector2(1f, 0f);
             _dropButtonRect.anchorMax = new Vector2(1f, 0f);
             _dropButtonRect.pivot = new Vector2(1f, 0f);
-            _dropButtonRect.anchoredPosition = new Vector2(-196f, 28f);
-            _dropButtonRect.sizeDelta = new Vector2(126f, 52f);
+            _dropButtonRect.anchoredPosition = new Vector2(-288f, 180f);
+            _dropButtonRect.sizeDelta = new Vector2(160f, 88f);
 
             Image bg = go.AddComponent<Image>();
             bg.color = SecondaryForgeFill;
+            bg.raycastTarget = true;
             _dropButton = go.AddComponent<Button>();
             _dropButton.targetGraphic = bg;
             go.AddComponent<ButtonPressFeedback>().pressedScale = 0.95f;
@@ -968,11 +1072,14 @@ namespace ForgeTax.UI
             RectTransform labelRt = labelGo.GetComponent<RectTransform>();
             labelRt.anchorMin = Vector2.zero;
             labelRt.anchorMax = Vector2.one;
-            labelRt.offsetMin = new Vector2(6f, 4f);
-            labelRt.offsetMax = new Vector2(-6f, -4f);
+            labelRt.offsetMin = new Vector2(8f, 6f);
+            labelRt.offsetMax = new Vector2(-8f, -6f);
             _dropButtonLabel = labelGo.AddComponent<Text>();
             _dropButtonLabel.font = ForgeFontProvider.GetFont();
-            _dropButtonLabel.fontSize = 22;
+            _dropButtonLabel.fontSize = 20;
+            _dropButtonLabel.resizeTextForBestFit = true;
+            _dropButtonLabel.resizeTextMinSize = 14;
+            _dropButtonLabel.resizeTextMaxSize = 22;
             _dropButtonLabel.alignment = TextAnchor.MiddleCenter;
             _dropButtonLabel.color = SecondaryForgeText;
             _dropButtonLabel.raycastTarget = false;
@@ -1679,13 +1786,13 @@ namespace ForgeTax.UI
 
         private void StyleWorkshopActionButtons()
         {
-            StylePrimaryForgeButton(primaryActionButton, primaryActionLabel, minHeight: 66f);
-            StyleSecondaryForgeButton(secondaryActionButton, secondaryActionLabel, minHeight: 52f);
-            StyleSecondaryForgeButton(tertiaryActionButton, tertiaryActionLabel, minHeight: 48f);
-            StyleSecondaryForgeButton(cycleSwordButton, cycleSwordLabel, minHeight: 52f);
-            StyleSecondaryForgeButton(crystalBallActionButton, crystalBallActionLabel, minHeight: 48f);
-            StyleSecondaryForgeButton(discardAltarActionButton, discardAltarActionLabel, minHeight: 48f);
-            StylePrimaryForgeButton(relicInspectTakeButton, relicInspectTakeLabel, minHeight: 66f);
+            StylePrimaryForgeButton(primaryActionButton, primaryActionLabel, minHeight: 92f);
+            StyleSecondaryForgeButton(secondaryActionButton, secondaryActionLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(tertiaryActionButton, tertiaryActionLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(cycleSwordButton, cycleSwordLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(crystalBallActionButton, crystalBallActionLabel, minHeight: 88f);
+            StyleSecondaryForgeButton(discardAltarActionButton, discardAltarActionLabel, minHeight: 88f);
+            StylePrimaryForgeButton(relicInspectTakeButton, relicInspectTakeLabel, minHeight: 88f);
             LayoutRightThumbActionColumn();
         }
 
@@ -1699,30 +1806,38 @@ namespace ForgeTax.UI
                 bottomActionBarRect.anchorMin = new Vector2(1f, 0f);
                 bottomActionBarRect.anchorMax = new Vector2(1f, 0f);
                 bottomActionBarRect.pivot = new Vector2(1f, 0f);
-                bottomActionBarRect.sizeDelta = new Vector2(184f, 196f);
+                bottomActionBarRect.sizeDelta = new Vector2(208f, 300f);
                 Image barBg = bottomActionBarRect.GetComponent<Image>();
-                if (barBg != null) barBg.color = new Color(0f, 0f, 0f, 0f);
+                if (barBg != null)
+                {
+                    barBg.color = new Color(0f, 0f, 0f, 0f);
+                    barBg.raycastTarget = false;
+                }
             }
 
-            // Relative to BottomActionBar (anchored at Y=28+bottomInset):
-            // Slot A: 0..66 (canvas Y=28..94), Slot B: 76..128 (Y=104..156), Slot C: 138..186 (Y=166..214)
-            LayoutThumbSlot(primaryActionButton, 0f, 184f, 66f);
-            LayoutThumbSlot(secondaryActionButton, 76f, 184f, 52f);
-            LayoutThumbSlot(tertiaryActionButton, 138f, 184f, 48f);
-            LayoutThumbSlot(cycleSwordButton, 76f, 184f, 52f);
+            // v26 right-thumb natural rest (BottomActionBar anchored at X=-(48+rightInset), Y=180+bottomInset):
+            // Slot A: 0..92 (canvas Y=180..272), Slot B: 108..196 (Y=288..376), Slot C: 212..300 (Y=392..480)
+            LayoutThumbSlot(primaryActionButton, 0f, 208f, 92f);
+            LayoutThumbSlot(secondaryActionButton, 108f, 208f, 88f);
+            LayoutThumbSlot(tertiaryActionButton, 212f, 208f, 88f);
+            LayoutThumbSlot(cycleSwordButton, 108f, 208f, 88f);
 
             if (relicActionBarRect != null)
             {
                 relicActionBarRect.anchorMin = new Vector2(1f, 0f);
                 relicActionBarRect.anchorMax = new Vector2(1f, 0f);
                 relicActionBarRect.pivot = new Vector2(1f, 0f);
-                relicActionBarRect.sizeDelta = new Vector2(184f, 108f);
+                relicActionBarRect.sizeDelta = new Vector2(160f, 192f);
                 Image relicBg = relicActionBarRect.GetComponent<Image>();
-                if (relicBg != null) relicBg.color = new Color(0f, 0f, 0f, 0f);
+                if (relicBg != null)
+                {
+                    relicBg.color = new Color(0f, 0f, 0f, 0f);
+                    relicBg.raycastTarget = false;
+                }
             }
-            // Relative to RelicActionBar (anchored at Y=226+bottomInset — 12px clear above Slot C!):
-            LayoutThumbSlot(crystalBallActionButton, 0f, 184f, 48f);
-            LayoutThumbSlot(discardAltarActionButton, 56f, 184f, 48f);
+            // Relative to RelicActionBar (anchored at X=-(288+rightInset), Y=288+bottomInset — beside B/C, above Slot D):
+            LayoutThumbSlot(crystalBallActionButton, 0f, 160f, 88f);
+            LayoutThumbSlot(discardAltarActionButton, 104f, 160f, 88f);
 
             _rightThumbLayoutApplied = true;
         }
@@ -1737,6 +1852,8 @@ namespace ForgeTax.UI
             rt.pivot = new Vector2(1f, 0f);
             rt.anchoredPosition = new Vector2(0f, bottomY);
             rt.sizeDelta = new Vector2(width, height);
+            Image btnImg = btn.targetGraphic as Image ?? btn.GetComponent<Image>();
+            if (btnImg != null) btnImg.raycastTarget = true;
 
             // Convert baked point-anchored Label children to stretch anchors with BestFit to prevent clipping.
             Text label = btn.GetComponentInChildren<Text>(true);
@@ -2155,47 +2272,52 @@ namespace ForgeTax.UI
                     topBannerRect.sizeDelta = new Vector2(360f, 32f);
             }
 
-            // Shrink floating joystick capture zone to bottom-left corner so upper/center viewport taps pass cleanly.
+            // U-04: Left-side floating joystick capture zone (left 40% width, lower 78% height) + 20:9 thumb comfort zone.
             if (floatingJoystickZone != null)
             {
                 RectTransform fzRt = floatingJoystickZone.GetComponent<RectTransform>();
                 if (fzRt != null)
                 {
                     fzRt.anchorMin = Vector2.zero;
-                    fzRt.anchorMax = new Vector2(0.30f, 0.48f);
+                    fzRt.anchorMax = new Vector2(0.40f, 0.78f);
                     fzRt.offsetMin = Vector2.zero;
                     fzRt.offsetMax = Vector2.zero;
                 }
             }
             if (virtualJoystickRect != null)
             {
-                virtualJoystickRect.sizeDelta = new Vector2(124f, 124f);
+                virtualJoystickRect.sizeDelta = new Vector2(140f, 140f);
+                if (virtualJoystick != null) virtualJoystick.handleRange = 46f;
                 if (virtualJoystick == null || !virtualJoystick.IsFloating)
-                    virtualJoystickRect.anchoredPosition = new Vector2(126f + leftInset, 114f + bottomInset);
+                    virtualJoystickRect.anchoredPosition = new Vector2(210f + leftInset, 175f + bottomInset);
             }
             if (!_rightThumbLayoutApplied)
                 LayoutRightThumbActionColumn();
 
-            // v28 compact low-profile right action column: zero overlap with RelicActionBar or top-right popups.
+            // U-01: v26 right-thumb natural rest column (A/B/C at rightInset+48, Y=180+bottomInset; Slot D 32px left of A).
             if (bottomActionBarRect != null)
-                bottomActionBarRect.anchoredPosition = new Vector2(-(26f + rightInset), 28f + bottomInset);
+                bottomActionBarRect.anchoredPosition = new Vector2(-(48f + rightInset), 180f + bottomInset);
+            if (_dropButtonRect != null)
+                _dropButtonRect.anchoredPosition = new Vector2(-(48f + 208f + 32f + rightInset), 180f + bottomInset);
             if (relicActionBarRect != null)
-                relicActionBarRect.anchoredPosition = new Vector2(-(26f + rightInset), 226f + bottomInset);
-            if (_dropButton != null && _dropButton.gameObject.activeSelf)
-                _dropButton.gameObject.SetActive(false);
+                relicActionBarRect.anchoredPosition = new Vector2(-(48f + 208f + 32f + rightInset), 288f + bottomInset);
 
-            // Toast sits cleanly at top-center (below HeldSwordCard), completely clear of joystick and action column.
+            // Toast sits at bottom-center above gesture bar so it NEVER blocks the 3D probability board or west-wall lottery board.
             if (toastText != null)
             {
                 RectTransform toastRt = toastText.GetComponent<RectTransform>();
                 if (toastRt != null)
                 {
-                    toastRt.anchorMin = new Vector2(0.5f, 1f);
-                    toastRt.anchorMax = new Vector2(0.5f, 1f);
-                    toastRt.pivot = new Vector2(0.5f, 1f);
-                    toastRt.anchoredPosition = new Vector2(0f, -(58f + topInset));
-                    toastRt.sizeDelta = new Vector2(Mathf.Min(640f, canvasW - 220f), 38f);
+                    toastRt.anchorMin = new Vector2(0.5f, 0f);
+                    toastRt.anchorMax = new Vector2(0.5f, 0f);
+                    toastRt.pivot = new Vector2(0.5f, 0f);
+                    toastRt.anchoredPosition = new Vector2(0f, 36f + bottomInset);
+                    toastRt.sizeDelta = new Vector2(Mathf.Min(540f, canvasW - 560f), 40f);
                 }
+                toastText.fontSize = 20;
+                toastText.resizeTextForBestFit = true;
+                toastText.resizeTextMinSize = 14;
+                toastText.resizeTextMaxSize = 20;
             }
 
             // Soften the persistent top status strip.
@@ -2292,6 +2414,71 @@ namespace ForgeTax.UI
             return null;
         }
 #endif
+
+        /// <summary>
+        /// Queries WeChat top-right capsule bottom clearance (in canvas logical px from top edge)
+        /// plus safe-area insets so overlays like DragonIntroDialogueController never collide with the capsule.
+        /// </summary>
+        public static void GetSafeAreaAndCapsuleClearance(
+            float canvasW,
+            float canvasH,
+            out float leftInset,
+            out float rightInset,
+            out float topInset,
+            out float bottomInset,
+            out float capsuleRightClearance,
+            out float capsuleBottomClearance)
+        {
+            int sw = Screen.width;
+            int sh = Screen.height;
+            leftInset = rightInset = topInset = bottomInset = 0f;
+            if (sw > 0 && sh > 0)
+            {
+                Rect sa = Screen.safeArea;
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
+                Rect wxSa;
+                if (TryGetWeChatSafeArea(out wxSa)) sa = wxSa;
+#endif
+                leftInset = Mathf.Max(0f, sa.xMin / sw * canvasW);
+                rightInset = Mathf.Max(0f, (sw - sa.xMax) / sw * canvasW);
+                topInset = Mathf.Max(0f, (sh - sa.yMax) / sh * canvasH);
+                bottomInset = Mathf.Max(0f, sa.yMin / sh * canvasH);
+            }
+            capsuleRightClearance = QueryWeChatCapsuleRightClearance(canvasW);
+            capsuleBottomClearance = QueryWeChatCapsuleBottomClearance(canvasH);
+        }
+
+        private static float QueryWeChatCapsuleBottomClearance(float canvasH)
+        {
+            // Reserve 88px capsule band even in Editor so top-right controls never overlap WeChat capsule on device.
+            float fallback = 88f;
+#if WEIXINMINIGAME && !UNITY_EDITOR
+            try
+            {
+                EnsureWxReflection();
+                if (_wxGetMenuButtonRect != null && _wxGetSystemInfoSync != null)
+                {
+                    object menuRect = _wxGetMenuButtonRect.Invoke(null, null);
+                    object sysInfo = _wxGetSystemInfoSync.Invoke(null, null);
+                    if (menuRect != null && sysInfo != null)
+                    {
+                        double bottom = ReadNumericMember(menuRect, "bottom");
+                        double winH = ReadNumericMember(sysInfo, "windowHeight");
+                        if (winH > 100.0 && bottom > 0.0 && bottom < winH)
+                        {
+                            float occupiedTop = (float)(bottom / winH) * canvasH;
+                            return Mathf.Max(fallback, occupiedTop + 12f);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Fall back to safe static clearance.
+            }
+#endif
+            return fallback;
+        }
 
         private static float QueryWeChatCapsuleRightClearance(float canvasW)
         {
@@ -2433,10 +2620,10 @@ namespace ForgeTax.UI
 
         public void ShowToast(string message)
         {
-            if (toastText == null) return;
+            if (toastText == null || IsAnyCutscenePlaying()) return;
             toastText.text = message;
             toastText.gameObject.SetActive(true);
-            _toastTimer = 2.6f;
+            _toastTimer = 2.2f;
         }
 
         private string BuildHoverPromptLabel(WorkshopInteractable aimed, ForgeEngine engine)
@@ -2582,6 +2769,8 @@ namespace ForgeTax.UI
             }
 
             float udt = Time.unscaledDeltaTime;
+            SyncOverlayAndCutsceneHudVisibility();
+
             if (_toastTimer > 0f)
             {
                 _toastTimer -= udt;
@@ -2940,7 +3129,7 @@ namespace ForgeTax.UI
             var st = engine.State;
             var sw = engine.GetSelectedSword();
             bool needStarter = st.StarterRelicChoices != null && st.StarterRelicChoices.Count > 0;
-            bool blocking = _controller != null && _controller.HasBlockingModalOpen();
+            bool blocking = (_controller != null && _controller.HasBlockingModalOpen()) || IsAnyCutscenePlaying();
             _primaryActsAsDrop = false;
             bool canDropHeld = !blocking && !IsMainMenuOrCodexOpen
                 && ((_controller != null && _controller.CanDropHeldSword) || _dropButtonVisible);
@@ -3169,6 +3358,7 @@ namespace ForgeTax.UI
             }
 
             bool hasStationPrimary = primaryActionButton != null && primaryActionButton.gameObject.activeSelf;
+            bool showDropInSlotD = false;
             if (canDropHeld && (!hasTarget || !hasStationPrimary))
             {
                 if (bottomActionBarRect != null)
@@ -3176,13 +3366,18 @@ namespace ForgeTax.UI
                 SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.DropToFloor, true);
                 _primaryActsAsDrop = true;
             }
+            else if (canDropHeld && hasTarget && hasStationPrimary)
+            {
+                // U-01 v26 Slot D: show 「丢到地上」 (160x88) 32px to the left of Slot A
+                showDropInSlotD = true;
+            }
             else if (!hasTarget && bottomActionBarRect != null)
             {
                 bottomActionBarRect.gameObject.SetActive(false);
             }
 
-            if (_dropButton != null && _dropButton.gameObject.activeSelf)
-                _dropButton.gameObject.SetActive(false);
+            if (_dropButton != null && _dropButton.gameObject.activeSelf != showDropInSlotD)
+                _dropButton.gameObject.SetActive(showDropInSlotD);
 
             bool anyThumbBtn = bottomActionBarRect != null && bottomActionBarRect.gameObject.activeSelf;
             RepositionAimPromptForThumbColumn(anyThumbBtn);
@@ -3658,10 +3853,7 @@ namespace ForgeTax.UI
 
             // Modal click-through protection: disable TouchLookPad & FloatingJoystickZone raycasts
             // whenever ANY blocking modal is open so WeChat taps on modal buttons are NEVER swallowed.
-            bool relicPanelOpen = _relicPanelOverlay != null && _relicPanelOverlay.IsOpen;
-            bool anyBlockingModal = showRescue || showGhost || showBoss || showEnd || showMenu
-                || IsMainMenuOrCodexOpen || relicPanelOpen;
-            SetTouchInterceptionBlocked(anyBlockingModal);
+            SyncOverlayAndCutsceneHudVisibility();
         }
     }
 }
