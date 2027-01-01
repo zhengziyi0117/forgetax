@@ -44,6 +44,31 @@ namespace ForgeTax.Editor
             Debug.Log("[Probe] INFO " + s);
         }
 
+        /// <summary>
+        /// Resolves the output directory for probe logs and screenshots.
+        /// Uses CLI argument "-probeOut &lt;dir&gt;" when provided, otherwise defaults to
+        /// "&lt;project&gt;/Logs/ProbeOutput" (project-relative and gitignored).
+        /// </summary>
+        public static string ResolveProbeOutDir(string subDir = null)
+        {
+            string baseDir = null;
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    baseDir = args[i + 1];
+                    break;
+                }
+            }
+            if (string.IsNullOrWhiteSpace(baseDir))
+            {
+                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+                baseDir = Path.Combine(projectRoot, "Logs", "ProbeOutput");
+            }
+            return string.IsNullOrWhiteSpace(subDir) ? baseDir : Path.Combine(baseDir, subDir);
+        }
+
         [MenuItem("ForgeTax/Run Track 1 Physical Loop & Anti-Stuck Probe (v20)")]
         public static void RunProbe()
         {
@@ -101,12 +126,15 @@ namespace ForgeTax.Editor
             Check(SampleJoy(c + new Vector2(0f, hh * 0.85f)).y > 0.9f, "joystick Up");
             Check(SampleJoy(c + new Vector2(0f, -hh * 0.85f)).y < -0.9f, "joystick Down");
 
-            var yawField = typeof(WorkshopCameraRig).GetField("_yaw", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            float yaw0 = (float)yawField.GetValue(rig);
+            // v0.28.0 (2958595): TouchLookPad zeroes the first drag step crossing dragDeadzonePx to eliminate
+            // start-of-drag jump, and WorkshopCameraRig.AddLookDelta updates _targetSmoothYaw for smooth look.
+            var targetYawField = typeof(WorkshopCameraRig).GetField("_targetSmoothYaw", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            float yaw0 = (float)targetYawField.GetValue(rig);
             look.ExternalPointerDown(10, new Vector2(900f, 360f));
-            look.ExternalDrag(10, new Vector2(980f, 360f));
-            look.ExternalPointerUp(10, new Vector2(980f, 360f));
-            float yaw1 = (float)yawField.GetValue(rig);
+            look.ExternalDrag(10, new Vector2(945f, 360f)); // crosses deadzone cleanly (delta=0, no jump)
+            look.ExternalDrag(10, new Vector2(1025f, 360f)); // continuous drag rotates _targetSmoothYaw
+            look.ExternalPointerUp(10, new Vector2(1025f, 360f));
+            float yaw1 = (float)targetYawField.GetValue(rig);
             Check(Mathf.Abs(Mathf.DeltaAngle(yaw0, yaw1)) > 1f, $"TouchLookPad yaw drag ({yaw0:F1} -> {yaw1:F1})");
 
             // ---------------- 2. Day 1 starts with EMPTY Anvil (sword on Sword Rack) ----------------
@@ -121,13 +149,16 @@ namespace ForgeTax.Editor
             Check(table.interactables != null && table.interactables.Length >= 3 && table.interactables[0] != null,
                 "West Relic Shelf has 3 starter interactables");
             ctrl.SetContextualTargetsForTest(table.interactables[0], table.interactables[0]);
-            Check(hud.relicInspectCard != null && hud.relicInspectCard.activeSelf, "Starter relic 2D inspect card visible");
+            // Original ForgeTax (ref_04_relic.jpg) shows starter relic inspect/confirm card before equipping;
+            // v0.28 currently hides it -> assert original behavior and keep counted as FAIL until relic-confirm PR lands.
+            Check(hud.relicInspectCard != null && hud.relicInspectCard.activeSelf,
+                $"[KNOWN → relic-confirm PR] Starter relic 2D inspect card visible before equipping (matches original ref_04_relic.jpg; actual activeSelf={hud.relicInspectCard != null && hud.relicInspectCard.activeSelf})");
             hud.relicInspectTakeButton.onClick.Invoke();
             Check(engine.State.Relics.Count == 1 && !ctrl.NeedsStarterRelicChoice(),
                 $"Starter relic picked (relics={engine.State.Relics.Count})");
-            // v26: persistent top banner removed; step + approach hint replace it.
-            Check(hud.GetDay1OnboardingStep(engine) == 2,
-                $"Top guidance step points to Sword Rack (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(2)}')");
+            // v0.28.0 (2958595): intrusive Day-1 step locks disabled (GetDay1OnboardingStep == 0, Steam ForgeTax free-exploration parity).
+            Check(hud.GetDay1OnboardingStep(engine) == 0 && hud.GetApproachHintText(2) == "拿起剑",
+                $"v28 free-exploration onboarding disabled after starter relic (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(2)}')");
 
             // ---------------- 4. Walk to Sword Rack -> 拿起铁剑 ----------------
             var rackWi = GameObject.Find("Station_SwordRack")?.GetComponent<WorkshopInteractable>();
@@ -140,8 +171,9 @@ namespace ForgeTax.Editor
                 $"After SwordRack pickup: SwordLocation == InPlayerHand (actual={ctrl.SwordLocation})");
             Check(ctrl.HeldSwordVisual != null && ctrl.HeldSwordVisual.IsVisible,
                 "FirstPersonHeldSword is VISIBLE in player's right hand");
-            Check(hud.GetDay1OnboardingStep(engine) == 3 || hud.GetDay1OnboardingStep(engine) == 4,
-                $"Top guidance step points to Anvil (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(hud.GetDay1OnboardingStep(engine))}')");
+            // v0.28.0 (2958595): GetDay1OnboardingStep intentionally returns 0 (no forced step locks).
+            Check(hud.GetDay1OnboardingStep(engine) == 0,
+                $"v28 free-exploration onboarding stays 0 after picking up sword (step={hud.GetDay1OnboardingStep(engine)})");
 
             // ---------------- 8. Walk to Furnace -> 熔炉加热 ----------------
             var furnaceWi = GameObject.Find("Furnace_InteractHit")?.GetComponent<WorkshopInteractable>();
@@ -164,8 +196,16 @@ namespace ForgeTax.Editor
             Check(ctrl.HeldSwordVisual != null && !ctrl.HeldSwordVisual.IsVisible,
                 "FirstPersonHeldSword hidden after placing sword on Anvil");
             Check(anvilVis.IsSwordVisibleOnAnvil, "Sword is visibly lying flat on Anvil");
-            Check(hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起剑",
-                $"Anvil buttons are '挥锤锻造' + '拿起剑' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}')");
+            // Deterministic anvil button label checks: (a) focused on anvil -> '拿起剑离开', (b) unfocused near anvil -> '拿起剑'
+            Check(rig.IsStationFocused && hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起剑离开",
+                $"Anvil buttons (focused) are '挥锤锻造' + '拿起剑离开' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}', focused={rig.IsStationFocused})");
+            rig.SetMoveInput(new Vector2(0.8f, -0.8f));
+            var rigUpd = typeof(WorkshopCameraRig).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (rigUpd != null) rigUpd.Invoke(rig, null);
+            rig.SetMoveInput(Vector2.zero);
+            hud.Refresh(engine, WorkshopStation.AnvilAndProbBoard);
+            Check(!rig.IsStationFocused && hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起剑",
+                $"Anvil buttons (unfocused) are '挥锤锻造' + '拿起剑' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}', focused={rig.IsStationFocused})");
             Check(hud.aimPromptRoot != null && hud.aimPromptRoot.activeSelf && hud.aimPromptText.text == "铁砧 · 挥锤锻造",
                 $"Compact 1-line crosshair hover tag active on Anvil (actual='{hud.aimPromptText?.text}')");
 
@@ -230,8 +270,9 @@ namespace ForgeTax.Editor
             Check(!ctrl.HeldSwordVisual.IsVisible, "Hands empty after placing sword on Dragon Altar");
 
             ctrl.SetContextualTargetsForTest(bellWi, bellWi);
-            Check(hud.primaryActionLabel.text == "敲钟" && hud.secondaryActionLabel.text == "拿起剑",
-                $"Bell buttons are '敲钟' + '拿起铁剑' (p='{hud.primaryActionLabel.text}', s='{hud.secondaryActionLabel.text}')");
+            // v0.30.0 (2396e52): multi-sword altar loop shows '取回剑 (N)' on secondary button.
+            Check(hud.primaryActionLabel.text == "敲钟" && hud.secondaryActionLabel.text == "取回剑 (1)",
+                $"Bell buttons are '敲钟' + '取回剑 (1)' (p='{hud.primaryActionLabel.text}', s='{hud.secondaryActionLabel.text}')");
             hud.primaryActionButton.onClick.Invoke();
             Check(engine.State.Day == 2, $"Ringing bell advanced Day 1 -> Day 2 (actual={engine.State.Day})");
             Check(ctrl.SwordLocation == SwordCarryLocation.OnSwordRack && !anvilVis.IsSwordVisibleOnAnvil,
@@ -343,41 +384,43 @@ namespace ForgeTax.Editor
             Check(hud.toastText != null && hud.toastText.gameObject.activeSelf && hud.toastText.text.Contains("已重新开始第 1 天"),
                 $"Restart shows visual Toast confirmation (actual='{hud.toastText?.text}')");
 
-            // ---------------- 13. v26 Day 1 immersive onboarding Progression (Steps 1 -> 2 -> 3 -> 4 -> 5 -> Done) ----------------
-            // Prior probe steps already rang the Day-1 bell (onboarding_done). Clear the flag to exercise the first-time path.
+            // ---------------- 13. v28 Day 1 free-exploration flow (Steam ForgeTax parity, commit 2958595) ----------------
+            // v0.28.0 intentionally disabled forced step locks and the Day-1 3D beacon (GetDay1OnboardingStep == 0).
+            // Verify beacon stays hidden and the full Day-1 physical loop still completes cleanly.
             PlayerPrefs.DeleteKey("ForgeTax_OnboardingDone_v26");
             PlayerPrefs.Save();
             ctrl.UpdateOnboardingGuidanceVisuals();
-            Check(hud.GetDay1OnboardingStep(engine) == 1,
-                $"Onboarding Step 1 active after restart (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(1)}')");
-            Check(hoverCtrl.IsBeaconVisible, "Warm-gold pulsing diamond beacon visible on Day 1 Step 1");
+            Check(hud.GetDay1OnboardingStep(engine) == 0,
+                $"v28 Day 1 free-exploration: no forced onboarding step after restart (step={hud.GetDay1OnboardingStep(engine)})");
+            Check(!hoverCtrl.IsBeaconVisible, "v28 Day 1 intrusive 3D diamond beacon stays hidden");
 
-            // Step 1 -> 2: pick starter relic
+            // Pick starter relic
             ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
             ctrl.UpdateOnboardingGuidanceVisuals();
-            Check(hud.GetDay1OnboardingStep(engine) == 2,
-                $"Onboarding Step 2 active after starter relic (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(2)}')");
+            Check(engine.State.Relics.Count == 1 && hud.GetDay1OnboardingStep(engine) == 0,
+                $"v28 Day 1 starter relic picked cleanly without step lock (relics={engine.State.Relics.Count}, step={hud.GetDay1OnboardingStep(engine)})");
 
-            // Step 2 -> 3: pick up sword from rack
+            // Pick up sword from rack
             ctrl.SetContextualTargetsForTest(rackWi, rackWi);
             hud.primaryActionButton.onClick.Invoke();
             ctrl.UpdateOnboardingGuidanceVisuals();
-            Check(hud.GetDay1OnboardingStep(engine) == 3,
-                $"Onboarding Step 3 active after picking up sword (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(3)}')");
+            Check(ctrl.SwordLocation == SwordCarryLocation.InPlayerHand && hud.GetDay1OnboardingStep(engine) == 0,
+                $"v28 Day 1 sword picked from rack without step lock (loc={ctrl.SwordLocation}, step={hud.GetDay1OnboardingStep(engine)})");
 
-            // Step 3 -> 4: place sword on anvil
+            // Place sword on anvil
             ctrl.SetContextualTargetsForTest(anvilWi, anvilWi);
             hud.primaryActionButton.onClick.Invoke();
             ctrl.UpdateOnboardingGuidanceVisuals();
-            Check(hud.GetDay1OnboardingStep(engine) == 4,
-                $"Onboarding Step 4 active after placing sword on anvil (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(4)}')");
+            Check(ctrl.SwordLocation == SwordCarryLocation.OnAnvil && hud.GetDay1OnboardingStep(engine) == 0,
+                $"v28 Day 1 sword placed on anvil without step lock (loc={ctrl.SwordLocation}, step={hud.GetDay1OnboardingStep(engine)})");
 
-            // Forge 1 strike & pick up sword -> Step 5
+            // Forge 1 strike & pick up sword
+            int day1StrikesBefore = engine.GetSelectedSword().Strikes;
             ctrl.ExecuteSingleForgeStrike();
             ctrl.OnPickUpSwordFromAnvil();
             ctrl.UpdateOnboardingGuidanceVisuals();
-            Check(hud.GetDay1OnboardingStep(engine) == 5,
-                $"Onboarding Step 5 active after forging & picking up sword (step={hud.GetDay1OnboardingStep(engine)}, hint='{hud.GetApproachHintText(5)}')");
+            Check(engine.GetSelectedSword().Strikes == day1StrikesBefore + 1 && ctrl.SwordLocation == SwordCarryLocation.InPlayerHand && hud.GetDay1OnboardingStep(engine) == 0,
+                $"v28 Day 1 forged & picked up sword cleanly (strikes={engine.GetSelectedSword().Strikes}, loc={ctrl.SwordLocation})");
 
             // Place on Dragon Altar & ring bell -> Day 2, onboarding complete (Step 0) & beacon hidden
             ctrl.OnPlaceSwordOnAltar();
@@ -566,6 +609,8 @@ namespace ForgeTax.Editor
             RunV25lCombMaterialChecks(ctrl, camRig);
 
             RunP01SaveRoundTripReflectionProbe();
+            RunAuditRegressionChecks(ctrl, hud);
+            HammerOverexposureProbe.RunChecks(ctrl, hud, Check, Info);
 
             RunP02MerchantSwordValueProbe();
             RunP1AnvilGeometryProbe();
@@ -581,7 +626,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v21_shots";
+            string shotDir = ResolveProbeOutDir("v21_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -669,7 +714,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v22_shots";
+            string shotDir = ResolveProbeOutDir("v22_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -944,7 +989,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v23_shots";
+            string shotDir = ResolveProbeOutDir("v23_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -1201,7 +1246,14 @@ namespace ForgeTax.Editor
             Check(ctrl.TotalStrikesExecuted == strikesBefore + 1,
                 "v24 Forge strike executes cleanly via choreographer with FirstPersonHammerRig");
 
-            // Walk away from anvil -> first-person hammer lowers and static hammer returns
+            // Walk away from anvil via movement input (no manual ExitStationFocus) -> auto-exits station focus -> hammer lowers
+            bool wasFocusedBeforeWalk = camRig.IsStationFocused;
+            camRig.SetMoveInput(new Vector2(0.8f, -0.8f));
+            var camUpdateMi = typeof(WorkshopCameraRig).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (camUpdateMi != null) camUpdateMi.Invoke(camRig, null);
+            camRig.SetMoveInput(Vector2.zero);
+            Check(!camRig.IsStationFocused,
+                $"v24 Walking away from anvil via movement input auto-exits station focus (wasFocused={wasFocusedBeforeWalk}, nowFocused={camRig.IsStationFocused})");
             camRig.transform.position = new Vector3(2.10f, 1.66f, -1.55f);
             ctrl.SetContextualTargetsForTest(null, null);
             ctrl.UpdateFirstPersonHammerEquipState(immediate: true);
@@ -1241,7 +1293,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v24_shots";
+            string shotDir = ResolveProbeOutDir("v24_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -1471,7 +1523,7 @@ namespace ForgeTax.Editor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
             const int W = 1600;
             const int H = 720;
-            const string shotDir = "/workspace/forge-fix-round/v24_unified_shots";
+            string shotDir = ResolveProbeOutDir("v24_unified_shots");
             Directory.CreateDirectory(shotDir);
 
             Canvas hudCanvas = GameObject.Find("MinimalHUD_Canvas")?.GetComponent<Canvas>();
@@ -1926,11 +1978,26 @@ namespace ForgeTax.Editor
                 var partNames = new List<string>();
                 int dgVerts = 0;
                 if (dg != null) foreach (MeshFilter mf in dg.GetComponentsInChildren<MeshFilter>(true)) { partNames.Add(mf.gameObject.name); if (mf.sharedMesh != null) dgVerts += mf.sharedMesh.vertexCount; }
-                bool hasGuard = partNames.Exists(n => n.Contains("ghost_dagger_guard"));
+                // v27 (5ab8a9f) remodeled ghost_merchant_dagger.obj with sculpted GuardCenter/Quillon objects using material 'guard'
+                // (imported by Unity as a multi-submesh 'default' MeshFilter with blade/guard/grip sharedMaterials).
+                bool hasGuard = partNames.Exists(n => n.ToLowerInvariant().Contains("guard"));
+                var matList = new List<string>();
+                if (dg != null)
+                {
+                    foreach (MeshRenderer mr in dg.GetComponentsInChildren<MeshRenderer>(true))
+                    {
+                        foreach (Material m in mr.sharedMaterials)
+                        {
+                            if (m == null) continue;
+                            matList.Add(m.name);
+                            if (m.name.ToLowerInvariant().Contains("guard")) hasGuard = true;
+                        }
+                    }
+                }
                 bool swordUsed = dg != null && (dg.name.StartsWith("GhostSword_") || partNames.Exists(n => n.ToLowerInvariant().Contains("sword")));
                 float tilt = dg != null ? Mathf.Abs(Mathf.DeltaAngle(0f, dg.transform.localEulerAngles.z)) : 0f;
-                Check(mk == "Ghost/ghost_merchant_dagger" && hasGuard && !swordUsed && tilt > 15f && tilt < 75f,
-                    $"v25i ghost merchant_sword uses dagger mesh, diagonal (key={mk}, guard={hasGuard}, swordUsed={swordUsed}, tiltZ={tilt:0.#}, parts={string.Join(",", partNames)})");
+                Check(mk == "Ghost/ghost_merchant_dagger" && hasGuard && dgVerts > 100 && !swordUsed && tilt > 15f && tilt < 75f,
+                    $"v25i ghost merchant_sword uses sculpted dagger mesh with guard, diagonal (key={mk}, guard={hasGuard}, verts={dgVerts}, swordUsed={swordUsed}, tiltZ={tilt:0.#}, parts={string.Join(",", partNames)}, mats={string.Join(",", matList)})");
                 UnityEngine.Object.DestroyImmediate(dgHost);
 
                 // 3. lottery sheet: symbols per row == printed number, numbers visible
@@ -2091,7 +2158,7 @@ namespace ForgeTax.Editor
 
         public static void CaptureV25TrackAShots()
         {
-            const string shotDir = "/workspace/forge-fix-round/v25_track_a_shots";
+            string shotDir = ResolveProbeOutDir("v25_track_a_shots");
             Directory.CreateDirectory(shotDir);
 
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
@@ -2310,7 +2377,7 @@ namespace ForgeTax.Editor
             // v25 review 29923c6: zoom crops of the iron_comb in the card preview and in a vending 3D bay
             try
             {
-                const string cropDir = "/workspace/forge-fix-round/v25_track_a_shots";
+                string cropDir = ResolveProbeOutDir("v25_track_a_shots");
                 RelicPreviewRig.BindPreviewProvider();
                 var rp = RelicPreviewRig.Instance;
                 if (rp != null)
@@ -2418,10 +2485,9 @@ namespace ForgeTax.Editor
 
             ctrl.OnRestartRunClicked();
             engine = ctrl.Engine;
+            // v0.28.0 (2958595): Day-1 guidance banner disabled for Steam ForgeTax free-exploration parity.
             string g = InvokeGuidance(hud, engine);
-            Check(!string.IsNullOrEmpty(g), $"v26 Day1 guidance non-empty (got '{g}')");
-            Check(!g.Contains("[") && !g.Contains("/5") && !g.Contains("西墙") && !g.Contains("南墙"),
-                $"v26 Day1 guidance has no counter/direction words (got '{g}')");
+            Check(string.IsNullOrEmpty(g), $"v28 Day1 guidance empty (free-exploration parity, got '{g}')");
 
             if (engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0)
                 ctrl.OnSelectStarterRelic(engine.State.StarterRelicChoices[0]);
@@ -2462,50 +2528,172 @@ namespace ForgeTax.Editor
 
         private static void LayoutRightThumbAsserts(MinimalHudController hud)
         {
-            hud.ApplySafeArea();
-            RectTransform bar = hud.bottomActionBarRect;
-            Check(bar != null, "v26 bottomActionBarRect present");
-            if (bar == null) return;
-            Check(bar.anchoredPosition.y >= 179f,
-                $"v26 action column y ~= 180+bottomInset (y={bar.anchoredPosition.y})");
-            Check(bar.sizeDelta.x <= 220f, $"v26 action column width is thumb-sized not 650-row (w={bar.sizeDelta.x})");
+            // Rule-based U-01 right-thumb action column assertions (in CanvasScaler reference units:
+            // reference height = 720, so 20:9 = 1600x720 and 19.5:9 = 1560x720).
+            // PR #11 (fix/ui-u01-u04) is merged (A=208x92, B=208x88, C=208x88, D=160x88).
+            // These checks now pass at both 20:9 and 19.5:9 and guard against U-01 regressions.
+            const float MinTouchHeight = 88f;
+            const float RightThumbMinXFrac = 0.55f; // right 45% of reference canvas width
+            const float RightThumbMaxYFrac = 0.72f; // bottom 72% of reference canvas height (PR #11 Slot C tops at 480/720=66.7%)
+            const float TopCapsuleBand = 88f;       // WeChat top-right capsule clearance
 
-            void CheckBtn(UnityEngine.UI.Button btn, string name, float expectH, float expectBottomY)
-            {
-                if (btn == null) { Check(false, $"v26 {name} missing"); return; }
-                RectTransform rt = btn.GetComponent<RectTransform>();
-                Check(rt != null && Mathf.Abs(rt.sizeDelta.y - expectH) < 1f,
-                    $"v26 {name} height {expectH} (got {rt?.sizeDelta.y})");
-                Check(rt != null && Mathf.Abs(rt.anchoredPosition.y - expectBottomY) < 1f,
-                    $"v26 {name} bottomY {expectBottomY} (got {rt?.anchoredPosition.y})");
-                Check(rt != null && Mathf.Abs(rt.sizeDelta.x - 208f) < 1f,
-                    $"v26 {name} width 208 (got {rt?.sizeDelta.x})");
-            }
-            CheckBtn(hud.primaryActionButton, "A primary", 92f, 0f);
-            CheckBtn(hud.secondaryActionButton, "B secondary", 88f, 108f);
-            CheckBtn(hud.tertiaryActionButton, "C tertiary", 88f, 212f);
+            RectTransform bar = hud.bottomActionBarRect;
+            Check(bar != null, "u01 bottomActionBarRect present");
+            if (bar == null) return;
 
             var dropField = typeof(MinimalHudController).GetField("_dropButtonRect",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             hud.SetDropButtonVisible(true);
             RectTransform dropRt = dropField != null ? dropField.GetValue(hud) as RectTransform : null;
-            Check(dropRt != null, "v26 drop button rect created");
-            if (dropRt != null)
+            Check(dropRt != null, "u01 drop button rect created");
+
+            Canvas hudCanvas = hud.GetComponent<Canvas>();
+            RectTransform canvasRt = hud.GetComponent<RectTransform>();
+            Camera mainCam = Camera.main;
+            var origRenderMode = hudCanvas != null ? hudCanvas.renderMode : RenderMode.ScreenSpaceOverlay;
+            var origWorldCam = hudCanvas != null ? hudCanvas.worldCamera : null;
+            var origTargetTex = mainCam != null ? mainCam.targetTexture : null;
+
+            bool prevA = hud.primaryActionButton != null && hud.primaryActionButton.gameObject.activeSelf;
+            bool prevB = hud.secondaryActionButton != null && hud.secondaryActionButton.gameObject.activeSelf;
+            bool prevC = hud.tertiaryActionButton != null && hud.tertiaryActionButton.gameObject.activeSelf;
+            bool prevD = dropRt != null && dropRt.gameObject.activeSelf;
+            if (hud.primaryActionButton != null) hud.primaryActionButton.gameObject.SetActive(true);
+            if (hud.secondaryActionButton != null) hud.secondaryActionButton.gameObject.SetActive(true);
+            if (hud.tertiaryActionButton != null) hud.tertiaryActionButton.gameObject.SetActive(true);
+            if (dropRt != null) dropRt.gameObject.SetActive(true);
+
+            var aspects = new (string label, int w, int h)[]
             {
-                Check(Mathf.Abs(dropRt.sizeDelta.x - 160f) < 1f && Mathf.Abs(dropRt.sizeDelta.y - 88f) < 1f,
-                    $"v26 D drop size 160x88 (got {dropRt.sizeDelta})");
-                Check(dropRt.anchoredPosition.y >= 179f,
-                    $"v26 D drop y ~= 180 (got {dropRt.anchoredPosition.y})");
-                Check(dropRt.anchoredPosition.x < -200f,
-                    $"v26 D drop sits left of A (x={dropRt.anchoredPosition.x})");
+                ("20:9 1600x720", 1600, 720),
+                ("19.5:9 1560x720", 1560, 720),
+            };
+
+            Rect GetCanvasSpaceRect(RectTransform rt, RectTransform rootRt, float cW, float cH)
+            {
+                Vector3[] wc = new Vector3[4];
+                rt.GetWorldCorners(wc);
+                float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 lp = rootRt.InverseTransformPoint(wc[i]);
+                    float x = lp.x + cW * 0.5f;
+                    float y = lp.y + cH * 0.5f;
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                }
+                return Rect.MinMaxRect(minX, minY, maxX, maxY);
             }
-            hud.SetDropButtonVisible(false);
+
+            try
+            {
+                foreach (var asp in aspects)
+                {
+                    RenderTexture tmpRt = null;
+                    if (hudCanvas != null && mainCam != null)
+                    {
+                        tmpRt = new RenderTexture(asp.w, asp.h, 16, RenderTextureFormat.ARGB32);
+                        mainCam.targetTexture = tmpRt;
+                        hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+                        hudCanvas.worldCamera = mainCam;
+                        mainCam.Render();
+                    }
+                    Canvas.ForceUpdateCanvases();
+                    hud.ApplySafeArea();
+                    Canvas.ForceUpdateCanvases();
+
+                    float canvasW = (canvasRt != null && canvasRt.rect.width > 10f) ? canvasRt.rect.width : asp.w;
+                    float canvasH = (canvasRt != null && canvasRt.rect.height > 10f) ? canvasRt.rect.height : asp.h;
+
+                    Rect sa = Screen.safeArea;
+                    float sw = Mathf.Max(1f, Screen.width);
+                    float sh = Mathf.Max(1f, Screen.height);
+                    float rightInset = Mathf.Max(0f, (sw - sa.xMax) / sw * canvasW);
+                    float bottomInset = Mathf.Max(0f, sa.yMin / sh * canvasH);
+                    float topInset = Mathf.Max(0f, (sh - sa.yMax) / sh * canvasH);
+
+                    var btns = new List<(string name, Rect rect)>();
+                    void Collect(string name, RectTransform rt)
+                    {
+                        if (rt == null || canvasRt == null) return;
+                        btns.Add((name, GetCanvasSpaceRect(rt, canvasRt, canvasW, canvasH)));
+                    }
+                    Collect("A primary", hud.primaryActionButton != null ? hud.primaryActionButton.GetComponent<RectTransform>() : null);
+                    Collect("B secondary", hud.secondaryActionButton != null ? hud.secondaryActionButton.GetComponent<RectTransform>() : null);
+                    Collect("C tertiary", hud.tertiaryActionButton != null ? hud.tertiaryActionButton.GetComponent<RectTransform>() : null);
+                    Collect("D drop", dropRt);
+
+                    // 1) U-01 minimum touch height >= 88 in reference canvas units (height=720)
+                    foreach (var b in btns)
+                    {
+                        Check(b.rect.height >= MinTouchHeight,
+                            $"u01 ({asp.label}) {b.name} height >= {MinTouchHeight:0} ref-canvas units (got {b.rect.height:F1}, size={b.rect.width:F0}x{b.rect.height:F0})");
+                    }
+
+                    // 2) Right-thumb zone & safe-area bounds (right 45% width, bottom 72% height, inside safe area & below 88px capsule band)
+                    float zoneMinX = RightThumbMinXFrac * canvasW;
+                    float zoneMaxX = canvasW - rightInset + 0.5f;
+                    float zoneMinY = bottomInset - 0.5f;
+                    float zoneMaxY = Mathf.Min(RightThumbMaxYFrac * canvasH, canvasH - TopCapsuleBand - topInset) + 0.5f;
+                    var zoneBad = new List<string>();
+                    foreach (var b in btns)
+                    {
+                        bool inZone = b.rect.xMin >= zoneMinX - 0.5f && b.rect.xMax <= zoneMaxX
+                            && b.rect.yMin >= zoneMinY && b.rect.yMax <= zoneMaxY;
+                        if (!inZone)
+                            zoneBad.Add($"{b.name}[x={b.rect.xMin:F0}..{b.rect.xMax:F0},y={b.rect.yMin:F0}..{b.rect.yMax:F0}]");
+                    }
+                    Check(btns.Count == 4 && zoneBad.Count == 0,
+                        $"u01 ({asp.label}) all right-thumb buttons inside right-thumb zone [x>={zoneMinX:F0}..{zoneMaxX:F0}, y>={zoneMinY:F0}..{zoneMaxY:F0}] (count={btns.Count}, out={string.Join(",", zoneBad)})");
+
+                    // 3) Pairwise non-overlap among visible action buttons (A/B/C/D)
+                    var overlaps = new List<string>();
+                    const float eps = 0.5f;
+                    for (int i = 0; i < btns.Count; i++)
+                    {
+                        for (int j = i + 1; j < btns.Count; j++)
+                        {
+                            Rect r1 = btns[i].rect, r2 = btns[j].rect;
+                            bool ov = r1.xMin < r2.xMax - eps && r1.xMax > r2.xMin + eps
+                                   && r1.yMin < r2.yMax - eps && r1.yMax > r2.yMin + eps;
+                            if (ov) overlaps.Add($"{btns[i].name}<->{btns[j].name}");
+                        }
+                    }
+                    Check(overlaps.Count == 0,
+                        $"u01 ({asp.label}) no two right-thumb buttons overlap (overlaps={string.Join(",", overlaps)})");
+
+                    if (tmpRt != null)
+                    {
+                        mainCam.targetTexture = origTargetTex;
+                        tmpRt.Release();
+                        UnityEngine.Object.DestroyImmediate(tmpRt);
+                    }
+                }
+            }
+            finally
+            {
+                if (hudCanvas != null)
+                {
+                    hudCanvas.renderMode = origRenderMode;
+                    hudCanvas.worldCamera = origWorldCam;
+                }
+                if (mainCam != null) mainCam.targetTexture = origTargetTex;
+                if (hud.primaryActionButton != null) hud.primaryActionButton.gameObject.SetActive(prevA);
+                if (hud.secondaryActionButton != null) hud.secondaryActionButton.gameObject.SetActive(prevB);
+                if (hud.tertiaryActionButton != null) hud.tertiaryActionButton.gameObject.SetActive(prevC);
+                if (dropRt != null) dropRt.gameObject.SetActive(prevD);
+                hud.SetDropButtonVisible(false);
+                Canvas.ForceUpdateCanvases();
+                hud.ApplySafeArea();
+            }
         }
 
         [MenuItem("ForgeTax/Verify/Capture v26 UI Shots")]
         public static void CaptureV26UiShots()
         {
-            const string shotDir = "/workspace/forge-fix-round/v26_ui_shots";
+            string shotDir = ResolveProbeOutDir("v26_ui_shots");
             Directory.CreateDirectory(shotDir);
 
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/WorkshopMain.unity", OpenSceneMode.Single);
@@ -2842,7 +3030,7 @@ namespace ForgeTax.Editor
             {
                 RelicPreviewRig.BindPreviewProvider();
                 Texture2D th = RelicPreviewRig.Instance != null ? RelicPreviewRig.Instance.GetRelicPreview("iron_comb") as Texture2D : null;
-                Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to /workspace/forge-fix-round/v25k/preview_thumb.png");
+                string v25kDir = ResolveProbeOutDir("v25k"); Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to " + Path.Combine(v25kDir, "preview_thumb.png"));
                 if (th != null)
                 {
                     var prt = RenderTexture.GetTemporary(th.width, th.height, 0);
@@ -2851,8 +3039,8 @@ namespace ForgeTax.Editor
                     var pt = new Texture2D(th.width, th.height, TextureFormat.RGB24, false);
                     pt.ReadPixels(new Rect(0, 0, th.width, th.height), 0, 0); pt.Apply();
                     RenderTexture.active = pa; RenderTexture.ReleaseTemporary(prt);
-                    Directory.CreateDirectory("/workspace/forge-fix-round/v25k");
-                    File.WriteAllBytes("/workspace/forge-fix-round/v25k/preview_thumb.png", pt.EncodeToPNG());
+                    Directory.CreateDirectory(v25kDir);
+                    File.WriteAllBytes(Path.Combine(v25kDir, "preview_thumb.png"), pt.EncodeToPNG());
                     UnityEngine.Object.DestroyImmediate(pt);
                 }
             }
@@ -2900,7 +3088,7 @@ namespace ForgeTax.Editor
 
         private static void RunV25lCombMaterialChecks(ForgeGameController ctrl, WorkshopCameraRig rig)
         {
-            const string outDir = "/workspace/forge-fix-round/v25l";
+            string outDir = ResolveProbeOutDir("v25l");
             Directory.CreateDirectory(outDir);
             int matsBefore = Resources.FindObjectsOfTypeAll<Material>().Length;
 
@@ -2956,25 +3144,6 @@ namespace ForgeTax.Editor
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
         }
 
-private static string ResolveProbeOutPath(string defaultFileName)
-        {
-            var args = Environment.GetCommandLineArgs();
-            for (int i = 0; i < args.Length - 1; i++)
-            {
-                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
-                {
-                    string p = args[i + 1];
-                    string dir = Path.GetDirectoryName(p);
-                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                    return p;
-                }
-            }
-            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-            string logsDir = Path.Combine(projectRoot, "Logs");
-            Directory.CreateDirectory(logsDir);
-            return Path.Combine(logsDir, defaultFileName);
-        }
-
         [MenuItem("ForgeTax/Run P0-1 Save Round-Trip Reflection Probe")]
         public static void RunP01SaveRoundTripProbeCli()
         {
@@ -2984,7 +3153,9 @@ private static string ResolveProbeOutPath(string defaultFileName)
             string summary = $"[P0-1 Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            File.WriteAllText(ResolveProbeOutPath("p0_1_reflection_probe.log"), Log.ToString());
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "p0_1_reflection_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
 
@@ -3210,6 +3381,60 @@ private static string ResolveProbeOutPath(string defaultFileName)
             }
         }
 
+        /// <summary>
+        /// Regression checks covering the 4 scenarios previously flagged by MainFullAuditRunner:
+        /// 1. Dynamic stations (GhostMerchantPresence, MorningDeliveryDirector) exist after ForgeGameController init.
+        /// 2. Frenzy triggers on the strike after 10-pip charge (11th strike), has 0 Destroy tickets, and ends after 4.0s.
+        /// 3. Regret Clock (regret_clock) restores sword level when re-querying engine.GetSelectedSword() after snapshot clone.
+        /// 4. RelicCodexOverlay is lazily created on demand via RelicCodexOverlay.EnsureOn(hud) and opens/closes cleanly.
+        /// </summary>
+        private static void RunAuditRegressionChecks(ForgeGameController ctrl, MinimalHudController hud)
+        {
+            // 1. Dynamic stations created by ForgeGameController.EnsureTrackAComponents()
+            Check(ctrl.GhostPresence != null && ctrl.MorningDeliveryDirector != null,
+                $"Audit regression: dynamic stations present after controller init (ghost={ctrl.GhostPresence != null}, morning={ctrl.MorningDeliveryDirector != null})");
+
+            // 2. Frenzy: 10 strikes charge FrenzyPips to 10; next (11th) strike triggers 4.0s Frenzy with 0 Destroy tickets
+            var eng = new ForgeEngine();
+            var sw = eng.GetSelectedSword();
+            sw.FrenzyPips = 9;
+            var chargeStrike = eng.StrikeSword(forcedRoll: 700);
+            Check(chargeStrike.Ok && sw.FrenzyPips == 10 && !eng.IsFrenzyActiveOn(sw),
+                $"Audit regression: 10th strike charges FrenzyPips to 10 without prematurely starting Frenzy (pips={sw.FrenzyPips}, active={eng.IsFrenzyActiveOn(sw)})");
+            var triggerStrike = eng.StrikeSword(forcedRoll: 700);
+            Check(triggerStrike.Ok && triggerStrike.FrenzyJustStarted && eng.IsFrenzyActiveOn(sw),
+                $"Audit regression: next strike (11th) triggers Frenzy (justStarted={triggerStrike.FrenzyJustStarted}, active={eng.IsFrenzyActiveOn(sw)}, dur={eng.State.Frenzy.TimeLeft:F2}s)");
+            var frenzyOdds = eng.GetEffectiveTickets(sw);
+            Check(frenzyOdds.Destroy == 0,
+                $"Audit regression: Frenzy has 0 Destroy tickets (actual={frenzyOdds.Destroy})");
+            bool frenzyEnded = eng.TickFrenzy(4.1f);
+            Check(frenzyEnded && !eng.IsFrenzyActiveOn(sw),
+                $"Audit regression: Frenzy ends after 4.0s (ended={frenzyEnded}, active={eng.IsFrenzyActiveOn(sw)})");
+
+            // 3. Regret Clock undo restores State.Swords via Clone(); re-query engine.GetSelectedSword()
+            eng.State.Items["regret_clock"] = 1;
+            sw = eng.GetSelectedSword();
+            sw.Level = 3;
+            var beforeUndoStrike = eng.StrikeSword(forcedRoll: 999); // GreatSuccess -> +5
+            int lvlAfterStrike = eng.GetSelectedSword().Level;
+            var clockRes = eng.UseRegretClock();
+            int lvlAfterUndo = eng.GetSelectedSword().Level;
+            Check(beforeUndoStrike.Ok && clockRes.Ok && lvlAfterStrike > 3 && lvlAfterUndo == 3,
+                $"Audit regression: Regret Clock undoes strike via cloned snapshot (afterStrike={lvlAfterStrike}, afterUndo={lvlAfterUndo})");
+
+            // 4. RelicCodexOverlay lazy instantiation via EnsureOn(hud)
+            var relicCodex = RelicCodexOverlay.EnsureOn(hud);
+            Check(relicCodex != null && RelicCodexOverlay.TotalRelicCount == 81,
+                $"Audit regression: RelicCodexOverlay lazily instantiated with 81 relics (present={relicCodex != null}, total={RelicCodexOverlay.TotalRelicCount})");
+            if (relicCodex != null)
+            {
+                relicCodex.Show();
+                Check(relicCodex.IsOpen, "Audit regression: RelicCodexOverlay opens cleanly");
+                relicCodex.Hide();
+                Check(!relicCodex.IsOpen, "Audit regression: RelicCodexOverlay hides cleanly");
+            }
+        }
+
         [MenuItem("ForgeTax/Run P0-2 Merchant Sword Value Probe")]
         public static void RunP02MerchantSwordProbeCli()
         {
@@ -3219,7 +3444,9 @@ private static string ResolveProbeOutPath(string defaultFileName)
             string summary = $"[P0-2 Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            File.WriteAllText(ResolveProbeOutPath("p0_2_merchant_probe.log"), Log.ToString());
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "p0_2_merchant_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
 
@@ -3314,7 +3541,9 @@ private static string ResolveProbeOutPath(string defaultFileName)
             string summary = $"[P1 Anvil Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            File.WriteAllText(ResolveProbeOutPath("p1_anvil_probe.log"), Log.ToString());
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "p1_anvil_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
 
@@ -3384,8 +3613,9 @@ private static string ResolveProbeOutPath(string defaultFileName)
             string summary = $"[Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            Directory.CreateDirectory("/workspace/forge-fix-round");
-            File.WriteAllText("/workspace/forge-fix-round/v20_gameplay_probe.log", Log.ToString());
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "v20_gameplay_probe.log"), Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
     }
