@@ -902,7 +902,7 @@ namespace ForgeTax.UI
 
             if (_adRefreshBtn != null)
             {
-                bool adAvail = !st.AdRerollUsedToday;
+                bool adAvail = !st.AdRerollUsedToday && _controller != null && _controller.CanUseRewardedAds;
                 _adRefreshBtn.gameObject.SetActive(adAvail);
                 _adRefreshBtn.interactable = adAvail;
                 if (_adRefreshBtnLabel != null)

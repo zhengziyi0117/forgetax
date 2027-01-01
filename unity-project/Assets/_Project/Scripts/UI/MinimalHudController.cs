@@ -3336,7 +3336,7 @@ namespace ForgeTax.UI
                                 altarCount > 0 ? $"取回剑 ({altarCount})" : "请先手持剑",
                                 altarCount > 0);
                         }
-                        if (st.DragonRage > 0 && !st.AdRageForgiveUsedInRun)
+                        if (st.DragonRage > 0 && !st.AdRageForgiveUsedInRun && _controller != null && _controller.CanUseRewardedAds)
                         {
                             SetActionBtn(tertiaryActionButton, tertiaryActionLabel, $"消怒广告 ({st.DragonRage}/3)", true);
                         }
@@ -3707,7 +3707,7 @@ namespace ForgeTax.UI
                     break;
                 case InteractableKind.DragonAltar:
                 case InteractableKind.TributeBell:
-                    _controller.OnForgiveRageWithAdClicked();
+                    if (_controller.CanUseRewardedAds) _controller.OnForgiveRageWithAdClicked();
                     break;
             }
         }
@@ -3777,7 +3777,7 @@ namespace ForgeTax.UI
             {
                 _controller.OnStartEndlessClicked();
             }
-            else if (st.GameOver && !st.AdRageForgiveUsedInRun)
+            else if (st.GameOver && !st.AdRageForgiveUsedInRun && _controller.CanUseRewardedAds)
             {
                 _controller.OnForgiveRageWithAdClicked();
             }
@@ -3882,7 +3882,7 @@ namespace ForgeTax.UI
                 {
                     if (endRunTitleText != null) endRunTitleText.text = $"工坊覆灭（第 {st.Day} 天 · 巨龙怒气 {st.DragonRage}/3）";
                     if (endRunPrimaryLabel != null)
-                        endRunPrimaryLabel.text = !st.AdRageForgiveUsedInRun ? "看广告：平息巨龙怒火，复活本局（限 1 次）" : "重新开始";
+                        endRunPrimaryLabel.text = (!st.AdRageForgiveUsedInRun && _controller != null && _controller.CanUseRewardedAds) ? "看广告：平息巨龙怒火，复活本局（限 1 次）" : "重新开始";
                 }
             }
 
