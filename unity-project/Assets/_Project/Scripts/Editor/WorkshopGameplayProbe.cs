@@ -149,9 +149,10 @@ namespace ForgeTax.Editor
             Check(table.interactables != null && table.interactables.Length >= 3 && table.interactables[0] != null,
                 "West Relic Shelf has 3 starter interactables");
             ctrl.SetContextualTargetsForTest(table.interactables[0], table.interactables[0]);
-            // v0.28.0 (2958595): bulky 600x150 RelicInspectCard permanently hidden; AimPromptPill + direct action handles starter relics.
-            Check((hud.relicInspectCard == null || !hud.relicInspectCard.activeSelf) && hud.aimPromptRoot != null && hud.aimPromptRoot.activeSelf,
-                $"v28 zero-popup starter relic: bulky 2D card hidden & AimPromptPill active (card={hud.relicInspectCard?.activeSelf}, aim='{hud.aimPromptText?.text}')");
+            // Original ForgeTax (ref_04_relic.jpg) shows starter relic inspect/confirm card before equipping;
+            // v0.28 currently hides it -> assert original behavior and keep counted as FAIL until relic-confirm PR lands.
+            Check(hud.relicInspectCard != null && hud.relicInspectCard.activeSelf,
+                $"[KNOWN → relic-confirm PR] Starter relic 2D inspect card visible before equipping (matches original ref_04_relic.jpg; actual activeSelf={hud.relicInspectCard != null && hud.relicInspectCard.activeSelf})");
             hud.relicInspectTakeButton.onClick.Invoke();
             Check(engine.State.Relics.Count == 1 && !ctrl.NeedsStarterRelicChoice(),
                 $"Starter relic picked (relics={engine.State.Relics.Count})");
@@ -195,10 +196,16 @@ namespace ForgeTax.Editor
             Check(ctrl.HeldSwordVisual != null && !ctrl.HeldSwordVisual.IsVisible,
                 "FirstPersonHeldSword hidden after placing sword on Anvil");
             Check(anvilVis.IsSwordVisibleOnAnvil, "Sword is visibly lying flat on Anvil");
-            // v0.28.0 (2958595): placing sword on Anvil enters station focus -> secondary label is '拿起剑离开' while focused, '拿起剑' when unfocused.
-            string expectedAnvilSecondary = rig.IsStationFocused ? "拿起剑离开" : "拿起剑";
-            Check(hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == expectedAnvilSecondary,
-                $"Anvil buttons are '挥锤锻造' + '{expectedAnvilSecondary}' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}', focused={rig.IsStationFocused})");
+            // Deterministic anvil button label checks: (a) focused on anvil -> '拿起剑离开', (b) unfocused near anvil -> '拿起剑'
+            Check(rig.IsStationFocused && hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起剑离开",
+                $"Anvil buttons (focused) are '挥锤锻造' + '拿起剑离开' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}', focused={rig.IsStationFocused})");
+            rig.SetMoveInput(new Vector2(0.8f, -0.8f));
+            var rigUpd = typeof(WorkshopCameraRig).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (rigUpd != null) rigUpd.Invoke(rig, null);
+            rig.SetMoveInput(Vector2.zero);
+            hud.Refresh(engine, WorkshopStation.AnvilAndProbBoard);
+            Check(!rig.IsStationFocused && hud.primaryActionLabel.text == "挥锤锻造" && hud.secondaryActionLabel.text == "拿起剑",
+                $"Anvil buttons (unfocused) are '挥锤锻造' + '拿起剑' (primary='{hud.primaryActionLabel.text}', secondary='{hud.secondaryActionLabel.text}', focused={rig.IsStationFocused})");
             Check(hud.aimPromptRoot != null && hud.aimPromptRoot.activeSelf && hud.aimPromptText.text == "铁砧 · 挥锤锻造",
                 $"Compact 1-line crosshair hover tag active on Anvil (actual='{hud.aimPromptText?.text}')");
 
@@ -603,6 +610,8 @@ namespace ForgeTax.Editor
 
             RunP01SaveRoundTripReflectionProbe();
             RunAuditRegressionChecks(ctrl, hud);
+
+            RunP1AnvilGeometryProbe();
 
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
@@ -1234,8 +1243,14 @@ namespace ForgeTax.Editor
             Check(ctrl.TotalStrikesExecuted == strikesBefore + 1,
                 "v24 Forge strike executes cleanly via choreographer with FirstPersonHammerRig");
 
-            // Walk away from anvil -> exit station focus (v0.28.0 2958595) -> first-person hammer lowers and static hammer returns
-            camRig.ExitStationFocus();
+            // Walk away from anvil via movement input (no manual ExitStationFocus) -> auto-exits station focus -> hammer lowers
+            bool wasFocusedBeforeWalk = camRig.IsStationFocused;
+            camRig.SetMoveInput(new Vector2(0.8f, -0.8f));
+            var camUpdateMi = typeof(WorkshopCameraRig).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (camUpdateMi != null) camUpdateMi.Invoke(camRig, null);
+            camRig.SetMoveInput(Vector2.zero);
+            Check(!camRig.IsStationFocused,
+                $"v24 Walking away from anvil via movement input auto-exits station focus (wasFocused={wasFocusedBeforeWalk}, nowFocused={camRig.IsStationFocused})");
             camRig.transform.position = new Vector3(2.10f, 1.66f, -1.55f);
             ctrl.SetContextualTargetsForTest(null, null);
             ctrl.UpdateFirstPersonHammerEquipState(immediate: true);
@@ -2611,8 +2626,8 @@ namespace ForgeTax.Editor
                     // 1) U-01 minimum touch height >= 88 in reference canvas units (height=720)
                     foreach (var b in btns)
                     {
-                        Check(b.rect.height >= MinTouchHeight - 0.5f,
-                            $"[KNOWN U-01 → PR #11] u01 ({asp.label}) {b.name} height >= {MinTouchHeight:0} ref-canvas units (got {b.rect.height:F1}, size={b.rect.width:F0}x{b.rect.height:F0})");
+                        Check(b.rect.height >= MinTouchHeight,
+                            $"u01 ({asp.label}) {b.name} height >= {MinTouchHeight:0} ref-canvas units (got {b.rect.height:F1}, size={b.rect.width:F0}x{b.rect.height:F0})");
                     }
 
                     // 2) Right-thumb zone & safe-area bounds (right 45% width, bottom 72% height, inside safe area & below 88px capsule band)
@@ -2645,7 +2660,7 @@ namespace ForgeTax.Editor
                         }
                     }
                     Check(overlaps.Count == 0,
-                        $"[KNOWN U-01 → PR #11] u01 ({asp.label}) no two right-thumb buttons overlap (overlaps={string.Join(",", overlaps)})");
+                        $"u01 ({asp.label}) no two right-thumb buttons overlap (overlaps={string.Join(",", overlaps)})");
 
                     if (tmpRt != null)
                     {
@@ -3127,6 +3142,25 @@ namespace ForgeTax.Editor
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
         }
 
+private static string ResolveProbeOutPath(string defaultFileName)
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    string p = args[i + 1];
+                    string dir = Path.GetDirectoryName(p);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    return p;
+                }
+            }
+            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+            string logsDir = Path.Combine(projectRoot, "Logs");
+            Directory.CreateDirectory(logsDir);
+            return Path.Combine(logsDir, defaultFileName);
+        }
+
         [MenuItem("ForgeTax/Run P0-1 Save Round-Trip Reflection Probe")]
         public static void RunP01SaveRoundTripProbeCli()
         {
@@ -3416,6 +3450,83 @@ namespace ForgeTax.Editor
                 relicCodex.Hide();
                 Check(!relicCodex.IsOpen, "Audit regression: RelicCodexOverlay hides cleanly");
             }
+        }
+
+        [MenuItem("ForgeTax/Run P1 Anvil Horn & Base Geometry Probe")]
+        public static void RunP1AnvilProbeCli()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            _pass = _fail = 0;
+            Log.Length = 0;
+            RunP1AnvilGeometryProbe();
+            string summary = $"[P1 Anvil Probe] SUMMARY: {_pass} passed, {_fail} failed";
+            Log.AppendLine(summary);
+            Debug.Log(summary);
+            string outDir = ResolveProbeOutDir();
+            Directory.CreateDirectory(outDir);
+            File.WriteAllText(Path.Combine(outDir, "p1_anvil_probe.log"), Log.ToString());
+            if (_fail > 0) throw new Exception(summary);
+        }
+
+        private static void RunP1AnvilGeometryProbe()
+        {
+            GameObject anvilRoot = GameObject.Find("Anvil");
+            Check(anvilRoot != null, "p1-anvil: Anvil root exists in WorkshopMain");
+            if (anvilRoot == null) return;
+
+            MeshFilter bodyMf = null, stumpMf = null, bandsMf = null;
+            foreach (var mf in anvilRoot.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                string n = mf.gameObject.name.ToLowerInvariant();
+                if (n == "anvil_body") bodyMf = mf;
+                else if (n == "stump") stumpMf = mf;
+                else if (n == "stump_bands") bandsMf = mf;
+            }
+            Check(bodyMf != null && stumpMf != null && bandsMf != null,
+                $"p1-anvil: Anvil.obj submeshes present (body={bodyMf != null}, stump={stumpMf != null}, bands={bandsMf != null})");
+
+            if (bodyMf != null)
+            {
+                var verts = bodyMf.sharedMesh.vertices;
+                float minX = float.MaxValue, maxX = float.MinValue;
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    Vector3 wp = bodyMf.transform.TransformPoint(verts[i]);
+                    float lx = wp.x - anvilRoot.transform.position.x;
+                    if (wp.y >= 0.80f)
+                    {
+                        if (lx < minX) minX = lx;
+                        if (lx > maxX) maxX = lx;
+                    }
+                }
+                Check(maxX > 0.85f && maxX > Math.Abs(minX) + 0.15f,
+                    $"p1-anvil: horn points RIGHT (+X) relative to player view (minX={minX:F3}, maxX={maxX:F3})");
+            }
+
+            int CheckWinding(MeshFilter mf, string label)
+            {
+                if (mf == null || mf.sharedMesh == null) return -1;
+                var m = mf.sharedMesh;
+                var vs = m.vertices;
+                var ns = m.normals;
+                var tris = m.triangles;
+                int inverted = 0;
+                for (int i = 0; i + 2 < tris.Length; i += 3)
+                {
+                    Vector3 a = vs[tris[i]], b = vs[tris[i + 1]], c = vs[tris[i + 2]];
+                    Vector3 gn = Vector3.Cross(b - a, c - a);
+                    if (gn.sqrMagnitude < 1e-12f) continue;
+                    Vector3 vn = ns[tris[i]];
+                    if (Vector3.Dot(gn, vn) < 0f) inverted++;
+                }
+                Check(inverted == 0, $"p1-anvil: {label} has 0 inverted triangles (inverted={inverted}, total={tris.Length / 3})");
+                return inverted;
+            }
+
+            CheckWinding(stumpMf, "stump");
+            CheckWinding(bandsMf, "stump_bands");
+            CheckWinding(bodyMf, "anvil_body");
         }
 
         private static void Finish()
