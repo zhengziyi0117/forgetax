@@ -165,7 +165,7 @@ namespace ForgeTax.UI
 
             Text title = AddText(header.transform, "Title", ForgeUiText.SettingsTitle, _font, 28, TextAnchor.MiddleLeft, Parchment);
             title.fontStyle = FontStyle.Bold;
-            SetAnchored(title.rectTransform, 0f, 0.5f, 0f, 0.5f, 28f, -18f, 260f, 36f);
+            SetAnchored(title.rectTransform, 0f, 0.5f, 0f, 0.5f, 28f, 0f, 220f, 44f);
 
             GameObject verPill = CreateRect("VerPill", header.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(236f, 0f), new Vector2(96f, 26f), new Vector2(0f, 0.5f));
             verPill.AddComponent<Image>().color = new Color(0.20f, 0.14f, 0.08f, 0.95f);
@@ -176,7 +176,8 @@ namespace ForgeTax.UI
             Stretch(verTxt.rectTransform, 2f, 0f, -2f, 0f);
 
             Button closeBtn = CreateBrassButton(header.transform, "CloseBtn", ForgeUiText.CodexBack,
-                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-80f, 0f), new Vector2(116f, 40f), CardBg, Brass);
+                new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-80f, 0f), new Vector2(116f, 44f), CardBg, Brass);
+            AddExpandedHitArea(closeBtn, 128f, 88f);
             closeBtn.onClick.AddListener(Hide);
 
             // Left tab rail (220px)
@@ -581,10 +582,10 @@ namespace ForgeTax.UI
 
             Text t = AddText(row.transform, "Title", title, _font, 19, TextAnchor.UpperLeft, Parchment);
             t.fontStyle = FontStyle.Bold;
-            SetAnchored(t.rectTransform, 0f, 1f, 0f, 1f, 20f, -34f, 320f, 26f);
+            SetAnchored(t.rectTransform, 0f, 1f, 0f, 1f, 20f, -12f, 340f, 32f);
 
             Text sub = AddText(row.transform, "Sub", subtitle, _font, 13, TextAnchor.LowerLeft, Muted);
-            SetAnchored(sub.rectTransform, 0f, 0f, 0f, 0f, 20f, 12f, 340f, 22f);
+            SetAnchored(sub.rectTransform, 0f, 0f, 0f, 0f, 20f, 10f, 360f, 24f);
 
             // Value readout pill on far right
             GameObject valPill = CreateRect("ValPill", row.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-56f, 0f), new Vector2(84f, 34f), new Vector2(0.5f, 0.5f));
@@ -629,10 +630,10 @@ namespace ForgeTax.UI
 
             Text t = AddText(row.transform, "Title", title, _font, 19, TextAnchor.UpperLeft, Parchment);
             t.fontStyle = FontStyle.Bold;
-            SetAnchored(t.rectTransform, 0f, 1f, 0f, 1f, 20f, -32f, 380f, 26f);
+            SetAnchored(t.rectTransform, 0f, 1f, 0f, 1f, 20f, -10f, 440f, 32f);
 
             Text sub = AddText(row.transform, "Sub", subtitle, _font, 13, TextAnchor.LowerLeft, Muted);
-            SetAnchored(sub.rectTransform, 0f, 0f, 0f, 0f, 20f, 10f, 440f, 22f);
+            SetAnchored(sub.rectTransform, 0f, 0f, 0f, 0f, 20f, 10f, 480f, 24f);
 
             Button btn = CreateBrassButton(row.transform, "ToggleBtn", "已开启",
                 new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-84f, 0f), new Vector2(132f, 42f), CardBg, Brass);
@@ -684,8 +685,25 @@ namespace ForgeTax.UI
             txt.fontSize = size;
             txt.alignment = align;
             txt.color = color;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
             txt.raycastTarget = false;
             return txt;
+        }
+
+        private static void AddExpandedHitArea(Button btn, float minW, float minH)
+        {
+            if (btn == null) return;
+            GameObject hit = new GameObject("TouchHitArea", typeof(RectTransform), typeof(Image));
+            hit.transform.SetParent(btn.transform, false);
+            RectTransform rt = hit.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(minW, minH);
+            Image img = hit.GetComponent<Image>();
+            img.color = new Color(1f, 1f, 1f, 0.001f);
+            img.raycastTarget = true;
         }
 
         private Button CreateBrassButton(Transform parent, string name, string label, Vector2 aMin, Vector2 aMax, Vector2 pos, Vector2 size, Color bgCol, Color borderCol)

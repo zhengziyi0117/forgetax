@@ -251,8 +251,20 @@ namespace ForgeTax.UI
             top.AddComponent<Image>().color = Iron;
 
             Button back = CreateStyledButton(top.transform, "BackBtn", ForgeUiText.CodexBack, _font,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(84f, 0f), new Vector2(118f, 42f), Iron, Brass);
+                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(84f, 0f), new Vector2(118f, 44f), Iron, Brass);
             back.onClick.AddListener(Hide);
+            {
+                GameObject hit = new GameObject("TouchHitArea", typeof(RectTransform), typeof(Image));
+                hit.transform.SetParent(back.transform, false);
+                RectTransform hrt = hit.GetComponent<RectTransform>();
+                hrt.anchorMin = new Vector2(0.5f, 0.5f);
+                hrt.anchorMax = new Vector2(0.5f, 0.5f);
+                hrt.pivot = new Vector2(0.5f, 0.5f);
+                hrt.sizeDelta = new Vector2(128f, 88f);
+                Image himg = hit.GetComponent<Image>();
+                himg.color = new Color(1f, 1f, 1f, 0.001f);
+                himg.raycastTarget = true;
+            }
 
             Text title = AddText(top.transform, "Title", ForgeUiText.RelicCodexTitle, _font, 26, TextAnchor.MiddleCenter, Parchment);
             RectTransform titleRt = title.rectTransform;
@@ -310,7 +322,7 @@ namespace ForgeTax.UI
             GameObject content = CreateRect("Content", viewport.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, new Vector2(0.5f, 1f));
             _gridContent = content.GetComponent<RectTransform>();
             GridLayoutGroup grid = content.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(288f, 114f);
+            grid.cellSize = new Vector2(288f, 128f);
             grid.spacing = new Vector2(10f, 10f);
             grid.padding = new RectOffset(10, 10, 10, 10);
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
@@ -381,7 +393,7 @@ namespace ForgeTax.UI
             _dossierBody.supportRichText = true;
             _dossierBody.lineSpacing = 1.28f;
             _dossierBody.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _dossierBody.verticalOverflow = VerticalWrapMode.Overflow;
+            _dossierBody.verticalOverflow = VerticalWrapMode.Truncate;
             _dossierBody.resizeTextForBestFit = true;
             _dossierBody.resizeTextMinSize = 12;
             _dossierBody.resizeTextMaxSize = 16;
@@ -462,11 +474,13 @@ namespace ForgeTax.UI
 
             Text badge = AddText(go.transform, "Rarity", "", _font, 12, TextAnchor.UpperLeft, CommonColor);
             badge.fontStyle = FontStyle.Bold;
-            SetAnchored(badge.rectTransform, 0f, 1f, 0f, 1f, 10f, -8f, 96f, 20f);
+            badge.verticalOverflow = VerticalWrapMode.Overflow;
+            SetAnchored(badge.rectTransform, 0f, 1f, 0f, 1f, 10f, -8f, 266f, 20f);
 
             Text name = AddText(go.transform, "Name", "", _font, 16, TextAnchor.UpperLeft, Parchment);
             name.fontStyle = FontStyle.Bold;
-            SetAnchored(name.rectTransform, 0f, 1f, 0f, 1f, 10f, -27f, 266f, 24f);
+            name.verticalOverflow = VerticalWrapMode.Overflow;
+            SetAnchored(name.rectTransform, 0f, 1f, 0f, 1f, 10f, -31f, 266f, 26f);
             name.resizeTextForBestFit = true;
             name.resizeTextMinSize = 13;
             name.resizeTextMaxSize = 17;
@@ -474,11 +488,18 @@ namespace ForgeTax.UI
             Text shortDesc = AddText(go.transform, "ShortDesc", "", _font, 12, TextAnchor.UpperLeft, new Color(0.86f, 0.82f, 0.75f, 0.92f));
             shortDesc.horizontalOverflow = HorizontalWrapMode.Wrap;
             shortDesc.verticalOverflow = VerticalWrapMode.Truncate;
-            SetAnchored(shortDesc.rectTransform, 0f, 1f, 0f, 1f, 10f, -52f, 266f, 36f);
+            shortDesc.resizeTextForBestFit = true;
+            shortDesc.resizeTextMinSize = 10;
+            shortDesc.resizeTextMaxSize = 13;
+            SetAnchored(shortDesc.rectTransform, 0f, 1f, 0f, 1f, 10f, -60f, 266f, 38f);
 
             Text footer = AddText(go.transform, "Footer", "", _font, 12, TextAnchor.LowerLeft, Brass);
             footer.supportRichText = true;
-            SetAnchored(footer.rectTransform, 0f, 0f, 0f, 0f, 10f, 7f, 266f, 20f);
+            footer.verticalOverflow = VerticalWrapMode.Truncate;
+            footer.resizeTextForBestFit = true;
+            footer.resizeTextMinSize = 10;
+            footer.resizeTextMaxSize = 12;
+            SetAnchored(footer.rectTransform, 0f, 0f, 0f, 0f, 10f, 7f, 266f, 22f);
 
             var cv = new CardView
             {

@@ -641,7 +641,7 @@ namespace ForgeTax.UI
                 if (Mathf.Abs(nx) >= Mathf.Abs(ny))
                     arrow = nx >= 0f ? "→" : "←";
                 else
-                    arrow = ny >= 0f ? "▲" : "▼";
+                    arrow = ny >= 0f ? "上" : "下";
                 if (arrow != _lastHintArrow)
                 {
                     _lastHintArrow = arrow;

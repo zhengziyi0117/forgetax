@@ -1309,6 +1309,20 @@ namespace ForgeTax.UI
             t.resizeTextForBestFit = true;
             t.resizeTextMinSize = 11;
             t.resizeTextMaxSize = 16;
+            if (size.y < 88f)
+            {
+                GameObject hit = new GameObject("TouchHitArea", typeof(RectTransform), typeof(Image));
+                hit.transform.SetParent(go.transform, false);
+                RectTransform hrt = hit.GetComponent<RectTransform>();
+                hrt.anchorMin = new Vector2(0.5f, 0.5f);
+                hrt.anchorMax = new Vector2(0.5f, 0.5f);
+                hrt.pivot = new Vector2(0.5f, 0.5f);
+                hrt.anchoredPosition = Vector2.zero;
+                hrt.sizeDelta = new Vector2(Mathf.Max(size.x, 88f), 88f);
+                Image himg = hit.GetComponent<Image>();
+                himg.color = new Color(1f, 1f, 1f, 0.001f);
+                himg.raycastTarget = true;
+            }
             return btn;
         }
 

@@ -144,84 +144,112 @@ namespace ForgeTax.UI
             fullCatch.color = new Color(0f, 0f, 0f, 0.01f);
             fullCatch.raycastTarget = true;
 
-            // Left ~46% vignette so the glowing workshop stays visible on the right.
-            GameObject scrim = CreateRect("LeftScrim", _root.transform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), Vector2.zero, Vector2.zero, new Vector2(0f, 0.5f));
+            // U-07: Soft horizontal gradient vignette (no hard black web-sidebar edge) so the glowing 3D forge breathes through.
+            GameObject scrim = CreateRect("LeftScrim", _root.transform, new Vector2(0f, 0f), new Vector2(0.60f, 1f), Vector2.zero, Vector2.zero, new Vector2(0f, 0.5f));
             Image scrimImg = scrim.AddComponent<Image>();
-            scrimImg.color = ScrimDark;
+            scrimImg.sprite = CreateHorizontalGradientSprite();
+            scrimImg.color = Color.white;
             scrimImg.raycastTarget = false;
 
-            GameObject col = CreateRect("LeftColumn", _root.transform, new Vector2(0f, 0f), new Vector2(0.46f, 1f), Vector2.zero, Vector2.zero, new Vector2(0f, 0.5f));
+            // Subtle forged crimson-brass left accent strip
+            GameObject leftAccent = CreateRect("LeftForgeEdge", _root.transform, new Vector2(0f, 0.08f), new Vector2(0f, 0.92f), new Vector2(20f, 0f), new Vector2(3f, 0f), new Vector2(0f, 0.5f));
+            Image leftAccentImg = leftAccent.AddComponent<Image>();
+            leftAccentImg.color = new Color(0.77f, 0.55f, 0.24f, 0.65f);
+            leftAccentImg.raycastTarget = false;
+
+            GameObject col = CreateRect("LeftColumn", _root.transform, new Vector2(0f, 0f), new Vector2(0.45f, 1f), Vector2.zero, Vector2.zero, new Vector2(0f, 0.5f));
             VerticalLayoutGroup v = col.AddComponent<VerticalLayoutGroup>();
-            v.padding = new RectOffset(48, 36, 48, 36);
+            v.padding = new RectOffset(44, 28, 32, 28);
             v.spacing = 12f;
             v.childAlignment = TextAnchor.MiddleLeft;
             v.childControlWidth = true;
-            v.childControlHeight = true; // v24 polish: honor LayoutElement heights so title/subtitle are not stretched & overlapped
+            v.childControlHeight = true;
             v.childForceExpandWidth = true;
             v.childForceExpandHeight = false;
 
-            Text title = AddText(col.transform, "Title", ForgeUiText.GameTitle, font, 54, TextAnchor.MiddleLeft, Parchment);
+            Text title = AddText(col.transform, "Title", ForgeUiText.GameTitle, font, 52, TextAnchor.MiddleLeft, Parchment);
             title.fontStyle = FontStyle.Bold;
+            Outline titleShadow = title.gameObject.AddComponent<Outline>();
+            titleShadow.effectColor = new Color(0.05f, 0.03f, 0.02f, 0.85f);
+            titleShadow.effectDistance = new Vector2(2f, -2f);
             LayoutElement titleLe = title.gameObject.AddComponent<LayoutElement>();
-            titleLe.preferredHeight = 64f;
+            titleLe.preferredHeight = 60f;
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 32;
-            title.resizeTextMaxSize = 56;
+            title.resizeTextMaxSize = 54;
             title.verticalOverflow = VerticalWrapMode.Overflow;
 
-            GameObject divider = CreateRect("BrassDivider", col.transform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(220f, 3f), new Vector2(0f, 0.5f));
+            GameObject divider = CreateRect("BrassDivider", col.transform, Vector2.zero, Vector2.one, Vector2.zero, new Vector2(240f, 3f), new Vector2(0f, 0.5f));
             Image divImg = divider.AddComponent<Image>();
             divImg.color = Brass;
             divImg.raycastTarget = false;
             LayoutElement divLe = divider.AddComponent<LayoutElement>();
             divLe.preferredHeight = 3f;
-            divLe.preferredWidth = 220f;
+            divLe.preferredWidth = 240f;
 
-            Text subtitle = AddText(col.transform, "Subtitle", ForgeUiText.GameSubtitle, font, 20, TextAnchor.MiddleLeft, new Color(0.86f, 0.78f, 0.58f, 1f));
+            Text subtitle = AddText(col.transform, "Subtitle", ForgeUiText.GameSubtitle, font, 20, TextAnchor.MiddleLeft, new Color(0.90f, 0.80f, 0.58f, 1f));
             LayoutElement subLe = subtitle.gameObject.AddComponent<LayoutElement>();
-            subLe.preferredHeight = 28f;
+            subLe.preferredHeight = 26f;
             subtitle.verticalOverflow = VerticalWrapMode.Overflow;
 
             GameObject spacer = new GameObject("Spacer", typeof(RectTransform), typeof(LayoutElement));
             spacer.transform.SetParent(col.transform, false);
-            spacer.GetComponent<LayoutElement>().preferredHeight = 28f;
+            spacer.GetComponent<LayoutElement>().preferredHeight = 14f;
 
-            _continueBtn = CreateMenuButton(col.transform, "ContinueBtn", ForgeUiText.ContinueGame, font, PrimaryFill, out Text continueLabel, out _continueSubLabel);
+            // Primary CTA buttons (>= 88px height, crisp forged brass top highlight, zero text overlap)
+            _continueBtn = CreateMenuButton(col.transform, "ContinueBtn", ForgeUiText.ContinueGame, font, PrimaryFill, 88f, true, out Text continueLabel, out _continueSubLabel);
             continueLabel.fontSize = 26;
-            _continueSubLabel.fontSize = 15;
-            _continueSubLabel.color = new Color(0.92f, 0.84f, 0.68f, 0.92f);
+            _continueSubLabel.fontSize = 14;
+            _continueSubLabel.color = new Color(0.98f, 0.92f, 0.78f, 0.95f);
             _continueBtn.onClick.AddListener(() => OnContinue?.Invoke());
 
-            Button newGameBtn = CreateMenuButton(col.transform, "NewGameBtn", ForgeUiText.NewGame, font, SecondaryFill, out _, out _);
+            Button newGameBtn = CreateMenuButton(col.transform, "NewGameBtn", ForgeUiText.NewGame, font, PrimaryFill, 88f, true, out Text newGameLabel, out Text newGameSub);
+            newGameLabel.fontSize = 26;
+            newGameSub.fontSize = 14;
+            newGameSub.color = new Color(0.98f, 0.92f, 0.78f, 0.90f);
+            newGameSub.text = "踏入地下锻造坊 · 24 日契约";
             newGameBtn.onClick.AddListener(OnNewGameClicked);
 
-            if (ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer)
-            {
-                Button coopBtn = CreateMenuButton(col.transform, "CoopBtn", "多人共锻", font, new Color(0.24f, 0.16f, 0.10f, 0.94f), out _, out Text coopSub);
-                coopSub.fontSize = 15;
-                coopSub.color = Brass;
-                coopSub.text = "2–4人实时协作 · 本机开服 / IPv6";
-                coopBtn.onClick.AddListener(() => OnOpenCoopLobby?.Invoke());
-            }
+            // 2-column forged-iron secondary grid (every tile >= 88px height, clean vertical separation between title & badge)
+            GameObject gridHost = new GameObject("SecondaryGrid", typeof(RectTransform), typeof(GridLayoutGroup), typeof(LayoutElement));
+            gridHost.transform.SetParent(col.transform, false);
+            GridLayoutGroup grid = gridHost.GetComponent<GridLayoutGroup>();
+            grid.cellSize = new Vector2(292f, 88f);
+            grid.spacing = new Vector2(12f, 12f);
+            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            grid.constraintCount = 2;
+            grid.childAlignment = TextAnchor.UpperLeft;
+            LayoutElement gridLe = gridHost.GetComponent<LayoutElement>();
+            gridLe.preferredHeight = 188f;
+            gridLe.minHeight = 188f;
 
-            Button codexBtn = CreateMenuButton(col.transform, "CodexBtn", ForgeUiText.SwordCodex, font, SecondaryFill, out _, out Text codexSub);
+            Button codexBtn = CreateMenuButton(gridHost.transform, "CodexBtn", ForgeUiText.SwordCodex, font, SecondaryFill, 88f, false, out _, out Text codexSub);
             _codexBadge = codexSub;
-            _codexBadge.fontSize = 16;
+            _codexBadge.fontSize = 15;
             _codexBadge.color = Brass;
             codexBtn.onClick.AddListener(() => OnOpenCodex?.Invoke());
 
-            Button relicCodexBtn = CreateMenuButton(col.transform, "RelicCodexBtn", ForgeUiText.RelicCodex, font, SecondaryFill, out _, out Text relicCodexSub);
+            Button relicCodexBtn = CreateMenuButton(gridHost.transform, "RelicCodexBtn", ForgeUiText.RelicCodex, font, SecondaryFill, 88f, false, out _, out Text relicCodexSub);
             _relicCodexBadge = relicCodexSub;
-            _relicCodexBadge.fontSize = 16;
+            _relicCodexBadge.fontSize = 15;
             _relicCodexBadge.color = Brass;
             relicCodexBtn.onClick.AddListener(() => OnOpenRelicCodex?.Invoke());
 
-            Button settingsBtn = CreateMenuButton(col.transform, "SettingsBtn", ForgeUiText.Settings, font, SecondaryFill, out _, out Text settingsSub);
+            Button settingsBtn = CreateMenuButton(gridHost.transform, "SettingsBtn", ForgeUiText.Settings, font, SecondaryFill, 88f, false, out _, out Text settingsSub);
             _settingsBadge = settingsSub;
-            _settingsBadge.fontSize = 15;
-            _settingsBadge.color = new Color(0.86f, 0.78f, 0.58f, 0.92f);
-            _settingsBadge.text = "v" + Application.version;
+            _settingsBadge.fontSize = 14;
+            _settingsBadge.color = new Color(0.80f, 0.74f, 0.62f, 0.95f);
+            _settingsBadge.text = $"v{Application.version}";
             settingsBtn.onClick.AddListener(() => OnOpenSettings?.Invoke());
+
+            if (ForgeTax.Platform.PlatformFeatureFlags.SupportsCoopMultiplayer)
+            {
+                Button coopBtn = CreateMenuButton(gridHost.transform, "CoopBtn", "多人共锻", font, new Color(0.22f, 0.15f, 0.10f, 0.94f), 88f, false, out _, out Text coopSub);
+                coopSub.fontSize = 13;
+                coopSub.color = Brass;
+                coopSub.text = "2–4人联机协作";
+                coopBtn.onClick.AddListener(() => OnOpenCoopLobby?.Invoke());
+            }
 
             BuildComplianceCorner(font);
             BuildConfirmDialog(font);
@@ -353,45 +381,78 @@ namespace ForgeTax.UI
             if (_confirmRoot != null) _confirmRoot.SetActive(false);
         }
 
-        private static Button CreateMenuButton(Transform parent, string name, string label, Font font, Color fill, out Text mainLabel, out Text subLabel)
+        private static Sprite _cachedGradientSprite;
+
+        private static Sprite CreateHorizontalGradientSprite()
+        {
+            if (_cachedGradientSprite != null) return _cachedGradientSprite;
+            const int w = 64;
+            Texture2D tex = new Texture2D(w, 1, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            for (int x = 0; x < w; x++)
+            {
+                float t = x / (float)(w - 1);
+                // Smooth cubic falloff from warm dark forge shadow to full transparency
+                float alpha = Mathf.Pow(1f - t, 1.85f) * 0.88f;
+                tex.SetPixel(x, 0, new Color(0.055f, 0.040f, 0.030f, alpha));
+            }
+            tex.Apply();
+            _cachedGradientSprite = Sprite.Create(tex, new Rect(0, 0, w, 1), new Vector2(0.5f, 0.5f));
+            return _cachedGradientSprite;
+        }
+
+        private static Button CreateMenuButton(Transform parent, string name, string label, Font font, Color fill, float height, bool isPrimary, out Text mainLabel, out Text subLabel)
         {
             GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
             LayoutElement le = go.GetComponent<LayoutElement>();
-            le.preferredHeight = 62f;
-            le.minHeight = 56f;
+            le.preferredHeight = height;
+            le.minHeight = height;
 
             Image bg = go.GetComponent<Image>();
             bg.color = fill;
             Outline outline = go.AddComponent<Outline>();
-            outline.effectColor = new Color(0.29f, 0.19f, 0.08f, 1f);
+            outline.effectColor = isPrimary ? new Color(0.95f, 0.76f, 0.40f, 0.95f) : new Color(0.52f, 0.39f, 0.21f, 0.85f);
             outline.effectDistance = new Vector2(2f, -2f);
+
+            // Forged top metallic highlight line
+            GameObject hi = CreateRect("TopHighlight", go.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, isPrimary ? 3f : 2f), new Vector2(0.5f, 1f));
+            Image hiImg = hi.AddComponent<Image>();
+            hiImg.color = isPrimary ? new Color(0.98f, 0.84f, 0.52f, 0.90f) : new Color(0.77f, 0.60f, 0.29f, 0.40f);
+            hiImg.raycastTarget = false;
 
             Button btn = go.GetComponent<Button>();
             btn.targetGraphic = bg;
             ButtonPressFeedback feedback = go.AddComponent<ButtonPressFeedback>();
             feedback.pressedScale = 0.95f;
 
-            mainLabel = AddText(go.transform, "Label", label, font, 24, TextAnchor.MiddleCenter, new Color(1f, 0.97f, 0.92f, 1f));
+            // Main label strictly occupies upper half (y: 44%..92%) -> guaranteed zero overlap with SubLabel
+            mainLabel = AddText(go.transform, "Label", label, font, isPrimary ? 25 : 22, TextAnchor.MiddleCenter, new Color(1f, 0.97f, 0.92f, 1f));
+            mainLabel.fontStyle = FontStyle.Bold;
             RectTransform mainRt = mainLabel.rectTransform;
-            // v24 polish: labels are created stretched to the parent; with a sub-label the main label used to
-            // overflow into the neighbouring buttons and get covered by them. Pin it inside this button.
-            mainRt.anchorMin = Vector2.zero;
-            mainRt.anchorMax = Vector2.one;
-            mainRt.offsetMin = new Vector2(12f, 14f);
-            mainRt.offsetMax = new Vector2(-12f, -4f);
+            mainRt.anchorMin = new Vector2(0f, 0.44f);
+            mainRt.anchorMax = new Vector2(1f, 0.94f);
+            mainRt.offsetMin = new Vector2(14f, 0f);
+            mainRt.offsetMax = new Vector2(-14f, 0f);
+            mainLabel.resizeTextForBestFit = true;
+            mainLabel.resizeTextMinSize = 16;
+            mainLabel.resizeTextMaxSize = isPrimary ? 26 : 22;
             mainLabel.verticalOverflow = VerticalWrapMode.Overflow;
             Outline shadow = mainLabel.gameObject.AddComponent<Outline>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.55f);
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.60f);
             shadow.effectDistance = new Vector2(1f, -1f);
 
-            subLabel = AddText(go.transform, "SubLabel", "", font, 14, TextAnchor.UpperCenter, new Color(0.90f, 0.82f, 0.66f, 0.95f));
+            // SubLabel strictly occupies lower band (y: 8%..42%) -> clean gap below MainLabel
+            subLabel = AddText(go.transform, "SubLabel", "", font, 14, TextAnchor.MiddleCenter, new Color(0.90f, 0.82f, 0.66f, 0.95f));
             RectTransform subRt = subLabel.rectTransform;
-            subRt.anchorMin = Vector2.zero;
-            subRt.anchorMax = Vector2.one;
-            subRt.offsetMin = new Vector2(12f, 6f);
-            subRt.offsetMax = new Vector2(-12f, -40f);
-            subLabel.alignment = TextAnchor.LowerCenter;
+            subRt.anchorMin = new Vector2(0f, 0.08f);
+            subRt.anchorMax = new Vector2(1f, 0.42f);
+            subRt.offsetMin = new Vector2(12f, 0f);
+            subRt.offsetMax = new Vector2(-12f, 0f);
+            subLabel.resizeTextForBestFit = true;
+            subLabel.resizeTextMinSize = 11;
+            subLabel.resizeTextMaxSize = 15;
             subLabel.verticalOverflow = VerticalWrapMode.Overflow;
             return btn;
         }
