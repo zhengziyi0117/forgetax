@@ -223,6 +223,24 @@ namespace ForgeTax.Editor
             Check(totalCellImages > 0 && validSpriteCount == totalCellImages,
                 $"glyph: all {totalCellImages} lot cells use valid procedural Image sprites (valid={validSpriteCount}, base={baseCount}, removed={removedCount}, plus={plusCount})");
 
+            // 2b. Verify header legend uses the same procedural sprites as cells ([red × box] 移除, [green + square] 增加)
+            Transform leg = lots.Find("LotsLegend_Sprites");
+            var remIcon = leg != null ? leg.Find("LegendRemovedIcon")?.GetComponent<Image>() : null;
+            var addIcon = leg != null ? leg.Find("LegendAddedIcon")?.GetComponent<Image>() : null;
+            var remLbl = leg != null ? leg.Find("LegendRemovedIcon_Label")?.GetComponent<Text>() : null;
+            var addLbl = leg != null ? leg.Find("LegendAddedIcon_Label")?.GetComponent<Text>() : null;
+            bool legOk = remIcon != null && remIcon.sprite != null && addIcon != null && addIcon.sprite != null
+                && remLbl != null && remLbl.text == "移除" && addLbl != null && addLbl.text == "增加";
+            Check(legOk, $"glyph: header legend uses procedural sprites + wording (removedSprite={remIcon?.sprite != null}, addedSprite={addIcon?.sprite != null}, labels='{remLbl?.text}'/'{addLbl?.text}')");
+
+            // 2c. Verify 0 unsupported characters across non-excluded runtime Scripts/** against ForgeChinese.otf
+            Font chineseFont = ForgeTax.UI.ForgeFontProvider.GetFont();
+            var scriptHits = ScanNonExcludedRuntimeScriptsForUnsupportedChars(chineseFont);
+            Check(scriptHits.Count == 0,
+                scriptHits.Count == 0
+                    ? "glyph: 0 unsupported ForgeChinese.otf characters across all non-excluded runtime Scripts/**"
+                    : $"glyph: {scriptHits.Count} unsupported char(s) in runtime Scripts/**: {string.Join("; ", scriptHits.GetRange(0, Math.Min(5, scriptHits.Count)))}");
+
             // 3. When running standalone with demo lots (iron_hoop + bent_nail + golden_nail + OssuaryTicketDamage=6),
             //    verify all 3 procedural icon kinds are exercised and rendered cleanly
             if (existingStation == null)
@@ -232,6 +250,80 @@ namespace ForgeTax.Editor
             }
 
             return (passed, failed, lines);
+        }
+
+        private static readonly HashSet<string> ExcludedHudFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "MinimalHudController.cs",
+            "RelicTriggerPopupController.cs",
+            "SwordInfoOverlay.cs",
+            "DragonIntroDialogueController.cs",
+        };
+
+        private static List<string> ScanNonExcludedRuntimeScriptsForUnsupportedChars(Font font)
+        {
+            var hits = new List<string>();
+            if (font == null) return hits;
+            string scriptsRoot = Path.Combine(Application.dataPath, "_Project", "Scripts");
+            if (!Directory.Exists(scriptsRoot)) return hits;
+            var strRe = new System.Text.RegularExpressions.Regex("\"((?:[^\"\\\\]|\\\\.)*)\"");
+            foreach (string file in Directory.GetFiles(scriptsRoot, "*.cs", SearchOption.AllDirectories))
+            {
+                string norm = file.Replace('\\', '/');
+                if (norm.Contains("/Scripts/Editor/") || norm.Contains("/Scripts/Multiplayer/")) continue;
+                if (ExcludedHudFiles.Contains(Path.GetFileName(norm))) continue;
+                string[] fileLines = File.ReadAllLines(file);
+                bool inBlock = false;
+                for (int i = 0; i < fileLines.Length; i++)
+                {
+                    string ln = fileLines[i];
+                    if (inBlock)
+                    {
+                        int end = ln.IndexOf("*/", StringComparison.Ordinal);
+                        if (end < 0) continue;
+                        ln = ln.Substring(end + 2);
+                        inBlock = false;
+                    }
+                    int bIdx;
+                    while ((bIdx = ln.IndexOf("/*", StringComparison.Ordinal)) >= 0)
+                    {
+                        int eIdx = ln.IndexOf("*/", bIdx + 2, StringComparison.Ordinal);
+                        if (eIdx >= 0) ln = ln.Remove(bIdx, eIdx - bIdx + 2);
+                        else { ln = ln.Substring(0, bIdx); inBlock = true; break; }
+                    }
+                    // Strip // comments outside quotes
+                    var codeSb = new StringBuilder();
+                    bool inS = false, esc = false;
+                    for (int k = 0; k < ln.Length; k++)
+                    {
+                        char c = ln[k];
+                        if (inS)
+                        {
+                            codeSb.Append(c);
+                            if (esc) esc = false;
+                            else if (c == '\\') esc = true;
+                            else if (c == '"') inS = false;
+                        }
+                        else
+                        {
+                            if (c == '/' && k + 1 < ln.Length && ln[k + 1] == '/') break;
+                            if (c == '"') inS = true;
+                            codeSb.Append(c);
+                        }
+                    }
+                    foreach (System.Text.RegularExpressions.Match m in strRe.Matches(codeSb.ToString()))
+                    {
+                        string lit = m.Groups[1].Value;
+                        foreach (char ch in lit)
+                        {
+                            if (ch < 0x20 || ch == '\r' || ch == '\n' || ch == '\t') continue;
+                            if (!font.HasCharacter(ch))
+                                hits.Add($"{Path.GetFileName(norm)}:{i + 1}:U+{(int)ch:X4}('{ch}')");
+                        }
+                    }
+                }
+            }
+            return hits;
         }
 
         public static void RunAll()

@@ -404,7 +404,7 @@ namespace ForgeTax.UI
             _primaryUpdateLabel = _primaryUpdateBtn.GetComponentInChildren<Text>();
             _primaryUpdateBtn.onClick.AddListener(OnPrimaryUpdateClicked);
 
-            Button browserBtn = CreateBrassButton(page.transform, "BrowserDownloadBtn", "浏览器下载",
+            Button browserBtn = CreateBrassButton(page.transform, "BrowserDownloadBtn", "网页下载",
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-116f, 34f), new Vector2(210f, 52f), CardBg, Brass);
             browserBtn.onClick.AddListener(() => AppUpdateManager.Instance?.OpenDownloadInBrowser());
 

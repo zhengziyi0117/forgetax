@@ -205,7 +205,7 @@ namespace ForgeTax.UI
 
             // Row 1: Nickname + optional custom server URL (supports IPv4 / [IPv6] / wss)
             GameObject cfgRow = CreateHRow("ConfigRow", stack.transform, 46f, 10f);
-            _nickInput = CreateInputField(cfgRow.transform, "NickInput", "昵称", ForgeSettingsStore.PlayerNickname, 160f, false);
+            _nickInput = CreateInputField(cfgRow.transform, "NickInput", "名称", ForgeSettingsStore.PlayerNickname, 160f, false);
             _nickInput.onEndEdit.AddListener(v => ForgeSettingsStore.SetPlayerNickname(v));
 
             _urlInput = CreateInputField(cfgRow.transform, "UrlInput", "可选自建服：IPv4 / [IPv6] / wss://...", ForgeSettingsStore.CoopServerUrl, 0f, true);
@@ -458,7 +458,7 @@ namespace ForgeTax.UI
                 string wsUrl = r.WsUrl;
                 string rCode = r.roomCode;
                 Button b = CreateButton(_lanListContainer, $"LanRoom_{i}",
-                    $"⚡ {r.hostName} · {r.roomCode} ({r.players}/{r.maxPlayers}) · 点此加入",
+                    $"{r.hostName} · {r.roomCode} ({r.players}/{r.maxPlayers}) · 点此加入",
                     new Color(0.18f, 0.24f, 0.16f, 0.96f), OkGreen, Parchment, 14);
                 b.onClick.AddListener(() =>
                 {

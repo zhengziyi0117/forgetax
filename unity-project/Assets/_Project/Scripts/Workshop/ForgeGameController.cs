@@ -1954,7 +1954,7 @@ namespace ForgeTax.Workshop
             if (syncResonance)
             {
                 int combo = CoopSessionManager.Instance != null ? Mathf.Max(1, CoopSessionManager.Instance.SyncComboCount) : 1;
-                msg = $"✨ 双锤合鸣 ×{combo}！{msg}";
+                msg = $"双锤合鸣 ×{combo}！{msg}";
             }
 
             if (relicTriggerPopups != null)

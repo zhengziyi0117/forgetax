@@ -185,7 +185,7 @@ namespace ForgeTax.Platform
             }
             catch (Exception ex)
             {
-                SetState(UpdateState.Error, "无法打开浏览器：" + ex.Message);
+                SetState(UpdateState.Error, "无法打开网页：" + ex.Message);
             }
         }
 
@@ -243,10 +243,10 @@ namespace ForgeTax.Platform
             catch (Exception ex)
             {
                 Debug.LogWarning("[AppUpdateManager] Install failed: " + ex);
-                SetState(UpdateState.ReadyToInstall, "唤起安装器失败，可点击「浏览器下载」手动安装");
+                SetState(UpdateState.ReadyToInstall, "唤起安装器失败，可点击「网页下载」手动安装");
             }
 #else
-            SetState(UpdateState.ReadyToInstall, "当前平台不支持内嵌安装，请使用「浏览器下载」");
+            SetState(UpdateState.ReadyToInstall, "当前平台不支持内嵌安装，请使用「网页下载」");
             OpenDownloadInBrowser();
 #endif
         }

@@ -338,6 +338,7 @@ namespace ForgeTax.Workshop
         {
             Transform lots = transform.Find("DrawLotsChart_Canvas");
             if (lots == null) return;
+            EnsureLotsLegendSprites(lots);
             int[] counts = ComputeLotCounts(engine);
             int total = 0;
             for (int r = 0; r < 5; r++)
@@ -459,6 +460,67 @@ namespace ForgeTax.Workshop
                 int dot = ft.text.IndexOf('·');
                 ft.text = "共 " + total + " 张" + (dot >= 0 ? " " + ft.text.Substring(dot) : "");
             }
+        }
+
+        private static void EnsureLotsLegendSprites(Transform lots)
+        {
+            if (lots == null) return;
+            Transform legacy = lots.Find("LotsLegend");
+            UnityEngine.UI.Text legacyTx = legacy != null ? legacy.GetComponent<UnityEngine.UI.Text>() : null;
+            if (lots.Find("LotsLegend_Sprites") != null)
+            {
+                if (legacyTx != null && !string.IsNullOrEmpty(legacyTx.text)) legacyTx.text = string.Empty;
+                return;
+            }
+            Font font = legacyTx != null && legacyTx.font != null ? legacyTx.font : ForgeTax.UI.ForgeFontProvider.GetFont();
+            Color col = legacyTx != null ? legacyTx.color : new Color(0.32f, 0.28f, 0.24f, 1f);
+            Vector2 pos = legacy != null ? legacy.GetComponent<RectTransform>().anchoredPosition : new Vector2(180f, 175f);
+            if (legacyTx != null) legacyTx.text = string.Empty;
+
+            GameObject root = new GameObject("LotsLegend_Sprites", typeof(RectTransform));
+            root.transform.SetParent(lots, false);
+            RectTransform rt = root.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(260f, 40f);
+
+            // Exact original ref_04_relic.jpg legend wording & cell sprites: [red × box] 移除   [green + square] 增加
+            MakeLegendItem(root.transform, "LegendRemovedIcon", GetLotRemovedSprite(), "移除", font, col, -12f);
+            MakeLegendItem(root.transform, "LegendAddedIcon", GetLotPlusSprite(), "增加", font, col, 86f);
+        }
+
+        private static void MakeLegendItem(Transform parent, string iconName, Sprite sprite, string label, Font font, Color textCol, float xStart)
+        {
+            GameObject iconGo = new GameObject(iconName, typeof(RectTransform));
+            iconGo.transform.SetParent(parent, false);
+            RectTransform irt = iconGo.GetComponent<RectTransform>();
+            irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 0.5f);
+            irt.pivot = new Vector2(0.5f, 0.5f);
+            irt.anchoredPosition = new Vector2(xStart, 0f);
+            irt.sizeDelta = new Vector2(20f, 20f);
+            UnityEngine.UI.Image img = iconGo.AddComponent<UnityEngine.UI.Image>();
+            img.sprite = sprite;
+            img.color = Color.white;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+
+            GameObject txtGo = new GameObject(iconName + "_Label", typeof(RectTransform));
+            txtGo.transform.SetParent(parent, false);
+            RectTransform trt = txtGo.GetComponent<RectTransform>();
+            trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 0.5f);
+            trt.pivot = new Vector2(0f, 0.5f);
+            trt.anchoredPosition = new Vector2(xStart + 15f, 0f);
+            trt.sizeDelta = new Vector2(64f, 34f);
+            UnityEngine.UI.Text tx = txtGo.AddComponent<UnityEngine.UI.Text>();
+            tx.font = font;
+            tx.fontSize = 20;
+            tx.alignment = TextAnchor.MiddleLeft;
+            tx.color = textCol;
+            tx.horizontalOverflow = HorizontalWrapMode.Overflow;
+            tx.verticalOverflow = VerticalWrapMode.Overflow;
+            tx.raycastTarget = false;
+            tx.text = label;
         }
 
         private static Sprite _lotBaseSprite;
