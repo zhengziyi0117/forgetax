@@ -412,7 +412,9 @@ namespace ForgeTax.Workshop
         }
 
         /// <summary>Half stroke width of handwritten digits, in units of the digit texture width.</summary>
-        public const float DigitStrokeHalfWidthLocal = 0.125f;
+        public const float DigitStrokeHalfWidthLocal = 0.0755f;
+        /// <summary>Glyph box width of one digit as a fraction of the day-number texture width (two-digit layout).</summary>
+        public const float DigitGlyphBoxWidthFrac = 0.44f;
         public const int DayNumberTextureWidth = 128;
         public const int DayNumberTextureHeight = 88;
 
@@ -434,6 +436,15 @@ namespace ForgeTax.Workshop
         {
             GetStartCircleSprite();
             return _startWordInkFraction;
+        }
+
+        /// <summary>
+        /// Full stroke width of the handwritten digits, in canvas units: 2 * half width (digit-local units)
+        /// * glyph box width fraction * day-number rect width.
+        /// </summary>
+        public static float GetDigitStrokeWidthCanvas(float dayNumberRectWidth)
+        {
+            return 2f * DigitStrokeHalfWidthLocal * DigitGlyphBoxWidthFrac * dayNumberRectWidth;
         }
 
         private static float DrawStartWordDist(float u, float v)

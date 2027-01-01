@@ -129,6 +129,13 @@ namespace ForgeTax.Editor
             check(digitRatio >= 0.60f && digitRatio <= 0.70f,
                 $"p1-calendar: two-digit ink width is 60-70% of cell pitch (mean={digitRatio:F3}, ref_01~0.64)");
 
+            // 4d. Digit stroke width / cell pitch ~0.048 (accepted 0.045-0.055), ref_01 measured ~0.047
+            float strokeRectW = cal.dayNumberImages[21].rectTransform.sizeDelta.x;
+            float strokeCanvas = DiegeticCalendarBoard.GetDigitStrokeWidthCanvas(strokeRectW);
+            float strokeRatio = strokeCanvas / pitch;
+            check(strokeRatio >= 0.045f && strokeRatio <= 0.055f,
+                $"p1-calendar: digit stroke width / cell pitch is 0.045-0.055 (ratio={strokeRatio:F4}, stroke={strokeCanvas:F2}, pitch={pitch:F1}, ref_01~0.047)");
+
             // 5. Cross-month rollover into May 2027 on Day 24 (Apr 15 + 23 = May 8):
             // Displays May 2027 (31 days), NO START on May page, days 1..7 crossed (7 crosses), red circle@8,
             // contract days in May: May 1=day17, May 2=day18(scale), May 5=day21(scale), May 8=day24(scale),
