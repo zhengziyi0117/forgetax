@@ -247,7 +247,7 @@ namespace ForgeTax.UI
                 Button coopBtn = CreateMenuButton(gridHost.transform, "CoopBtn", "多人共锻", font, new Color(0.22f, 0.15f, 0.10f, 0.94f), 88f, false, out _, out Text coopSub);
                 coopSub.fontSize = 13;
                 coopSub.color = Brass;
-                coopSub.text = "2–4人联机协作";
+                coopSub.text = "2–4人实时协作 · 本机开服 / IPv6";
                 coopBtn.onClick.AddListener(() => OnOpenCoopLobby?.Invoke());
             }
 

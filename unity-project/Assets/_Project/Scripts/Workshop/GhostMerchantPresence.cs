@@ -223,7 +223,7 @@ namespace ForgeTax.Workshop
             }
 
             ApplyGhostBodyPolish();
-            RestyleGhostArrivalSign2D();
+            HideGhostArrivalSign2D();
 
             if (_eerieLight != null)
             {
@@ -245,38 +245,17 @@ namespace ForgeTax.Workshop
         /// together; the hood face void is pitch black.
         /// </summary>
         /// <summary>
-        /// U-08 (2D only): replaces the oversized 3-line dark-blue arrival billboard with a restrained,
-        /// single-line dark-forge tag that matches ForgeTax atmosphere and never covers floating wares.
+        /// U-08: Original ForgeTax has no overhead text billboard above the Ghost Merchant
+        /// (ref_05_ghost_merchant.jpg). Keep GhostSign_Canvas hidden and cleared at runtime.
         /// </summary>
-        private void RestyleGhostArrivalSign2D()
+        private void HideGhostArrivalSign2D()
         {
             if (_signCanvasGo == null) return;
-            _signCanvasGo.transform.localScale = new Vector3(0.0018f, 0.0018f, 0.0018f);
-            RectTransform crt = _signCanvasGo.GetComponent<RectTransform>();
-            if (crt != null) crt.sizeDelta = new Vector2(240f, 50f);
-            Image bg = _signCanvasGo.GetComponentInChildren<Image>(true);
-            if (bg != null)
+            foreach (Text txt in _signCanvasGo.GetComponentsInChildren<Text>(true))
             {
-                bg.color = new Color(0.07f, 0.06f, 0.055f, 0.82f);
-                RectTransform brt = bg.rectTransform;
-                brt.anchorMin = Vector2.zero;
-                brt.anchorMax = Vector2.one;
-                brt.offsetMin = Vector2.zero;
-                brt.offsetMax = Vector2.zero;
-                Outline ol = bg.GetComponent<Outline>() ?? bg.gameObject.AddComponent<Outline>();
-                ol.effectColor = new Color(0.77f, 0.60f, 0.29f, 0.72f);
-                ol.effectDistance = new Vector2(1.5f, -1.5f);
+                if (txt != null) txt.text = string.Empty;
             }
-            Text txt = _signCanvasGo.GetComponentInChildren<Text>(true);
-            if (txt != null)
-            {
-                txt.text = "幽灵商人 · 金币交易";
-                txt.fontSize = 22;
-                txt.color = new Color(0.92f, 0.88f, 0.78f, 0.96f);
-                txt.alignment = TextAnchor.MiddleCenter;
-                txt.horizontalOverflow = HorizontalWrapMode.Overflow;
-                txt.verticalOverflow = VerticalWrapMode.Overflow;
-            }
+            if (_signCanvasGo.activeSelf) _signCanvasGo.SetActive(false);
         }
 
         public void ApplyGhostBodyPolish()
@@ -509,7 +488,7 @@ namespace ForgeTax.Workshop
             }
             if (_signCanvasGo != null)
             {
-                _signCanvasGo.SetActive(show);
+                HideGhostArrivalSign2D();
             }
             SetPortalVisual(0f, 0f);
             if (_wispParticles != null)
@@ -575,7 +554,7 @@ namespace ForgeTax.Workshop
                     _offerSlots[i].transform.localScale = Vector3.zero;
                 }
                 if (_eerieLightGo != null) _eerieLightGo.SetActive(true);
-                if (_signCanvasGo != null) _signCanvasGo.SetActive(true);
+                HideGhostArrivalSign2D();
                 if (_wispParticles != null)
                 {
                     _wispParticles.Play();
