@@ -2529,9 +2529,8 @@ namespace ForgeTax.Editor
         {
             // Rule-based U-01 right-thumb action column assertions (in CanvasScaler reference units:
             // reference height = 720, so 20:9 = 1600x720 and 19.5:9 = 1560x720).
-            // Holds regardless of whether PR #11 (fix/ui-u01-u04) merges before or after this PR.
-            // On current main (v0.28.0: A=184x66, B=184x52, C=184x48, D=126x52), the >=88 height checks
-            // are EXPECTED to fail and are tagged [KNOWN U-01 -> PR #11] (still counted in _fail).
+            // PR #11 (fix/ui-u01-u04) is merged (A=208x92, B=208x88, C=208x88, D=160x88).
+            // These checks now pass at both 20:9 and 19.5:9 and guard against U-01 regressions.
             const float MinTouchHeight = 88f;
             const float RightThumbMinXFrac = 0.55f; // right 45% of reference canvas width
             const float RightThumbMaxYFrac = 0.72f; // bottom 72% of reference canvas height (PR #11 Slot C tops at 480/720=66.7%)
@@ -3142,25 +3141,6 @@ namespace ForgeTax.Editor
 
             int matsAfter = Resources.FindObjectsOfTypeAll<Material>().Length;
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
-        }
-
-private static string ResolveProbeOutPath(string defaultFileName)
-        {
-            var args = Environment.GetCommandLineArgs();
-            for (int i = 0; i < args.Length - 1; i++)
-            {
-                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
-                {
-                    string p = args[i + 1];
-                    string dir = Path.GetDirectoryName(p);
-                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                    return p;
-                }
-            }
-            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
-            string logsDir = Path.Combine(projectRoot, "Logs");
-            Directory.CreateDirectory(logsDir);
-            return Path.Combine(logsDir, defaultFileName);
         }
 
         [MenuItem("ForgeTax/Run P0-1 Save Round-Trip Reflection Probe")]
