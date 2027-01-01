@@ -2382,7 +2382,7 @@ namespace ForgeTax.Core
 
         public string SaveToJson()
         {
-            var sb = new StringBuilder(2048);
+            var sb = new StringBuilder(4096);
             var ic = CultureInfo.InvariantCulture;
             sb.Append('{');
             sb.Append("\"day\":").Append(State.Day);
@@ -2393,140 +2393,105 @@ namespace ForgeTax.Core
             sb.Append(",\"selectedSwordId\":").Append(State.SelectedSwordId);
             sb.Append(",\"vendingSwordCoins\":").Append(State.VendingSwordCoins);
             sb.Append(",\"rerollsToday\":").Append(State.RerollsToday);
+            sb.Append(",\"adRerollUsedToday\":").Append(State.AdRerollUsedToday ? "true" : "false");
+            sb.Append(",\"adRescueUsedToday\":").Append(State.AdRescueUsedToday ? "true" : "false");
+            sb.Append(",\"adRageForgiveUsedInRun\":").Append(State.AdRageForgiveUsedInRun ? "true" : "false");
             sb.Append(",\"chaliceTributeToday\":").Append(State.ChaliceTributeToday);
             sb.Append(",\"giantSpineCharge\":").Append(State.GiantSpineCharge);
             sb.Append(",\"giantSpineShields\":").Append(State.GiantSpineShields);
             sb.Append(",\"wireSheathUsedToday\":").Append(State.WireSheathUsedToday ? "true" : "false");
             sb.Append(",\"twinCountToday\":").Append(State.TwinCountToday);
+            sb.Append(",\"wornVoucherRerollsLeft\":").Append(State.WornVoucherRerollsLeft);
+            sb.Append(",\"collectorsHookUsedToday\":").Append(State.CollectorsHookUsedToday);
+            sb.Append(",\"extraSwordsTomorrow\":").Append(State.ExtraSwordsTomorrow);
+            sb.Append(",\"undertakerLedgerExtra\":").Append(State.UndertakerLedgerExtra);
+            sb.Append(",\"dragonsPardonUsed\":").Append(State.DragonsPardonUsed ? "true" : "false");
+            sb.Append(",\"ossuaryTicketDamage\":").Append(State.OssuaryTicketDamage);
+            sb.Append(",\"ossuaryTicketMaintain\":").Append(State.OssuaryTicketMaintain);
+            sb.Append(",\"ossuaryTicketSuccess\":").Append(State.OssuaryTicketSuccess);
+            sb.Append(",\"ossuaryTicketGreat\":").Append(State.OssuaryTicketGreat);
+            sb.Append(",\"fateKnifeRemoved\":").Append(State.FateKnifeRemoved);
+            sb.Append(",\"merchantExtraOffers\":").Append(State.MerchantExtraOffers);
+            sb.Append(",\"extraRelicSlots\":").Append(State.ExtraRelicSlots);
+            sb.Append(",\"ghostTicketBought\":").Append(State.GhostTicketBoughtThisVisit ? "true" : "false");
+            sb.Append(",\"royalChangeCredit\":"); AppendDouble(sb, State.RoyalChangeCredit, ic);
+            sb.Append(",\"taxTallyCredits\":").Append(State.TaxTallyCredits);
+            sb.Append(",\"chrysalisDaysLeft\":").Append(State.ChrysalisDaysLeft);
+            sb.Append(",\"twoFacedAltarBreak\":").Append(State.TwoFacedAltarBreak ? "true" : "false");
+            sb.Append(",\"pendingTwoFacedForce\":").Append(State.PendingTwoFacedForce ? "true" : "false");
+            sb.Append(",\"crystalBallCharges\":").Append(State.CrystalBallCharges);
+            sb.Append(",\"crystalBallReveal\":").Append(State.CrystalBallReveal);
+            sb.Append(",\"crystalBallSig\":"); AppendJsonString(sb, State.CrystalBallSig ?? "");
+            sb.Append(",\"crystalBallSwordId\":").Append(State.CrystalBallSwordId);
+            sb.Append(",\"splitTwinMirrorCount\":").Append(State.SplitTwinMirrorCount);
+            sb.Append(",\"lastRelicValueBonus\":"); AppendDouble(sb, State.LastRelicValueBonus, ic);
             sb.Append(",\"smithWillLeft\":").Append(State.SmithWillLeft);
             sb.Append(",\"pendingInheritLevel\":").Append(State.PendingInheritLevel);
+            sb.Append(",\"pendingInheritPips\":").Append(State.PendingInheritPips);
+            sb.Append(",\"pendingDawnBreakLevels\":").Append(State.PendingDawnBreakLevels);
+            sb.Append(",\"pendingHungryMolar\":").Append(State.PendingHungryMolar ? "true" : "false");
+            sb.Append(",\"twinMoldUsedToday\":").Append(State.TwinMoldUsedToday ? "true" : "false");
+            sb.Append(",\"mirrorAnvilUsedRun\":").Append(State.MirrorAnvilUsedRun ? "true" : "false");
             sb.Append(",\"dragonDefeated\":").Append(State.DragonDefeated ? "true" : "false");
             sb.Append(",\"endlessMode\":").Append(State.EndlessMode ? "true" : "false");
             sb.Append(",\"gameOver\":").Append(State.GameOver ? "true" : "false");
-            sb.Append(",\"adRageForgiveUsedInRun\":").Append(State.AdRageForgiveUsedInRun ? "true" : "false");
 
-            sb.Append(",\"relics\":[");
-            for (int i = 0; i < State.Relics.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                AppendJsonString(sb, State.Relics[i]);
-            }
-            sb.Append(']');
+            sb.Append(",\"relics\":");
+            AppendStringList(sb, State.Relics);
 
-            sb.Append(",\"starterRelics\":[");
-            for (int i = 0; i < State.StarterRelicChoices.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                AppendJsonString(sb, State.StarterRelicChoices[i]);
-            }
-            sb.Append(']');
+            sb.Append(",\"starterRelics\":");
+            AppendStringList(sb, State.StarterRelicChoices);
 
             sb.Append(",\"shopRelics\":[");
-            for (int i = 0; i < State.ShopRelics.Count; i++)
+            if (State.ShopRelics != null)
             {
-                if (i > 0) sb.Append(',');
-                sb.Append("{\"id\":");
-                AppendJsonString(sb, State.ShopRelics[i].RelicId);
-                sb.Append(",\"bought\":").Append(State.ShopRelics[i].Bought ? "true" : "false");
-                sb.Append(",\"fate\":").Append(State.ShopRelics[i].DisplayedFateOutcome).Append('}');
+                for (int i = 0; i < State.ShopRelics.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    var slot = State.ShopRelics[i];
+                    sb.Append("{\"id\":");
+                    AppendJsonString(sb, slot != null ? slot.RelicId : "");
+                    sb.Append(",\"bought\":").Append(slot != null && slot.Bought ? "true" : "false");
+                    sb.Append(",\"fate\":").Append(slot != null ? slot.DisplayedFateOutcome : 0).Append('}');
+                }
             }
             sb.Append(']');
 
             sb.Append(",\"swords\":[");
-            for (int i = 0; i < State.Swords.Count; i++)
+            if (State.Swords != null)
             {
-                if (i > 0) sb.Append(',');
-                var s = State.Swords[i];
-                sb.Append('{');
-                sb.Append("\"id\":").Append(s.Id);
-                sb.Append(",\"level\":").Append(s.Level);
-                sb.Append(",\"baseValue\":").Append(s.BaseValue);
-                sb.Append(",\"greatMult\":").Append(s.GreatMult.ToString("R", ic));
-                sb.Append(",\"strikes\":").Append(s.Strikes);
-                sb.Append(",\"preheated\":").Append(s.Preheated ? "true" : "false");
-                sb.Append(",\"preheatLeft\":").Append(s.PreheatLeft);
-                sb.Append(",\"frenzyPips\":").Append(s.FrenzyPips);
-                sb.Append(",\"damageStacks\":").Append(s.DamageStacks);
-                sb.Append(",\"painBuff\":").Append((s.StoredGreatLevels > 0) ? "true" : "false");
-                sb.Append(",\"unyieldingUsed\":").Append(s.UnyieldingUsed ? "true" : "false");
-                sb.Append(",\"peakValue\":").Append(s.PeakValue);
-                sb.Append(",\"peakLevel\":").Append(s.PeakLevel);
-                sb.Append(",\"source\":").Append((int)s.Source);
-                sb.Append(",\"lane\":").Append((int)s.Lane);
-                sb.Append(",\"familyBranch\":").Append(s.FamilyBranch);
-                sb.Append(",\"family\":").Append((int)s.Family);
-                sb.Append(",\"onAltar\":").Append(s.OnAltar ? "true" : "false");
-                sb.Append(",\"inherited\":").Append(s.Inherited ? "true" : "false");
-                sb.Append(",\"dopamineStacks\":").Append(s.DopamineStacks);
-                sb.Append(",\"dawnInheritBreakLevels\":").Append(s.DawnInheritBreakLevels);
-                sb.Append('}');
-            }
-            sb.Append(']');
-
-            sb.Append(",\"items\":{");
-            bool firstItem = true;
-            foreach (var kv in State.Items)
-            {
-                if (!firstItem) sb.Append(',');
-                firstItem = false;
-                AppendJsonString(sb, kv.Key);
-                sb.Append(':').Append(kv.Value);
-            }
-            sb.Append('}');
-
-            sb.Append(",\"dragonsPardonUsed\":").Append(State.DragonsPardonUsed ? "true" : "false");
-            sb.Append(",\"extraRelicSlots\":").Append(State.ExtraRelicSlots);
-            sb.Append(",\"crystalBallCharges\":").Append(State.CrystalBallCharges);
-            sb.Append(",\"crystalBallReveal\":").Append(State.CrystalBallReveal);
-            sb.Append(",\"crystalBallSig\":");
-            AppendJsonString(sb, State.CrystalBallSig ?? "");
-            sb.Append(",\"crystalBallSwordId\":").Append(State.CrystalBallSwordId);
-            sb.Append(",\"frenziesEntered\":").Append(State.Stats.FrenziesEntered);
-            sb.Append(",\"endlessTributesMet\":").Append(State.Stats.EndlessTributesMet);
-            sb.Append(",\"ghostActive\":").Append(State.GhostMerchant.Active ? "true" : "false");
-            sb.Append(",\"ghostDisplaySlots\":").Append(State.GhostMerchant.DisplaySlots);
-            sb.Append(",\"ghostTicketBought\":").Append(State.GhostTicketBoughtThisVisit ? "true" : "false");
-            sb.Append(",\"ghostStock\":{");
-            bool firstGhost = true;
-            foreach (var kv in State.GhostMerchant.Stock)
-            {
-                if (!firstGhost) sb.Append(',');
-                firstGhost = false;
-                AppendJsonString(sb, kv.Key);
-                sb.Append(':').Append(kv.Value);
-            }
-            sb.Append('}');
-            sb.Append(",\"ghostOffers\":[");
-            for (int gi = 0; gi < State.GhostMerchant.Offers.Count; gi++)
-            {
-                if (gi > 0) sb.Append(',');
-                AppendJsonString(sb, State.GhostMerchant.Offers[gi]);
-            }
-            sb.Append(']');
-
-            sb.Append(",\"shopSeenToday\":{");
-            if (State.ShopSeenToday != null)
-            {
-                bool firstSeen = true;
-                foreach (var kv in State.ShopSeenToday)
+                for (int i = 0; i < State.Swords.Count; i++)
                 {
-                    if (!firstSeen) sb.Append(',');
-                    firstSeen = false;
-                    AppendJsonString(sb, kv.Key);
-                    sb.Append(':').Append(kv.Value);
+                    if (i > 0) sb.Append(',');
+                    AppendSwordJson(sb, State.Swords[i], ic);
                 }
             }
-            sb.Append('}');
-
-            sb.Append(",\"unlockedRelics\":[");
-            for (int ui = 0; ui < State.UnlockedRelics.Count; ui++)
-            {
-                if (ui > 0) sb.Append(',');
-                AppendJsonString(sb, State.UnlockedRelics[ui]);
-            }
             sb.Append(']');
 
-            var boss = State.Boss;
+            sb.Append(",\"items\":");
+            AppendStringIntDict(sb, State.Items);
+
+            sb.Append(",\"stats\":");
+            AppendRunStatsJson(sb, State.Stats);
+
+            sb.Append(",\"frenzy\":");
+            AppendFrenzyJson(sb, State.Frenzy, ic);
+
+            var gm = State.GhostMerchant ?? new GhostMerchantState();
+            sb.Append(",\"ghostActive\":").Append(gm.Active ? "true" : "false");
+            sb.Append(",\"ghostDisplaySlots\":").Append(gm.DisplaySlots);
+            sb.Append(",\"ghostStock\":");
+            AppendStringIntDict(sb, gm.Stock);
+            sb.Append(",\"ghostOffers\":");
+            AppendStringList(sb, gm.Offers);
+
+            sb.Append(",\"shopSeenToday\":");
+            AppendStringIntDict(sb, State.ShopSeenToday);
+
+            sb.Append(",\"unlockedRelics\":");
+            AppendStringList(sb, State.UnlockedRelics);
+
+            var boss = State.Boss ?? new DragonBossState();
             sb.Append(",\"boss\":{");
             sb.Append("\"active\":").Append(boss.Active ? "true" : "false");
             sb.Append(",\"victory\":").Append(boss.Victory ? "true" : "false");
@@ -2536,16 +2501,311 @@ namespace ForgeTax.Core
             sb.Append(",\"playerHp\":").Append(boss.PlayerHp);
             sb.Append(",\"playerMaxHp\":").Append(boss.PlayerMaxHp);
             sb.Append(",\"shield\":").Append(boss.Shield);
-            sb.Append(",\"dragonAtkTimer\":").Append(boss.DragonAtkTimer.ToString("R", ic));
-            sb.Append(",\"timeLeft\":").Append(boss.TimeLeft.ToString("R", ic));
+            sb.Append(",\"dragonAtkTimer\":"); AppendFloat(sb, boss.DragonAtkTimer, ic);
+            sb.Append(",\"timeLeft\":"); AppendFloat(sb, boss.TimeLeft, ic);
             sb.Append(",\"swordId\":").Append(boss.SwordId);
-            sb.Append(",\"ultCooldown\":").Append(boss.UltCooldown.ToString("R", ic));
+            sb.Append(",\"ultCooldown\":"); AppendFloat(sb, boss.UltCooldown, ic);
             sb.Append(",\"slashes\":").Append(boss.Slashes);
             sb.Append(",\"totalDamage\":").Append(boss.TotalDamage);
             sb.Append('}');
 
+            if (State.PendingShatter != null)
+            {
+                sb.Append(",\"pendingShatter\":");
+                AppendPendingShatterJson(sb, State.PendingShatter);
+            }
+            else
+            {
+                sb.Append(",\"pendingShatter\":null");
+            }
+
+            if (State.PrevStrikeSnapshot != null)
+            {
+                sb.Append(",\"prevStrikeSnapshot\":");
+                AppendStrikeSnapshotJson(sb, State.PrevStrikeSnapshot, ic);
+            }
+            else
+            {
+                sb.Append(",\"prevStrikeSnapshot\":null");
+            }
+
             sb.Append('}');
             return sb.ToString();
+        }
+
+        private static void AppendSwordJson(StringBuilder sb, Sword s, CultureInfo ic)
+        {
+            if (s == null) { sb.Append("null"); return; }
+            sb.Append('{');
+            sb.Append("\"id\":").Append(s.Id);
+            sb.Append(",\"level\":").Append(s.Level);
+            sb.Append(",\"peakLevel\":").Append(s.PeakLevel);
+            sb.Append(",\"baseValue\":").Append(s.BaseValue);
+            sb.Append(",\"flatBonusValue\":"); AppendDouble(sb, s.FlatBonusValue, ic);
+            sb.Append(",\"greatMult\":"); AppendDouble(sb, s.GreatMult, ic);
+            sb.Append(",\"valueMult\":"); AppendDouble(sb, s.ValueMult, ic);
+            sb.Append(",\"strikes\":").Append(s.Strikes);
+            sb.Append(",\"preheated\":").Append(s.Preheated ? "true" : "false");
+            sb.Append(",\"preheatLeft\":").Append(s.PreheatLeft);
+            sb.Append(",\"frenzyPips\":").Append(s.FrenzyPips);
+            sb.Append(",\"damageStacks\":").Append(s.DamageStacks);
+            sb.Append(",\"storedGreatLevels\":").Append(s.StoredGreatLevels);
+            sb.Append(",\"consecutiveSuccesses\":").Append(s.ConsecutiveSuccesses);
+            sb.Append(",\"phoenixAshUsed\":").Append(s.PhoenixAshUsed ? "true" : "false");
+            sb.Append(",\"unyieldingUsed\":").Append(s.UnyieldingUsed ? "true" : "false");
+            sb.Append(",\"hungryMolarBuff\":").Append(s.HungryMolarBuff ? "true" : "false");
+            sb.Append(",\"blindDieGreatBoost\":").Append(s.BlindDieGreatBoost ? "true" : "false");
+            sb.Append(",\"closedThirdEyeBoost\":").Append(s.ClosedThirdEyeBoost ? "true" : "false");
+            sb.Append(",\"heavyPaperweightBoost\":").Append(s.HeavyPaperweightBoost ? "true" : "false");
+            sb.Append(",\"scorchedStacks\":").Append(s.ScorchedStacks);
+            sb.Append(",\"consecutiveGreats\":").Append(s.ConsecutiveGreats);
+            sb.Append(",\"consecutiveHolds\":").Append(s.ConsecutiveHolds);
+            sb.Append(",\"consecutiveSame\":").Append(s.ConsecutiveSame);
+            sb.Append(",\"lastOutcome\":").Append((int)s.LastOutcome);
+            sb.Append(",\"littleWindBellStored\":").Append(s.LittleWindBellStored);
+            sb.Append(",\"sealingStoneHoldCount\":").Append(s.SealingStoneHoldCount);
+            sb.Append(",\"bronzeCogSuccesses\":").Append(s.BronzeCogSuccesses);
+            sb.Append(",\"ceaselessSuccesses\":").Append(s.CeaselessSuccesses);
+            sb.Append(",\"eternalSeedHolds\":").Append(s.EternalSeedHolds);
+            sb.Append(",\"eternalSeedShields\":").Append(s.EternalSeedShields);
+            sb.Append(",\"firstStrikeDone\":").Append(s.FirstStrikeDone ? "true" : "false");
+            sb.Append(",\"boundIdolTriggered\":").Append(s.BoundIdolTriggered ? "true" : "false");
+            sb.Append(",\"dopamineStacks\":").Append(s.DopamineStacks);
+            sb.Append(",\"dawnInheritBreakLevels\":").Append(s.DawnInheritBreakLevels);
+            sb.Append(",\"boundIdolMask\":").Append(s.BoundIdolMask);
+            sb.Append(",\"strikesResolved\":").Append(s.StrikesResolved);
+            sb.Append(",\"skipNextEternalSeedHold\":").Append(s.SkipNextEternalSeedHold ? "true" : "false");
+            sb.Append(",\"echoPending\":").Append(s.EchoPending);
+            sb.Append(",\"peakValue\":").Append(s.PeakValue);
+            sb.Append(",\"onAltar\":").Append(s.OnAltar ? "true" : "false");
+            sb.Append(",\"inherited\":").Append(s.Inherited ? "true" : "false");
+            sb.Append(",\"source\":").Append((int)s.Source);
+            sb.Append(",\"lane\":").Append((int)s.Lane);
+            sb.Append(",\"familyBranch\":").Append(s.FamilyBranch);
+            sb.Append(",\"family\":").Append((int)s.Family);
+            sb.Append('}');
+        }
+
+        private static Sword ParseSwordJson(Dictionary<string, object> d)
+        {
+            int level = GetInt(d, "level", 0);
+            int storedGreatLevels = d.ContainsKey("storedGreatLevels")
+                ? GetInt(d, "storedGreatLevels", 0)
+                : (GetBool(d, "painBuff", false) ? 1 : 0);
+
+            return new Sword
+            {
+                Id = GetInt(d, "id", 1),
+                Level = level,
+                PeakLevel = GetInt(d, "peakLevel", level),
+                BaseValue = GetInt(d, "baseValue", ForgeData.BaseSwordValue),
+                FlatBonusValue = GetDouble(d, "flatBonusValue", 0.0),
+                GreatMult = GetDouble(d, "greatMult", 1.0),
+                ValueMult = GetDouble(d, "valueMult", 1.0),
+                Strikes = GetInt(d, "strikes", 0),
+                Preheated = GetBool(d, "preheated", false),
+                PreheatLeft = GetInt(d, "preheatLeft", 0),
+                FrenzyPips = GetInt(d, "frenzyPips", 0),
+                DamageStacks = GetInt(d, "damageStacks", 0),
+                StoredGreatLevels = storedGreatLevels,
+                ConsecutiveSuccesses = GetInt(d, "consecutiveSuccesses", 0),
+                PhoenixAshUsed = GetBool(d, "phoenixAshUsed", false),
+                UnyieldingUsed = GetBool(d, "unyieldingUsed", false),
+                HungryMolarBuff = GetBool(d, "hungryMolarBuff", false),
+                BlindDieGreatBoost = GetBool(d, "blindDieGreatBoost", false),
+                ClosedThirdEyeBoost = GetBool(d, "closedThirdEyeBoost", false),
+                HeavyPaperweightBoost = GetBool(d, "heavyPaperweightBoost", false),
+                ScorchedStacks = GetInt(d, "scorchedStacks", 0),
+                ConsecutiveGreats = GetInt(d, "consecutiveGreats", 0),
+                ConsecutiveHolds = GetInt(d, "consecutiveHolds", 0),
+                ConsecutiveSame = GetInt(d, "consecutiveSame", 0),
+                LastOutcome = (StrikeOutcome)GetInt(d, "lastOutcome", (int)StrikeOutcome.Maintain),
+                LittleWindBellStored = GetInt(d, "littleWindBellStored", 0),
+                SealingStoneHoldCount = GetInt(d, "sealingStoneHoldCount", 0),
+                BronzeCogSuccesses = GetInt(d, "bronzeCogSuccesses", 0),
+                CeaselessSuccesses = GetInt(d, "ceaselessSuccesses", 0),
+                EternalSeedHolds = GetInt(d, "eternalSeedHolds", 0),
+                EternalSeedShields = GetInt(d, "eternalSeedShields", 0),
+                FirstStrikeDone = GetBool(d, "firstStrikeDone", false),
+                BoundIdolTriggered = GetBool(d, "boundIdolTriggered", false),
+                DopamineStacks = GetInt(d, "dopamineStacks", 0),
+                DawnInheritBreakLevels = GetInt(d, "dawnInheritBreakLevels", 0),
+                BoundIdolMask = GetInt(d, "boundIdolMask", 0),
+                StrikesResolved = GetInt(d, "strikesResolved", 0),
+                SkipNextEternalSeedHold = GetBool(d, "skipNextEternalSeedHold", false),
+                EchoPending = GetInt(d, "echoPending", 0),
+                PeakValue = GetLong(d, "peakValue", ForgeData.BaseSwordValue),
+                OnAltar = GetBool(d, "onAltar", false),
+                Inherited = GetBool(d, "inherited", false),
+                Source = (SwordSource)GetInt(d, "source", (int)SwordSource.Delivered),
+                Lane = (DeliveryLane)GetInt(d, "lane", (int)DeliveryLane.CitadelHoly),
+                FamilyBranch = GetInt(d, "familyBranch", 0),
+                Family = (SwordFamily)GetInt(d, "family", (int)SwordFamily.Basic)
+            };
+        }
+
+        private static void AppendFrenzyJson(StringBuilder sb, FrenzyState f, CultureInfo ic)
+        {
+            if (f == null) f = new FrenzyState();
+            sb.Append('{');
+            sb.Append("\"active\":").Append(f.Active ? "true" : "false");
+            sb.Append(",\"swordId\":").Append(f.SwordId);
+            sb.Append(",\"timeLeft\":"); AppendFloat(sb, f.TimeLeft, ic);
+            sb.Append(",\"duration\":"); AppendFloat(sb, f.Duration, ic);
+            sb.Append(",\"tookDamage\":").Append(f.TookDamage ? "true" : "false");
+            sb.Append(",\"strikesInFrenzy\":").Append(f.StrikesInFrenzy);
+            sb.Append('}');
+        }
+
+        private static FrenzyState ParseFrenzyJson(Dictionary<string, object> d)
+        {
+            return new FrenzyState
+            {
+                Active = GetBool(d, "active", false),
+                SwordId = GetInt(d, "swordId", 0),
+                TimeLeft = (float)GetDouble(d, "timeLeft", 0.0),
+                Duration = (float)GetDouble(d, "duration", 0.0),
+                TookDamage = GetBool(d, "tookDamage", false),
+                StrikesInFrenzy = GetInt(d, "strikesInFrenzy", 0)
+            };
+        }
+
+        private static void AppendPendingShatterJson(StringBuilder sb, PendingShatterState ps)
+        {
+            sb.Append('{');
+            sb.Append("\"swordId\":").Append(ps.SwordId);
+            sb.Append(",\"level\":").Append(ps.Level);
+            sb.Append(",\"peakValue\":").Append(ps.PeakValue);
+            sb.Append(",\"inFrenzy\":").Append(ps.InFrenzy ? "true" : "false");
+            sb.Append('}');
+        }
+
+        private static PendingShatterState ParsePendingShatterJson(Dictionary<string, object> d)
+        {
+            return new PendingShatterState
+            {
+                SwordId = GetInt(d, "swordId", 0),
+                Level = GetInt(d, "level", 0),
+                PeakValue = GetLong(d, "peakValue", 0),
+                InFrenzy = GetBool(d, "inFrenzy", false)
+            };
+        }
+
+        private static void AppendStrikeSnapshotJson(StringBuilder sb, StrikeSnapshot snap, CultureInfo ic)
+        {
+            sb.Append('{');
+            sb.Append("\"swords\":[");
+            if (snap.Swords != null)
+            {
+                for (int i = 0; i < snap.Swords.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    AppendSwordJson(sb, snap.Swords[i], ic);
+                }
+            }
+            sb.Append(']');
+            sb.Append(",\"selectedSwordId\":").Append(snap.SelectedSwordId);
+            sb.Append(",\"gold\":").Append(snap.Gold);
+            sb.Append(",\"chaliceTributeToday\":").Append(snap.ChaliceTributeToday);
+            sb.Append(",\"giantSpineCharge\":").Append(snap.GiantSpineCharge);
+            sb.Append(",\"giantSpineShields\":").Append(snap.GiantSpineShields);
+            sb.Append(",\"wireSheathUsedToday\":").Append(snap.WireSheathUsedToday ? "true" : "false");
+            sb.Append(",\"twinCountToday\":").Append(snap.TwinCountToday);
+            sb.Append(",\"pendingInheritLevel\":").Append(snap.PendingInheritLevel);
+            sb.Append(",\"pendingInheritPips\":").Append(snap.PendingInheritPips);
+            sb.Append(",\"pendingDawnBreakLevels\":").Append(snap.PendingDawnBreakLevels);
+            sb.Append(",\"pendingHungryMolar\":").Append(snap.PendingHungryMolar ? "true" : "false");
+            sb.Append(",\"frenzy\":");
+            AppendFrenzyJson(sb, snap.Frenzy, ic);
+            sb.Append('}');
+        }
+
+        private static StrikeSnapshot ParseStrikeSnapshotJson(Dictionary<string, object> d)
+        {
+            var snap = new StrikeSnapshot
+            {
+                SelectedSwordId = GetInt(d, "selectedSwordId", 0),
+                Gold = GetLong(d, "gold", 0),
+                ChaliceTributeToday = GetLong(d, "chaliceTributeToday", 0),
+                GiantSpineCharge = GetInt(d, "giantSpineCharge", 0),
+                GiantSpineShields = GetInt(d, "giantSpineShields", 0),
+                WireSheathUsedToday = GetBool(d, "wireSheathUsedToday", false),
+                TwinCountToday = GetInt(d, "twinCountToday", 0),
+                PendingInheritLevel = GetInt(d, "pendingInheritLevel", 0),
+                PendingInheritPips = GetInt(d, "pendingInheritPips", 0),
+                PendingDawnBreakLevels = GetInt(d, "pendingDawnBreakLevels", 0),
+                PendingHungryMolar = GetBool(d, "pendingHungryMolar", false)
+            };
+            if (d.TryGetValue("swords", out var swObj) && swObj is List<object> swList)
+            {
+                foreach (var o in swList)
+                {
+                    if (o is Dictionary<string, object> sd) snap.Swords.Add(ParseSwordJson(sd));
+                }
+            }
+            if (d.TryGetValue("frenzy", out var fObj) && fObj is Dictionary<string, object> fDict)
+            {
+                snap.Frenzy = ParseFrenzyJson(fDict);
+            }
+            return snap;
+        }
+
+        private static void AppendRunStatsJson(StringBuilder sb, RunStats st)
+        {
+            if (st == null) st = new RunStats();
+            sb.Append('{');
+            sb.Append("\"totalStrikes\":").Append(st.TotalStrikes);
+            sb.Append(",\"totalGreat\":").Append(st.TotalGreat);
+            sb.Append(",\"totalShatters\":").Append(st.TotalShatters);
+            sb.Append(",\"maxSwordLevel\":").Append(st.MaxSwordLevel);
+            sb.Append(",\"maxSwordValue\":").Append(st.MaxSwordValue);
+            sb.Append(",\"tributesMet\":").Append(st.TributesMet);
+            sb.Append(",\"frenziesEntered\":").Append(st.FrenziesEntered);
+            sb.Append(",\"endlessTributesMet\":").Append(st.EndlessTributesMet);
+            sb.Append('}');
+        }
+
+        private static void AppendStringList(StringBuilder sb, List<string> list)
+        {
+            sb.Append('[');
+            if (list != null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    AppendJsonString(sb, list[i]);
+                }
+            }
+            sb.Append(']');
+        }
+
+        private static void AppendStringIntDict(StringBuilder sb, Dictionary<string, int> dict)
+        {
+            sb.Append('{');
+            if (dict != null)
+            {
+                bool first = true;
+                foreach (var kv in dict)
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    AppendJsonString(sb, kv.Key);
+                    sb.Append(':').Append(kv.Value);
+                }
+            }
+            sb.Append('}');
+        }
+
+        private static void AppendDouble(StringBuilder sb, double v, CultureInfo ic)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v)) sb.Append('0');
+            else sb.Append(v.ToString("G17", ic));
+        }
+
+        private static void AppendFloat(StringBuilder sb, float v, CultureInfo ic)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v)) sb.Append('0');
+            else sb.Append(v.ToString("G9", ic));
         }
 
         public bool LoadFromJson(string json)
@@ -2566,18 +2826,51 @@ namespace ForgeTax.Core
                     SelectedSwordId = GetInt(root, "selectedSwordId", 0),
                     VendingSwordCoins = GetInt(root, "vendingSwordCoins", 0),
                     RerollsToday = GetInt(root, "rerollsToday", 0),
+                    AdRerollUsedToday = GetBool(root, "adRerollUsedToday", false),
+                    AdRescueUsedToday = GetBool(root, "adRescueUsedToday", false),
+                    AdRageForgiveUsedInRun = GetBool(root, "adRageForgiveUsedInRun", false),
                     ChaliceTributeToday = GetLong(root, "chaliceTributeToday", 0),
                     GiantSpineCharge = GetInt(root, "giantSpineCharge", 0),
                     GiantSpineShields = GetInt(root, "giantSpineShields", 0),
                     WireSheathUsedToday = GetBool(root, "wireSheathUsedToday", false),
                     TwinCountToday = GetInt(root, "twinCountToday", 0),
+                    WornVoucherRerollsLeft = GetInt(root, "wornVoucherRerollsLeft", 0),
+                    CollectorsHookUsedToday = GetInt(root, "collectorsHookUsedToday", 0),
+                    ExtraSwordsTomorrow = GetInt(root, "extraSwordsTomorrow", 0),
+                    UndertakerLedgerExtra = GetInt(root, "undertakerLedgerExtra", 0),
+                    DragonsPardonUsed = GetBool(root, "dragonsPardonUsed", false),
+                    OssuaryTicketDamage = GetInt(root, "ossuaryTicketDamage", 0),
+                    OssuaryTicketMaintain = GetInt(root, "ossuaryTicketMaintain", 0),
+                    OssuaryTicketSuccess = GetInt(root, "ossuaryTicketSuccess", 0),
+                    OssuaryTicketGreat = GetInt(root, "ossuaryTicketGreat", 0),
+                    FateKnifeRemoved = GetInt(root, "fateKnifeRemoved", 0),
+                    MerchantExtraOffers = GetInt(root, "merchantExtraOffers", 0),
+                    ExtraRelicSlots = GetInt(root, "extraRelicSlots", 0),
+                    GhostTicketBoughtThisVisit = GetBool(root, "ghostTicketBought", false),
+                    RoyalChangeCredit = GetDouble(root, "royalChangeCredit", 0.0),
+                    TaxTallyCredits = GetInt(root, "taxTallyCredits", 0),
+                    ChrysalisDaysLeft = GetInt(root, "chrysalisDaysLeft", 0),
+                    TwoFacedAltarBreak = GetBool(root, "twoFacedAltarBreak", false),
+                    PendingTwoFacedForce = GetBool(root, "pendingTwoFacedForce", false),
+                    CrystalBallCharges = GetInt(root, "crystalBallCharges", 0),
+                    CrystalBallReveal = GetInt(root, "crystalBallReveal", -1),
+                    CrystalBallSwordId = GetInt(root, "crystalBallSwordId", 0),
+                    SplitTwinMirrorCount = GetInt(root, "splitTwinMirrorCount", 0),
+                    LastRelicValueBonus = GetDouble(root, "lastRelicValueBonus", 0.0),
                     SmithWillLeft = GetInt(root, "smithWillLeft", 2),
                     PendingInheritLevel = GetInt(root, "pendingInheritLevel", 0),
+                    PendingInheritPips = GetInt(root, "pendingInheritPips", 0),
+                    PendingDawnBreakLevels = GetInt(root, "pendingDawnBreakLevels", 0),
+                    PendingHungryMolar = GetBool(root, "pendingHungryMolar", false),
+                    TwinMoldUsedToday = GetBool(root, "twinMoldUsedToday", false),
+                    MirrorAnvilUsedRun = GetBool(root, "mirrorAnvilUsedRun", false),
                     DragonDefeated = GetBool(root, "dragonDefeated", false),
                     EndlessMode = GetBool(root, "endlessMode", false),
-                    GameOver = GetBool(root, "gameOver", false),
-                    AdRageForgiveUsedInRun = GetBool(root, "adRageForgiveUsedInRun", false)
+                    GameOver = GetBool(root, "gameOver", false)
                 };
+
+                if (root.TryGetValue("crystalBallSig", out var cbsObj) && cbsObj is string cbs)
+                    s.CrystalBallSig = string.IsNullOrEmpty(cbs) ? null : cbs;
 
                 if (root.TryGetValue("relics", out var rObj) && rObj is List<object> rList)
                 {
@@ -2609,30 +2902,7 @@ namespace ForgeTax.Core
                     {
                         if (o is Dictionary<string, object> d)
                         {
-                            s.Swords.Add(new Sword
-                            {
-                                Id = GetInt(d, "id", 1),
-                                Level = GetInt(d, "level", 0),
-                                BaseValue = GetInt(d, "baseValue", ForgeData.BaseSwordValue),
-                                GreatMult = GetDouble(d, "greatMult", 1.0),
-                                Strikes = GetInt(d, "strikes", 0),
-                                Preheated = GetBool(d, "preheated", false),
-                                PreheatLeft = GetInt(d, "preheatLeft", 0),
-                                FrenzyPips = GetInt(d, "frenzyPips", 0),
-                                DamageStacks = GetInt(d, "damageStacks", 0),
-                                StoredGreatLevels = GetInt(d, "storedGreatLevels", 0),
-                                UnyieldingUsed = GetBool(d, "unyieldingUsed", false),
-                                PeakValue = GetLong(d, "peakValue", ForgeData.BaseSwordValue),
-                                PeakLevel = GetInt(d, "peakLevel", GetInt(d, "level", 0)),
-                                Source = (SwordSource)GetInt(d, "source", 0),
-                                Lane = (DeliveryLane)GetInt(d, "lane", 0),
-                                FamilyBranch = GetInt(d, "familyBranch", 0),
-                                Family = (SwordFamily)GetInt(d, "family", 0),
-                                OnAltar = GetBool(d, "onAltar", false),
-                                Inherited = GetBool(d, "inherited", false),
-                                DopamineStacks = GetInt(d, "dopamineStacks", 0),
-                                DawnInheritBreakLevels = GetInt(d, "dawnInheritBreakLevels", 0)
-                            });
+                            s.Swords.Add(ParseSwordJson(d));
                         }
                     }
                 }
@@ -2641,18 +2911,30 @@ namespace ForgeTax.Core
                     foreach (var kv in itDict) s.Items[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
                 }
 
-                s.DragonsPardonUsed = GetBool(root, "dragonsPardonUsed", false);
-                s.ExtraRelicSlots = GetInt(root, "extraRelicSlots", 0);
-                s.CrystalBallCharges = GetInt(root, "crystalBallCharges", 0);
-                s.CrystalBallReveal = GetInt(root, "crystalBallReveal", -1);
-                if (root.TryGetValue("crystalBallSig", out var cbsObj) && cbsObj is string cbs)
-                    s.CrystalBallSig = string.IsNullOrEmpty(cbs) ? null : cbs;
-                s.CrystalBallSwordId = GetInt(root, "crystalBallSwordId", 0);
-                s.Stats.FrenziesEntered = GetInt(root, "frenziesEntered", 0);
-                s.Stats.EndlessTributesMet = GetInt(root, "endlessTributesMet", 0);
+                if (root.TryGetValue("stats", out var statsObj) && statsObj is Dictionary<string, object> stDict)
+                {
+                    s.Stats.TotalStrikes = GetInt(stDict, "totalStrikes", 0);
+                    s.Stats.TotalGreat = GetInt(stDict, "totalGreat", 0);
+                    s.Stats.TotalShatters = GetInt(stDict, "totalShatters", 0);
+                    s.Stats.MaxSwordLevel = GetInt(stDict, "maxSwordLevel", 0);
+                    s.Stats.MaxSwordValue = GetLong(stDict, "maxSwordValue", 0);
+                    s.Stats.TributesMet = GetInt(stDict, "tributesMet", 0);
+                    s.Stats.FrenziesEntered = GetInt(stDict, "frenziesEntered", GetInt(root, "frenziesEntered", 0));
+                    s.Stats.EndlessTributesMet = GetInt(stDict, "endlessTributesMet", GetInt(root, "endlessTributesMet", 0));
+                }
+                else
+                {
+                    s.Stats.FrenziesEntered = GetInt(root, "frenziesEntered", 0);
+                    s.Stats.EndlessTributesMet = GetInt(root, "endlessTributesMet", 0);
+                }
+
+                if (root.TryGetValue("frenzy", out var frObj) && frObj is Dictionary<string, object> frDict)
+                {
+                    s.Frenzy = ParseFrenzyJson(frDict);
+                }
+
                 s.GhostMerchant.Active = GetBool(root, "ghostActive", false);
                 s.GhostMerchant.DisplaySlots = GetInt(root, "ghostDisplaySlots", 4);
-                s.GhostTicketBoughtThisVisit = GetBool(root, "ghostTicketBought", false);
                 if (root.TryGetValue("ghostStock", out var gsObj) && gsObj is Dictionary<string, object> gsDict)
                 {
                     foreach (var kv in gsDict) s.GhostMerchant.Stock[kv.Key] = Convert.ToInt32(kv.Value, CultureInfo.InvariantCulture);
@@ -2703,6 +2985,14 @@ namespace ForgeTax.Core
                     s.Boss.Slashes = GetInt(bDict, "slashes", 0);
                     s.Boss.TotalDamage = GetInt(bDict, "totalDamage", 0);
                 }
+                if (root.TryGetValue("pendingShatter", out var psObj) && psObj is Dictionary<string, object> psDict)
+                {
+                    s.PendingShatter = ParsePendingShatterJson(psDict);
+                }
+                if (root.TryGetValue("prevStrikeSnapshot", out var snapObj) && snapObj is Dictionary<string, object> snapDict)
+                {
+                    s.PrevStrikeSnapshot = ParseStrikeSnapshotJson(snapDict);
+                }
 
                 State = s;
                 return true;
@@ -2725,6 +3015,8 @@ namespace ForgeTax.Core
                     else if (c == '\n') sb.Append("\\n");
                     else if (c == '\r') sb.Append("\\r");
                     else if (c == '\t') sb.Append("\\t");
+                    else if (c == '\b') sb.Append("\\b");
+                    else if (c == '\f') sb.Append("\\f");
                     else sb.Append(c);
                 }
             }
@@ -2817,6 +3109,17 @@ namespace ForgeTax.Core
                         if (n == 'n') sb.Append('\n');
                         else if (n == 'r') sb.Append('\r');
                         else if (n == 't') sb.Append('\t');
+                        else if (n == 'b') sb.Append('\b');
+                        else if (n == 'f') sb.Append('\f');
+                        else if (n == 'u' && i + 4 <= s.Length)
+                        {
+                            string hex = s.Substring(i, 4);
+                            if (ushort.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort code))
+                            {
+                                sb.Append((char)code);
+                                i += 4;
+                            }
+                        }
                         else sb.Append(n);
                     }
                     else sb.Append(c);
