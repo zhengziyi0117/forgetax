@@ -441,7 +441,20 @@ namespace ForgeTax.Workshop
 
             if (_u09StatusDotImg != null)
             {
-                _u09StatusDotImg.color = sum.Met ? new Color(0.54f, 0.92f, 0.44f, 1f) : new Color(0.88f, 0.33f, 0.27f, 1f);
+                // Original semantics (verified via Steam SS2 unmet=dark/unlit, frame_003 & frame_023 met=green):
+                // Lit bright green when today's quota is met; unlit dark lamp socket when unmet (never red).
+                _u09StatusDotImg.color = sum.Met ? new Color(0.56f, 0.94f, 0.44f, 1f) : new Color(0.18f, 0.16f, 0.14f, 1f);
+            }
+
+            if (_u09FloatingSummaryRoot != null)
+            {
+                bool showFloat = _altarSwordsScratch.Count > 0;
+                _u09FloatingSummaryRoot.SetActive(showFloat);
+                if (showFloat)
+                {
+                    if (_u09FloatingLeftText != null) _u09FloatingLeftText.text = $"已献上：{_altarSwordsScratch.Count}把";
+                    if (_u09FloatingRightText != null) _u09FloatingRightText.text = $"{ForgeData.FormatGold(sum.TotalTribute)} G";
+                }
             }
 
             if (_u09SwordCaptionText != null)
@@ -581,6 +594,9 @@ namespace ForgeTax.Workshop
         private Text _u09OfferedValueText;
         private Text _u09SwordCaptionText;
         private Image _u09StatusDotImg;
+        private GameObject _u09FloatingSummaryRoot;
+        private Text _u09FloatingLeftText;
+        private Text _u09FloatingRightText;
         private readonly List<UnityEngine.Object> _u09OwnedAssets = new List<UnityEngine.Object>();
 
         private void EnsureU09Visuals()
@@ -589,9 +605,10 @@ namespace ForgeTax.Workshop
             _u09Built = true;
 
             UpgradeTributeCounterSign();
+            BuildFloatingAltarSummaryLabel();
             UpgradeDragonEyeAndBackdrop();
             UpgradePillarDragonHeadMarks();
-            UpgradeBrassTributeBell();
+            UpgradeCopperTributeBell();
         }
 
         private void CleanupU09OwnedAssets()
@@ -613,12 +630,13 @@ namespace ForgeTax.Workshop
             if (signGo == null) return;
 
             // Reposition slanted dark plaque cleanly below the front lip of AltarTable (matching frame_003.jpg)
-            signGo.transform.position = new Vector3(1.55f, 0.69f, -2.13f);
-            signGo.transform.eulerAngles = new Vector3(24f, 180f, 0f);
-            signGo.transform.localScale = Vector3.one * 0.0020f;
+            // Positioned cleanly on lower front of AltarTable so top clears multi-line station prompt and bottom clears toast
+            signGo.transform.position = new Vector3(1.55f, 0.62f, -2.15f);
+            signGo.transform.eulerAngles = new Vector3(22f, 180f, 0f);
+            signGo.transform.localScale = Vector3.one * 0.00140f;
 
             RectTransform rootRt = signGo.GetComponent<RectTransform>();
-            if (rootRt != null) rootRt.sizeDelta = new Vector2(760f, 240f);
+            if (rootRt != null) rootRt.sizeDelta = new Vector2(760f, 188f);
 
             // Clear old flat layout children except root background
             Font font = (tributeSignText != null && tributeSignText.font != null)
@@ -637,14 +655,14 @@ namespace ForgeTax.Workshop
             rootImg.color = new Color(0.14f, 0.09f, 0.06f, 0.98f); // dark wood outer frame
 
             // Inner pitch-black slate face
-            GameObject inner = CreateUiPanel("CounterInnerFace", signGo.transform, new Vector2(732f, 212f), Vector2.zero, new Color(0.035f, 0.032f, 0.035f, 0.99f));
+            GameObject inner = CreateUiPanel("CounterInnerFace", signGo.transform, new Vector2(732f, 174f), Vector2.zero, new Color(0.035f, 0.032f, 0.035f, 0.99f));
 
             // 4 corner rivets (brass/iron bolts)
             Color rivetCol = new Color(0.32f, 0.23f, 0.16f, 1f);
             Vector2[] corners = new[]
             {
-                new Vector2(-358f, 100f), new Vector2(358f, 100f),
-                new Vector2(-358f, -100f), new Vector2(358f, -100f)
+                new Vector2(-358f, 82f), new Vector2(358f, 82f),
+                new Vector2(-358f, -82f), new Vector2(358f, -82f)
             };
             for (int r = 0; r < corners.Length; r++)
             {
@@ -667,7 +685,7 @@ namespace ForgeTax.Workshop
             dotRt.anchoredPosition = new Vector2(326f, 52f);
             _u09StatusDotImg = dotGo.GetComponent<Image>();
             _u09StatusDotImg.sprite = CreateCircleSprite(32);
-            _u09StatusDotImg.color = new Color(0.88f, 0.33f, 0.27f, 1f);
+            _u09StatusDotImg.color = new Color(0.18f, 0.16f, 0.14f, 1f);
             _u09StatusDotImg.raycastTarget = false;
 
             // Bottom row: 已献上价值 (left) | sword caption (center-top) | offered value (right)
@@ -677,9 +695,46 @@ namespace ForgeTax.Workshop
             altarStatusText = _u09OfferedValueText;
         }
 
+        private void BuildFloatingAltarSummaryLabel()
+        {
+            if (GameObject.Find("AltarFloatingSummary_Canvas") != null) return;
+            Font font = (tributeSignText != null && tributeSignText.font != null)
+                ? tributeSignText.font
+                : ForgeTax.UI.ForgeFontProvider.GetFont();
+
+            GameObject canvasGo = new GameObject("AltarFloatingSummary_Canvas", typeof(RectTransform), typeof(Canvas));
+            canvasGo.transform.SetParent(transform, false);
+            canvasGo.transform.position = new Vector3(1.55f, 1.54f, -3.08f);
+            canvasGo.transform.eulerAngles = new Vector3(0f, 180f, 0f);
+            canvasGo.transform.localScale = Vector3.one * 0.0020f;
+
+            Canvas c = canvasGo.GetComponent<Canvas>();
+            c.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasGo.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(460f, 54f);
+
+            // Split around a procedural dot Image (zero Unicode middle-dot glyph dependency)
+            _u09FloatingLeftText = CreateUiText("FloatingLeft", canvasGo.transform, "已献上：1把", font, 28, TextAnchor.MiddleRight, new Color(0.92f, 0.90f, 0.86f, 0.95f), new Vector2(-120f, 0f), new Vector2(210f, 44f));
+
+            GameObject dotGo = new GameObject("FloatingMidDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            dotGo.transform.SetParent(canvasGo.transform, false);
+            RectTransform dotRt = dotGo.GetComponent<RectTransform>();
+            dotRt.sizeDelta = new Vector2(8f, 8f);
+            dotRt.anchoredPosition = new Vector2(0f, 0f);
+            Image dotImg = dotGo.GetComponent<Image>();
+            dotImg.sprite = CreateCircleSprite(16);
+            dotImg.color = new Color(0.92f, 0.90f, 0.86f, 0.95f);
+            dotImg.raycastTarget = false;
+
+            _u09FloatingRightText = CreateUiText("FloatingRight", canvasGo.transform, "0 G", font, 28, TextAnchor.MiddleLeft, new Color(0.92f, 0.90f, 0.86f, 0.95f), new Vector2(120f, 0f), new Vector2(210f, 44f));
+
+            _u09FloatingSummaryRoot = canvasGo;
+            _u09FloatingSummaryRoot.SetActive(false);
+        }
+
         private void UpgradeDragonEyeAndBackdrop()
         {
-            // Darken cage backdrop to pure unlit black so zero bright wall stripes leak behind the bars
+            // Dark-grey cage interior behind bars (NOT pure black, matching ref_06_dragon_tribute.jpg)
             GameObject backdrop = GameObject.Find("DragonBackdrop_PitchBlack");
             if (backdrop != null)
             {
@@ -687,17 +742,52 @@ namespace ForgeTax.Workshop
                 Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
                 if (br != null && unlit != null)
                 {
-                    Material blackMat = new Material(unlit);
-                    if (blackMat.HasProperty(BaseColorId)) blackMat.SetColor(BaseColorId, Color.black);
-                    if (blackMat.HasProperty(ColorId)) blackMat.SetColor(ColorId, Color.black);
-                    br.sharedMaterial = blackMat;
-                    _u09OwnedAssets.Add(blackMat);
+                    Material darkGreyMat = new Material(unlit);
+                    Color darkGrey = new Color(0.085f, 0.088f, 0.092f, 1f);
+                    if (darkGreyMat.HasProperty(BaseColorId)) darkGreyMat.SetColor(BaseColorId, darkGrey);
+                    if (darkGreyMat.HasProperty(ColorId)) darkGreyMat.SetColor(ColorId, darkGrey);
+                    br.sharedMaterial = darkGreyMat;
+                    _u09OwnedAssets.Add(darkGreyMat);
                 }
                 backdrop.transform.localPosition = new Vector3(0f, 1.85f, 0.28f);
                 backdrop.transform.localScale = new Vector3(2.80f, 2.25f, 0.10f);
             }
 
-            // Replace flat pink sphere + chunky cube with high-res procedural glowing vertical-slit dragon eye quad
+            // Bright carved stone lintel across the top of the cage (matches ref_06 avgLum ~0.26)
+            Transform cageParent = backdrop != null ? backdrop.transform.parent : transform;
+            Transform existingLintel = cageParent != null ? cageParent.Find("DragonCage_TopStoneLintel") : null;
+            GameObject lintel = existingLintel != null ? existingLintel.gameObject : GameObject.CreatePrimitive(PrimitiveType.Cube);
+            lintel.name = "DragonCage_TopStoneLintel";
+            Collider lc = lintel.GetComponent<Collider>();
+            if (lc != null)
+            {
+                if (Application.isPlaying) Destroy(lc);
+                else DestroyImmediate(lc);
+            }
+            if (cageParent != null) lintel.transform.SetParent(cageParent, false);
+            lintel.transform.localPosition = new Vector3(0f, 2.74f, -0.06f);
+            lintel.transform.localEulerAngles = Vector3.zero;
+            lintel.transform.localScale = new Vector3(2.86f, 0.34f, 0.44f);
+            Renderer lr = lintel.GetComponent<Renderer>();
+            Shader lit = Shader.Find("ForgeTax/WorkshopLit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            if (lr != null && lit != null)
+            {
+                Material lintelMat = new Material(lit);
+                Color stoneCol = new Color(0.44f, 0.43f, 0.38f, 1f);
+                if (lintelMat.HasProperty(BaseColorId)) lintelMat.SetColor(BaseColorId, stoneCol);
+                if (lintelMat.HasProperty(ColorId)) lintelMat.SetColor(ColorId, stoneCol);
+                if (lintelMat.HasProperty("_Metallic")) lintelMat.SetFloat("_Metallic", 0.02f);
+                if (lintelMat.HasProperty("_Smoothness")) lintelMat.SetFloat("_Smoothness", 0.16f);
+                if (lintelMat.HasProperty(EmissionColorId))
+                {
+                    lintelMat.EnableKeyword("_EMISSION");
+                    lintelMat.SetColor(EmissionColorId, new Color(0.04f, 0.04f, 0.035f, 1f));
+                }
+                lr.sharedMaterial = lintelMat;
+                _u09OwnedAssets.Add(lintelMat);
+            }
+
+            // Flat, wide dimmer orange-red horizontal slit eye (~1/3 cage width, aspect ~3.17 matching ref_06's 3.13)
             if (dragonEyeRenderer != null)
             {
                 Transform eyeT = dragonEyeRenderer.transform;
@@ -718,9 +808,9 @@ namespace ForgeTax.Workshop
                     else DestroyImmediate(qc);
                 }
                 quadGo.transform.SetParent(eyeT.parent, false);
-                quadGo.transform.localPosition = new Vector3(eyeT.localPosition.x, eyeT.localPosition.y, 0.20f);
-                quadGo.transform.localEulerAngles = new Vector3(0f, 0f, -7f);
-                quadGo.transform.localScale = new Vector3(1.18f, 0.56f, 1f);
+                quadGo.transform.localPosition = new Vector3(eyeT.localPosition.x, eyeT.localPosition.y + 0.18f, 0.20f);
+                quadGo.transform.localEulerAngles = new Vector3(0f, 0f, -5f);
+                quadGo.transform.localScale = new Vector3(0.92f, 0.29f, 1f);
 
                 Texture2D eyeTex = CreateDragonEyeTexture(256, 128);
                 _u09OwnedAssets.Add(eyeTex);
@@ -728,8 +818,9 @@ namespace ForgeTax.Workshop
                 Shader spriteSh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
                 Material eyeMat = new Material(spriteSh);
                 eyeMat.mainTexture = eyeTex;
-                if (eyeMat.HasProperty(BaseColorId)) eyeMat.SetColor(BaseColorId, Color.white);
-                if (eyeMat.HasProperty(ColorId)) eyeMat.SetColor(ColorId, Color.white);
+                Color eyeTint = new Color(1.0f, 0.96f, 0.92f, 1f);
+                if (eyeMat.HasProperty(BaseColorId)) eyeMat.SetColor(BaseColorId, eyeTint);
+                if (eyeMat.HasProperty(ColorId)) eyeMat.SetColor(ColorId, eyeTint);
                 _u09OwnedAssets.Add(eyeMat);
 
                 Renderer qr = quadGo.GetComponent<Renderer>();
@@ -788,26 +879,38 @@ namespace ForgeTax.Workshop
             _lastAppliedRage = -1;
         }
 
-        private void UpgradeBrassTributeBell()
+        private void UpgradeCopperTributeBell()
         {
-            Transform bellRoot = tributeBellTransform != null ? tributeBellTransform : (GameObject.Find("TributeBell") != null ? GameObject.Find("TributeBell").transform : null);
+            Transform bellRoot = tributeBellTransform;
+            if (bellRoot == null)
+            {
+                GameObject go = GameObject.Find("TributeBell");
+                if (go != null) bellRoot = go.transform;
+            }
             if (bellRoot == null) return;
 
             Shader lit = Shader.Find("ForgeTax/WorkshopLit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
             if (lit == null) return;
-            Material brassMat = new Material(lit);
-            Color brassGold = new Color(0.94f, 0.72f, 0.24f, 1f);
-            if (brassMat.HasProperty(BaseColorId)) brassMat.SetColor(BaseColorId, brassGold);
-            if (brassMat.HasProperty(ColorId)) brassMat.SetColor(ColorId, brassGold);
-            if (brassMat.HasProperty("_Metallic")) brassMat.SetFloat("_Metallic", 0.82f);
-            if (brassMat.HasProperty("_Smoothness")) brassMat.SetFloat("_Smoothness", 0.74f);
-            if (brassMat.HasProperty("_Glossiness")) brassMat.SetFloat("_Glossiness", 0.74f);
-            if (brassMat.HasProperty(EmissionColorId))
+
+            Texture2D copperGrad = CreateRedCopperBellTexture(64, 64);
+            _u09OwnedAssets.Add(copperGrad);
+
+            Material copperMat = new Material(lit);
+            // Rich burnished red-copper (reddish at base, warm copper-bronze upper dome, NOT bright yellow-gold)
+            Color redCopper = new Color(0.76f, 0.36f, 0.17f, 1f);
+            copperMat.mainTexture = copperGrad;
+            if (copperMat.HasProperty("_BaseMap")) copperMat.SetTexture("_BaseMap", copperGrad);
+            if (copperMat.HasProperty(BaseColorId)) copperMat.SetColor(BaseColorId, redCopper);
+            if (copperMat.HasProperty(ColorId)) copperMat.SetColor(ColorId, redCopper);
+            if (copperMat.HasProperty("_Metallic")) copperMat.SetFloat("_Metallic", 0.78f);
+            if (copperMat.HasProperty("_Smoothness")) copperMat.SetFloat("_Smoothness", 0.62f);
+            if (copperMat.HasProperty("_Glossiness")) copperMat.SetFloat("_Glossiness", 0.62f);
+            if (copperMat.HasProperty(EmissionColorId))
             {
-                brassMat.EnableKeyword("_EMISSION");
-                brassMat.SetColor(EmissionColorId, new Color(0.22f, 0.14f, 0.03f, 1f));
+                copperMat.EnableKeyword("_EMISSION");
+                copperMat.SetColor(EmissionColorId, new Color(0.06f, 0.018f, 0.008f, 1f));
             }
-            _u09OwnedAssets.Add(brassMat);
+            _u09OwnedAssets.Add(copperMat);
 
             foreach (Renderer r in bellRoot.GetComponentsInChildren<Renderer>(true))
             {
@@ -818,14 +921,32 @@ namespace ForgeTax.Workshop
                 if (mats != null && mats.Length > 1)
                 {
                     var next = new Material[mats.Length];
-                    for (int m = 0; m < mats.Length; m++) next[m] = brassMat;
+                    for (int m = 0; m < mats.Length; m++) next[m] = copperMat;
                     r.sharedMaterials = next;
                 }
                 else
                 {
-                    r.sharedMaterial = brassMat;
+                    r.sharedMaterial = copperMat;
                 }
             }
+        }
+
+        private static Texture2D CreateRedCopperBellTexture(int w, int h)
+        {
+            Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color lowerRedCopper = new Color(0.66f, 0.24f, 0.12f, 1f);
+            Color upperWarmCopper = new Color(0.96f, 0.78f, 0.56f, 1f);
+            for (int y = 0; y < h; y++)
+            {
+                float t = Mathf.Clamp01(y / (float)(h - 1));
+                Color rowCol = Color.Lerp(lowerRedCopper, upperWarmCopper, Mathf.SmoothStep(0.10f, 0.85f, t));
+                for (int x = 0; x < w; x++)
+                    tex.SetPixel(x, y, rowCol);
+            }
+            tex.Apply();
+            return tex;
         }
 
         private static GameObject CreateUiPanel(string name, Transform parent, Vector2 size, Vector2 pos, Color col)
@@ -910,16 +1031,16 @@ namespace ForgeTax.Workshop
                     float radial = Mathf.Sqrt(nx * nx * 0.72f + ny * ny * 1.15f);
                     float angle = Mathf.Atan2(ny, nx);
                     float veins = 0.88f + 0.12f * Mathf.Sin(angle * 22f + radial * 9f);
-                    Color core = new Color(1.0f, 0.44f, 0.12f, 1f);
-                    Color mid = new Color(0.92f, 0.16f, 0.06f, 1f);
-                    Color rim = new Color(0.32f, 0.03f, 0.02f, 1f);
+                    Color core = new Color(0.96f, 0.38f, 0.13f, 1f);
+                    Color mid = new Color(0.76f, 0.19f, 0.06f, 1f);
+                    Color rim = new Color(0.24f, 0.04f, 0.02f, 1f);
                     Color c = radial < 0.48f
                         ? Color.Lerp(core, mid, radial / 0.48f)
                         : Color.Lerp(mid, rim, Mathf.Clamp01((radial - 0.48f) / 0.52f));
                     c *= veins;
 
                     // Crisp narrow vertical slit pupil (tapers smoothly at top & bottom)
-                    float slitHalfW = 0.055f * Mathf.Sqrt(Mathf.Max(0f, 1f - ny * ny * 1.15f));
+                    float slitHalfW = 0.062f * Mathf.Sqrt(Mathf.Max(0f, 1f - ny * ny * 1.10f));
                     float slitEdge = Mathf.Abs(nx) - slitHalfW;
                     float slitMask = Mathf.Clamp01(slitEdge * 42f);
                     c = Color.Lerp(new Color(0.01f, 0.005f, 0.005f, 1f), c, slitMask);
