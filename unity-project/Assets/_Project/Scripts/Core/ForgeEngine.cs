@@ -2377,12 +2377,15 @@ namespace ForgeTax.Core
 
         // -------------------- Zero-Reflection JSON Save/Load (IL2CPP WebGL Safe) --------------------
 
+        public const int CurrentSaveVersion = 2;
+
         public string SaveToJson()
         {
             var sb = new StringBuilder(4096);
             var ic = CultureInfo.InvariantCulture;
             sb.Append('{');
-            sb.Append("\"day\":").Append(State.Day);
+            sb.Append("\"saveVersion\":").Append(CurrentSaveVersion);
+            sb.Append(",\"day\":").Append(State.Day);
             sb.Append(",\"phase\":").Append((int)State.Phase);
             sb.Append(",\"gold\":").Append(State.Gold);
             sb.Append(",\"dragonRage\":").Append(State.DragonRage);
@@ -2583,14 +2586,14 @@ namespace ForgeTax.Core
             sb.Append('}');
         }
 
-        private static Sword ParseSwordJson(Dictionary<string, object> d)
+        private static Sword ParseSwordJson(Dictionary<string, object> d, bool hasSaveVersion = true)
         {
             int level = GetInt(d, "level", 0);
             int storedGreatLevels = d.ContainsKey("storedGreatLevels")
                 ? GetInt(d, "storedGreatLevels", 0)
                 : (GetBool(d, "painBuff", false) ? 1 : 0);
 
-            return new Sword
+            var sw = new Sword
             {
                 Id = GetInt(d, "id", 1),
                 Level = level,
@@ -2639,6 +2642,21 @@ namespace ForgeTax.Core
                 FamilyBranch = GetInt(d, "familyBranch", 0),
                 Family = (SwordFamily)GetInt(d, "family", (int)SwordFamily.Basic)
             };
+
+            // PR #9 save migration: unversioned save that serialized valueMult (Merchant swords had duplicate 2x ValueMult).
+            // - a88a76b saves have neither saveVersion nor valueMult -> keep existing handling.
+            // - PR #9 saves have no saveVersion but DO have valueMult -> halve ValueMult and PeakValue for Merchant swords
+            //   (do NOT check ValueMult >= 2 since relic stacking can legitimately exceed 2).
+            // - Versioned saves (saveVersion >= 2) already use single-2x -> load as-is.
+            if (!hasSaveVersion && d.ContainsKey("valueMult") && sw.Source == SwordSource.Merchant)
+            {
+                sw.ValueMult *= 0.5;
+                if (sw.PeakValue > 0)
+                {
+                    sw.PeakValue = Math.Max(1L, (long)Math.Round(sw.PeakValue * 0.5, MidpointRounding.AwayFromZero));
+                }
+            }
+            return sw;
         }
 
         private static void AppendFrenzyJson(StringBuilder sb, FrenzyState f, CultureInfo ic)
@@ -2717,7 +2735,7 @@ namespace ForgeTax.Core
             sb.Append('}');
         }
 
-        private static StrikeSnapshot ParseStrikeSnapshotJson(Dictionary<string, object> d)
+        private static StrikeSnapshot ParseStrikeSnapshotJson(Dictionary<string, object> d, bool hasSaveVersion = true)
         {
             var snap = new StrikeSnapshot
             {
@@ -2737,7 +2755,7 @@ namespace ForgeTax.Core
             {
                 foreach (var o in swList)
                 {
-                    if (o is Dictionary<string, object> sd) snap.Swords.Add(ParseSwordJson(sd));
+                    if (o is Dictionary<string, object> sd) snap.Swords.Add(ParseSwordJson(sd, hasSaveVersion));
                 }
             }
             if (d.TryGetValue("frenzy", out var fObj) && fObj is Dictionary<string, object> fDict)
@@ -2812,6 +2830,7 @@ namespace ForgeTax.Core
             {
                 var root = MiniJson.Parse(json) as Dictionary<string, object>;
                 if (root == null) return false;
+                bool hasSaveVersion = root.ContainsKey("saveVersion");
 
                 var s = new RunState
                 {
@@ -2899,7 +2918,7 @@ namespace ForgeTax.Core
                     {
                         if (o is Dictionary<string, object> d)
                         {
-                            s.Swords.Add(ParseSwordJson(d));
+                            s.Swords.Add(ParseSwordJson(d, hasSaveVersion));
                         }
                     }
                 }
@@ -2988,7 +3007,7 @@ namespace ForgeTax.Core
                 }
                 if (root.TryGetValue("prevStrikeSnapshot", out var snapObj) && snapObj is Dictionary<string, object> snapDict)
                 {
-                    s.PrevStrikeSnapshot = ParseStrikeSnapshotJson(snapDict);
+                    s.PrevStrikeSnapshot = ParseStrikeSnapshotJson(snapDict, hasSaveVersion);
                 }
 
                 State = s;
