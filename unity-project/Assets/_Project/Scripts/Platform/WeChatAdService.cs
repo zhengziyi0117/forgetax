@@ -21,7 +21,7 @@ namespace ForgeTax.Platform
 
         private static bool _sdkInitialized;
 
-        public bool IsSupported => true;
+        public bool IsSupported => PlatformFeatureFlags.UsesWeChatRewardedAds;
 
         private void Awake()
         {
@@ -88,8 +88,8 @@ namespace ForgeTax.Platform
                 onFailedOrClosed?.Invoke(ex.Message);
             }
 #else
-            Debug.Log($"[WeChatAdService] Editor Mock Rewarded Ad granted for placement: {placement}");
-            onRewarded?.Invoke();
+            Debug.Log($"[WeChatAdService] Rewarded ad unavailable on non-WeChat platform for placement: {placement}");
+            onFailedOrClosed?.Invoke("当前平台不支持激励视频广告");
 #endif
         }
     }
