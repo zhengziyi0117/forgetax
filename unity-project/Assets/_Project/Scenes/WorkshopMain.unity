@@ -1161,8 +1161,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 1
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u94C1\u7827\u5251\u80DA"
   actionHint: 
 --- !u!23 &71441008
@@ -1569,7 +1567,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 78261557}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -1864,8 +1862,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 8
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u5E7D\u7075\u5546\u644A"
   actionHint: "\u70B9\u51FB\u67E5\u770B\u5E7D\u7075\u5546\u644A"
 --- !u!23 &86408708
@@ -2091,7 +2087,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -3486,7 +3482,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -3910,7 +3906,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -4043,7 +4039,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 177304651}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -4312,7 +4308,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0.08, z: 0}
-  m_LocalScale: {x: 1.82, y: 0.16, z: 0.52}
+  m_LocalScale: {x: 1.38, y: 0.16, z: 0.48}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 422880969}
@@ -4862,7 +4858,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -5492,7 +5488,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -6218,7 +6214,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 274873374}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -7024,8 +7020,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 7
   slotIndex: 4
-  swordId: -1
-  relicId: 
   displayName: "\u9057\u7269\u8D27\u67B6 5"
   actionHint: "\u70B9\u51FB\u8D2D\u4E70\u8D27\u67B6 5 \u9057\u7269"
 --- !u!65 &302007948
@@ -8054,8 +8048,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 6
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u6295\u5251\u6362\u5E01\u53E3"
   actionHint: "\u70B9\u51FB\u6295\u5165\u5F53\u524D\u5251\u6362\u53D6\u5251\u5E01"
 --- !u!65 &342211892
@@ -8107,8 +8099,8 @@ Transform:
   m_GameObject: {fileID: 343129233}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 1.24, z: 0.18}
-  m_LocalScale: {x: 1.7, y: 0.08, z: 0.08}
+  m_LocalPosition: {x: 0, y: 1.24, z: 0.04}
+  m_LocalScale: {x: 1.26, y: 0.08, z: 0.1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 422880969}
@@ -8312,7 +8304,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 347218047}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -9825,13 +9817,9 @@ MonoBehaviour:
   _spriteLocalEuler: {x: 52, y: 0, z: -90}
   _spriteScale: 0.56
   _hammerRestAngle: 0
-  _windupDuration: 0.1
-  _holdWindupDuration: 0.07
-  _apexDuration: 0.02
-  _downswingDuration: 0.06
-  _recoilDuration: 0.16
-  _modelLocalEuler: {x: 10, y: 0, z: 0}
-  _modelScale: 0.68
+  _hammerWindupAngle: -34
+  _hammerHitAngle: 32
+  _hammerSwingDuration: 0.24
 --- !u!1 &409081630
 GameObject:
   m_ObjectHideFlags: 0
@@ -9903,7 +9891,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -9943,8 +9931,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 0
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u521D\u59CB\u9057\u7269 1"
   actionHint: "\u70B9\u51FB\u62FF\u53D6\u6B64\u521D\u59CB\u9057\u7269"
 --- !u!4 &412188086
@@ -10076,8 +10062,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 5
   slotIndex: -1
-  swordId: -1
-  relicId: 
   displayName: "\u5DE5\u574A\u5251\u67B6"
   actionHint: "\u62FF\u8D77\u6216\u653E\u56DE\u94C1\u5251"
 --- !u!65 &422880971
@@ -10099,8 +10083,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 1.82, y: 0.9, z: 0.52}
-  m_Center: {x: 0, y: 0.45, z: 0.04}
+  m_Size: {x: 1.38, y: 0.9, z: 0.44}
+  m_Center: {x: 0, y: 0.45, z: 0.08}
 --- !u!1 &425113748
 GameObject:
   m_ObjectHideFlags: 0
@@ -11357,7 +11341,7 @@ SpriteRenderer:
   m_Size: {x: 2, y: 4}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
-  m_WasSpriteAssigned: 0
+  m_WasSpriteAssigned: 1
   m_MaskInteraction: 0
   m_SpriteSortPoint: 0
 --- !u!1 &482911847
@@ -11547,7 +11531,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -11694,8 +11678,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 5
   slotIndex: 3
-  swordId: -1
-  relicId: 
   displayName: "\u5251\u67B6\u94C1\u5251"
   actionHint: "\u62FF\u8D77\u94C1\u5251"
 --- !u!65 &490982685
@@ -11717,7 +11699,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.36, y: 1.24, z: 0.16}
+  m_Size: {x: 0.28, y: 1.24, z: 0.24}
   m_Center: {x: 0, y: 0.14, z: 0}
 --- !u!4 &490982686
 Transform:
@@ -11728,7 +11710,7 @@ Transform:
   m_GameObject: {fileID: 490982683}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.52, y: 0.78, z: 0.02}
+  m_LocalPosition: {x: -0.36, y: 0.78, z: 0.04}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -12498,8 +12480,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 2
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u7194\u7089"
   actionHint: "\u70B9\u51FB\u9884\u70ED\u5F53\u524D\u5251\u80DA"
 --- !u!65 &514741475
@@ -12760,7 +12740,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 518850962}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -12992,7 +12972,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -13607,7 +13587,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 564396825}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -13743,8 +13723,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 4
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u7EB3\u8D21\u94DC\u949F"
   actionHint: "\u70B9\u51FB\u6572\u949F\u5411\u5DE8\u9F99\u4EA4\u7A0E"
 --- !u!65 &565830306
@@ -14060,7 +14038,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -14605,7 +14583,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -14662,7 +14640,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 612994188}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -16279,7 +16257,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -16643,8 +16621,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 7
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u9057\u7269\u8D27\u67B6 1"
   actionHint: "\u70B9\u51FB\u8D2D\u4E70\u8D27\u67B6 1 \u9057\u7269"
 --- !u!65 &683393510
@@ -18982,7 +18958,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 748970668}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -19378,8 +19354,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 7
   slotIndex: 6
-  swordId: -1
-  relicId: 
   displayName: "\u9057\u7269\u8D27\u67B6 7"
   actionHint: "\u70B9\u51FB\u8D2D\u4E70\u8D27\u67B6 7 \u9057\u7269"
 --- !u!65 &759493949
@@ -20295,7 +20269,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 793544148}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -20452,7 +20426,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -20901,7 +20875,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -22058,7 +22032,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 835971664}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -22294,7 +22268,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -23092,7 +23066,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 52
+    m_MaxSize: 40
     m_Alignment: 5
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -23179,7 +23153,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -23337,7 +23311,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -23693,8 +23667,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 1
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u94C1\u7827"
   actionHint: 
 --- !u!65 &915355434
@@ -23979,8 +23951,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 7
   slotIndex: 1
-  swordId: -1
-  relicId: 
   displayName: "\u9057\u7269\u8D27\u67B6 2"
   actionHint: "\u70B9\u51FB\u8D2D\u4E70\u8D27\u67B6 2 \u9057\u7269"
 --- !u!65 &941620330
@@ -24338,7 +24308,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -25441,7 +25411,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 959776021}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -26238,7 +26208,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -26567,8 +26537,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 0
   slotIndex: 2
-  swordId: -1
-  relicId: 
   displayName: "\u521D\u59CB\u9057\u7269 3"
   actionHint: "\u70B9\u51FB\u62FF\u53D6\u6B64\u521D\u59CB\u9057\u7269"
 --- !u!4 &995175990
@@ -28020,7 +27988,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -28077,7 +28045,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1049817043}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -28346,7 +28314,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -28565,7 +28533,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1068667652}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -30785,7 +30753,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1171154257}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -32132,7 +32100,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -33240,7 +33208,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -33909,8 +33877,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 3
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u5DE8\u9F99\u796D\u575B"
   actionHint: "\u70B9\u51FB\u653E\u4E0A\u6216\u53D6\u56DE\u7EB3\u8D21\u5251"
 --- !u!23 &1325961327
@@ -34580,8 +34546,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 7
   slotIndex: 5
-  swordId: -1
-  relicId: 
   displayName: "\u9057\u7269\u8D27\u67B6 6"
   actionHint: "\u70B9\u51FB\u8D2D\u4E70\u8D27\u67B6 6 \u9057\u7269"
 --- !u!65 &1348883074
@@ -34652,8 +34616,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 7
   slotIndex: 3
-  swordId: -1
-  relicId: 
   displayName: "\u9057\u7269\u8D27\u67B6 4"
   actionHint: "\u70B9\u51FB\u8D2D\u4E70\u8D27\u67B6 4 \u9057\u7269"
 --- !u!65 &1349479156
@@ -35025,7 +34987,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -35262,7 +35224,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1369603852}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -35498,7 +35460,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -37690,8 +37652,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 5
   slotIndex: 1
-  swordId: -1
-  relicId: 
   displayName: "\u5251\u67B6\u94C1\u5251"
   actionHint: "\u62FF\u8D77\u94C1\u5251"
 --- !u!65 &1458134336
@@ -37713,7 +37673,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.36, y: 1.24, z: 0.16}
+  m_Size: {x: 0.28, y: 1.24, z: 0.24}
   m_Center: {x: 0, y: 0.14, z: 0}
 --- !u!4 &1458134337
 Transform:
@@ -37724,7 +37684,7 @@ Transform:
   m_GameObject: {fileID: 1458134334}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.78, z: -0.17}
+  m_LocalPosition: {x: 0, y: 0.78, z: -0.14}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -38015,8 +37975,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 8
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u5E7D\u7075\u5546\u644A"
   actionHint: "\u70B9\u51FB\u67E5\u770B\u5E7D\u7075\u5546\u644A"
 --- !u!65 &1460914869
@@ -39172,8 +39130,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 7
   slotIndex: 2
-  swordId: -1
-  relicId: 
   displayName: "\u9057\u7269\u8D27\u67B6 3"
   actionHint: "\u70B9\u51FB\u8D2D\u4E70\u8D27\u67B6 3 \u9057\u7269"
 --- !u!65 &1518905574
@@ -39385,7 +39341,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -40020,7 +39976,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1585647667}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -40980,8 +40936,8 @@ Transform:
   m_GameObject: {fileID: 1605671470}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.84, y: 0.85, z: 0.18}
-  m_LocalScale: {x: 0.1, y: 1.56, z: 0.12}
+  m_LocalPosition: {x: -0.62, y: 0.85, z: 0.04}
+  m_LocalScale: {x: 0.1, y: 1.56, z: 0.14}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 422880969}
@@ -41460,7 +41416,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -41575,8 +41531,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 5
   slotIndex: 5
-  swordId: -1
-  relicId: 
   displayName: "\u5251\u67B6\u94C1\u5251"
   actionHint: "\u62FF\u8D77\u94C1\u5251"
 --- !u!65 &1616474643
@@ -41598,7 +41552,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.36, y: 1.24, z: 0.16}
+  m_Size: {x: 0.28, y: 1.24, z: 0.24}
   m_Center: {x: 0, y: 0.14, z: 0}
 --- !u!4 &1616474644
 Transform:
@@ -41609,7 +41563,7 @@ Transform:
   m_GameObject: {fileID: 1616474641}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.52, y: 0.78, z: 0.02}
+  m_LocalPosition: {x: 0.36, y: 0.78, z: 0.04}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -41977,8 +41931,8 @@ Transform:
   m_GameObject: {fileID: 1624675254}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.56, z: 0.18}
-  m_LocalScale: {x: 1.7, y: 0.08, z: 0.08}
+  m_LocalPosition: {x: 0, y: 0.56, z: 0.04}
+  m_LocalScale: {x: 1.26, y: 0.08, z: 0.1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 422880969}
@@ -42681,8 +42635,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 1
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u94C1\u7827"
   actionHint: 
 --- !u!23 &1634588515
@@ -44712,7 +44664,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -45099,7 +45051,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -45494,7 +45446,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -45668,7 +45620,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 1785645972}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fc04ecfd01ae6b1d9dc87519dc87bdf2, type: 3}
+  m_Script: {fileID: 1888679380}
   m_Name: 
   m_EditorClassIdentifier: 
   pressedScale: 0.94
@@ -45938,7 +45890,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
@@ -46972,8 +46924,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 5
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u5251\u67B6\u94C1\u5251"
   actionHint: "\u62FF\u8D77\u94C1\u5251"
 --- !u!65 &1868694273
@@ -46995,7 +46945,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.36, y: 1.24, z: 0.16}
+  m_Size: {x: 0.28, y: 1.24, z: 0.24}
   m_Center: {x: 0, y: 0.14, z: 0}
 --- !u!4 &1868694274
 Transform:
@@ -47006,7 +46956,7 @@ Transform:
   m_GameObject: {fileID: 1868694271}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.52, y: 0.78, z: -0.17}
+  m_LocalPosition: {x: -0.36, y: 0.78, z: -0.14}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -47387,8 +47337,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 5
   slotIndex: 4
-  swordId: -1
-  relicId: 
   displayName: "\u5251\u67B6\u94C1\u5251"
   actionHint: "\u62FF\u8D77\u94C1\u5251"
 --- !u!65 &1883844461
@@ -47410,7 +47358,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.36, y: 1.24, z: 0.16}
+  m_Size: {x: 0.28, y: 1.24, z: 0.24}
   m_Center: {x: 0, y: 0.14, z: 0}
 --- !u!4 &1883844462
 Transform:
@@ -47421,7 +47369,7 @@ Transform:
   m_GameObject: {fileID: 1883844459}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.78, z: 0.02}
+  m_LocalPosition: {x: 0, y: 0.78, z: 0.04}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -48149,8 +48097,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 2
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u7194\u7089"
   actionHint: "\u70B9\u51FB\u9884\u70ED\u5F53\u524D\u5251\u80DA"
 --- !u!23 &1922539636
@@ -48252,8 +48198,8 @@ Transform:
   m_GameObject: {fileID: 1924401365}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.84, y: 0.85, z: 0.18}
-  m_LocalScale: {x: 0.1, y: 1.56, z: 0.12}
+  m_LocalPosition: {x: 0.62, y: 0.85, z: 0.04}
+  m_LocalScale: {x: 0.1, y: 1.56, z: 0.14}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 422880969}
@@ -51361,8 +51307,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 0
   slotIndex: 1
-  swordId: -1
-  relicId: 
   displayName: "\u521D\u59CB\u9057\u7269 2"
   actionHint: "\u70B9\u51FB\u62FF\u53D6\u6B64\u521D\u59CB\u9057\u7269"
 --- !u!4 &2039880403
@@ -57510,8 +57454,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 5
   slotIndex: 2
-  swordId: -1
-  relicId: 
   displayName: "\u5251\u67B6\u94C1\u5251"
   actionHint: "\u62FF\u8D77\u94C1\u5251"
 --- !u!65 &2106286438
@@ -57533,7 +57475,7 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.36, y: 1.24, z: 0.16}
+  m_Size: {x: 0.28, y: 1.24, z: 0.24}
   m_Center: {x: 0, y: 0.14, z: 0}
 --- !u!4 &2106286439
 Transform:
@@ -57544,7 +57486,7 @@ Transform:
   m_GameObject: {fileID: 2106286436}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.52, y: 0.78, z: -0.17}
+  m_LocalPosition: {x: 0.36, y: 0.78, z: -0.14}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -57889,8 +57831,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   kind: 6
   slotIndex: 0
-  swordId: -1
-  relicId: 
   displayName: "\u6295\u5251\u6362\u5E01\u53E3"
   actionHint: "\u70B9\u51FB\u6295\u5165\u5F53\u524D\u5251\u6362\u53D6\u5251\u5E01"
 --- !u!23 &2118772524
@@ -58375,7 +58315,7 @@ MonoBehaviour:
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
-    m_MaxSize: 46
+    m_MaxSize: 40
     m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1

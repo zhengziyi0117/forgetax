@@ -1253,8 +1253,9 @@ namespace ForgeTax.Editor
                 rackStation.slotInteractables[i] = wi;
             }
 
-            // Subtle warm fill light illuminating the 3 upright 3D swords & delivery hatch clearly
             CreateLight("SwordRack_WarmKeyLight", LightType.Point, new Vector3(-2.55f, 1.95f, -1.45f), Vector3.zero, new Color(1.0f, 0.84f, 0.64f), 3.4f, 5.2f, rack.transform);
+            // Same single-row wall layout as the existing scene receives at runtime.
+            rackStation.EnsureWallLayout();
 
             return rackStation;
         }

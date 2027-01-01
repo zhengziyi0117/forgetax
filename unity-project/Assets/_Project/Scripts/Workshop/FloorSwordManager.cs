@@ -46,8 +46,13 @@ namespace ForgeTax.Workshop
 
         private static readonly Vector2[] StationExclusionCenters = new Vector2[]
         {
-            new Vector2(-3.72f, -1.45f), // SwordRack
-            new Vector2(-3.72f,  1.35f), // StarterRelicTable
+            new Vector2(-3.72f, -3.40f), // Wall sword rack
+            new Vector2(-3.72f, -2.65f),
+            new Vector2(-3.72f, -1.90f),
+            new Vector2(-3.72f, -1.15f),
+            new Vector2(-3.72f, -0.40f),
+            new Vector2(-3.72f,  0.35f),
+            new Vector2(-3.72f,  2.07f), // StarterRelicTable
             new Vector2(-0.74f,  2.48f), // Anvil
             new Vector2(-1.68f, -3.72f), // VendingMachine
             new Vector2( 1.55f, -3.72f), // DragonAltar
