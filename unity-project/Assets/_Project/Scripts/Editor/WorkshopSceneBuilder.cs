@@ -404,7 +404,10 @@ namespace ForgeTax.Editor
             eventSystemObj.AddComponent<EventSystem>();
             eventSystemObj.AddComponent<StandaloneInputModule>();
 #if UNITY_WEBGL || WEIXINMINIGAME || UNITY_EDITOR
-            eventSystemObj.AddComponent<WXTouchInputOverride>();
+            // Keep WXTouchInputOverride baked onto EventSystem; disabled in scene so Editor/Desktop unload
+            // never triggers the 3rd-party SDK's OnDisable() -> WXSDKManagerHandler leak. Enabled at runtime on WeChat.
+            WXTouchInputOverride wxTouch = eventSystemObj.AddComponent<WXTouchInputOverride>();
+            wxTouch.enabled = false;
 #endif
 
             MinimalHudController hud = BuildMinimalHud(uiFont, out RelicTriggerPopupController relicPopups);

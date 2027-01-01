@@ -723,11 +723,25 @@ namespace ForgeTax.Workshop
                 es.gameObject.AddComponent<StandaloneInputModule>();
             }
 
-#if UNITY_WEBGL || WEIXINMINIGAME || UNITY_EDITOR
+#if (UNITY_WEBGL || WEIXINMINIGAME) && !UNITY_EDITOR
             WXTouchInputOverride wxTouch = es.GetComponent<WXTouchInputOverride>();
             if (wxTouch == null)
             {
-                es.gameObject.AddComponent<WXTouchInputOverride>();
+                wxTouch = es.gameObject.AddComponent<WXTouchInputOverride>();
+            }
+            if (!wxTouch.enabled)
+            {
+                wxTouch.enabled = true;
+            }
+#elif UNITY_EDITOR
+            // Keep WXTouchInputOverride attached on EventSystem for scene parity, but disabled in Editor
+            // so the 3rd-party SDK's OnDisable() never spawns WXSDKManagerHandler during scene unload.
+            WXTouchInputOverride wxTouch = es.GetComponent<WXTouchInputOverride>();
+            if (wxTouch != null && wxTouch.enabled)
+            {
+                wxTouch.enabled = false;
+                GameObject leakedWx = GameObject.Find("WXSDKManagerHandler");
+                if (leakedWx != null) Destroy(leakedWx);
             }
 #endif
         }
@@ -2657,9 +2671,17 @@ namespace ForgeTax.Workshop
             SaveAndRefresh();
         }
 
+        /// <summary>True only on WeChat MiniGame where rewarded video ads are supported.</summary>
+        public bool CanUseRewardedAds => PlatformFeatureFlags.UsesWeChatRewardedAds && (adService == null || adService.IsSupported);
+
         public void OnFreeAdRerollClicked()
         {
             if (IsInputLocked) return;
+            if (!CanUseRewardedAds)
+            {
+                ShowToast("当前平台不支持激励视频广告");
+                return;
+            }
             if (adService == null)
             {
                 var r = Engine.RerollRelics(true);
@@ -2681,6 +2703,11 @@ namespace ForgeTax.Workshop
         public void OnForgiveRageWithAdClicked()
         {
             if (IsInputLocked) return;
+            if (!CanUseRewardedAds)
+            {
+                ShowToast("当前平台不支持激励视频广告");
+                return;
+            }
             if (adService == null)
             {
                 var r = Engine.ForgiveOneDragonRageViaAd();
