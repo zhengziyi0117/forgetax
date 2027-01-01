@@ -52,21 +52,6 @@ namespace ForgeTax.Workshop
             new Vector3(-0.62f, 1.28f, 0.24f),
             new Vector3(-1.08f, 1.52f, 0.24f), // 5th good beside the merchant (was above the hood, peeking over the shop panel)
         };
-        private const string AttachedDaggerItemId = "merchant_sword";
-        private static readonly Vector3 AttachedDaggerLocalPosition = new Vector3(-0.34f, 0.96f, 0.25f);
-        private static readonly Quaternion AttachedDaggerLocalRotation = Quaternion.identity;
-
-        private bool IsAttachedDaggerSlot(int index)
-        {
-            return index >= 0 && index < _offerLoadedIds.Length
-                && string.Equals(_offerLoadedIds[index], AttachedDaggerItemId, System.StringComparison.Ordinal);
-        }
-
-        private Vector3 GetOfferRestLocalPosition(int index)
-        {
-            return IsAttachedDaggerSlot(index) ? AttachedDaggerLocalPosition : OfferLocalPositions[index];
-        }
-
         public int ActiveFloatingOfferCount
         {
             get
@@ -477,7 +462,7 @@ namespace ForgeTax.Workshop
             for (int i = 0; i < _offerSlots.Length; i++)
             {
                 if (_offerSlots[i] == null) continue;
-                _offerSlots[i].transform.localPosition = GetOfferRestLocalPosition(i);
+                _offerSlots[i].transform.localPosition = OfferLocalPositions[i];
                 _offerSlots[i].transform.localScale = Vector3.one;
             }
             if (_eerieLightGo != null)
@@ -612,13 +597,13 @@ namespace ForgeTax.Workshop
                         }
                         else if (localT >= 1f)
                         {
-                            s.transform.localPosition = GetOfferRestLocalPosition(i);
+                            s.transform.localPosition = OfferLocalPositions[i];
                             s.transform.localScale = Vector3.one;
                         }
                         else
                         {
                             float ease = 1f - Mathf.Pow(1f - localT, 3f);
-                            s.transform.localPosition = Vector3.Lerp(origin, GetOfferRestLocalPosition(i), ease);
+                            s.transform.localPosition = Vector3.Lerp(origin, OfferLocalPositions[i], ease);
                             float pop = localT < 0.72f
                                 ? Mathf.Lerp(0f, 1.12f, localT / 0.72f)
                                 : Mathf.Lerp(1.12f, 1.0f, (localT - 0.72f) / 0.28f);
@@ -640,7 +625,7 @@ namespace ForgeTax.Workshop
                 for (int i = 0; i < _offerSlots.Length; i++)
                 {
                     if (_offerSlots[i] == null || !_offerSlots[i].activeSelf) continue;
-                    _offerSlots[i].transform.localPosition = GetOfferRestLocalPosition(i);
+                    _offerSlots[i].transform.localPosition = OfferLocalPositions[i];
                     _offerSlots[i].transform.localScale = Vector3.one;
                 }
                 if (_eerieLight != null) _eerieLight.intensity = _targetLightIntensity;
@@ -696,7 +681,7 @@ namespace ForgeTax.Workshop
                 for (int i = 0; i < _offerSlots.Length; i++)
                 {
                     if (_offerSlots[i] == null) continue;
-                    _offerSlots[i].transform.localPosition = GetOfferRestLocalPosition(i);
+                    _offerSlots[i].transform.localPosition = OfferLocalPositions[i];
                     _offerSlots[i].transform.localScale = Vector3.one;
                 }
                 if (_eerieLight != null) _eerieLight.intensity = 0f;
@@ -768,7 +753,7 @@ namespace ForgeTax.Workshop
                 {
                     GameObject slotGo = new GameObject("GhostOffer3D_" + i);
                     slotGo.transform.SetParent(_floatingOffersRoot.transform, false);
-                    slotGo.transform.localPosition = GetOfferRestLocalPosition(i);
+                    slotGo.transform.localPosition = OfferLocalPositions[i];
                     BoxCollider bc = slotGo.AddComponent<BoxCollider>();
                     bc.center = new Vector3(0f, 0.14f, 0f);
                     bc.size = new Vector3(0.42f, 0.48f, 0.42f);
@@ -843,15 +828,6 @@ namespace ForgeTax.Workshop
                     }
                     RelicModelLibrary.InstantiateGhostItem(itemId, slotGo.transform, 0.34f);
                 }
-                if (IsAttachedDaggerSlot(i))
-                {
-                    slotGo.transform.localPosition = AttachedDaggerLocalPosition;
-                    slotGo.transform.localRotation = AttachedDaggerLocalRotation;
-                }
-                else if (!_isTransitioning)
-                {
-                    slotGo.transform.localPosition = OfferLocalPositions[i];
-                }
             }
         }
 
@@ -871,36 +847,16 @@ namespace ForgeTax.Workshop
         private void Update()
         {
             if (!_isVisible || _isTransitioning || _ghostRoot == null || !_ghostRoot.activeSelf) return;
-            ApplyHoverPhase(_hoverPhase + Time.deltaTime * 1.4f, Time.deltaTime);
-        }
-
-        public void ApplyHoverPhaseForTest(float phase)
-        {
-            if (_ghostRoot == null || !_ghostRoot.activeSelf) return;
-            ApplyHoverPhase(phase, 0.016f);
-        }
-
-        private void ApplyHoverPhase(float phase, float dt)
-        {
-            _hoverPhase = phase;
+            _hoverPhase += Time.deltaTime * 1.4f;
             float bob = Mathf.Sin(_hoverPhase) * 0.035f;
             _ghostRoot.transform.localPosition = _baseLocalPos + new Vector3(0f, bob, 0f);
             for (int i = 0; i < _offerSlots.Length; i++)
             {
                 GameObject s = _offerSlots[i];
                 if (s == null || !s.activeSelf) continue;
-                if (IsAttachedDaggerSlot(i))
-                {
-                    // Dagger is held/attached at the merchant's hand/sleeve — rides rigidly with _ghostRoot.
-                    s.transform.localPosition = AttachedDaggerLocalPosition;
-                    s.transform.localRotation = AttachedDaggerLocalRotation;
-                }
-                else
-                {
-                    float slotBob = Mathf.Sin(_hoverPhase * 1.3f + i * 1.25f) * 0.03f;
-                    s.transform.localPosition = OfferLocalPositions[i] + new Vector3(0f, slotBob, 0f);
-                    s.transform.Rotate(0f, 32f * dt, 0f, Space.Self);
-                }
+                float slotBob = Mathf.Sin(_hoverPhase * 1.3f + i * 1.25f) * 0.03f;
+                s.transform.localPosition = OfferLocalPositions[i] + new Vector3(0f, slotBob, 0f);
+                s.transform.Rotate(0f, 32f * Time.deltaTime, 0f, Space.Self);
             }
         }
     }
