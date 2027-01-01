@@ -10,7 +10,10 @@ using UnityEditor.Android;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
+using WeChatWASM;
+using ForgeTax.Core;
 using ForgeTax.UI;
 using ForgeTax.Workshop;
 
@@ -83,6 +86,91 @@ namespace ForgeTax.Editor
             {
                 EditorApplication.Exit(result == BuildResult.Succeeded ? 0 : 1);
             }
+        }
+
+        /// <summary>
+        /// Batchmode WeChat MiniGame export wrapper around WXConvertCore.DoExport(true).
+        /// Supports args: -wechatOut <dir> (default project-relative Builds/WeChatMiniGame), -devBuild (optional).
+        /// Never uploads or submits to WeChat.
+        /// </summary>
+        public static void ExportWeChatMiniGameCli()
+        {
+            string projRoot = Directory.GetParent(Application.dataPath).FullName;
+            string outArg = GetArg("-wechatOut", Path.Combine(projRoot, "Builds", "WeChatMiniGame"));
+            string absOut = Path.IsPathRooted(outArg) ? Path.GetFullPath(outArg) : Path.GetFullPath(Path.Combine(projRoot, outArg));
+            Directory.CreateDirectory(absOut);
+
+            string relOut = MakeRelativePath(projRoot, absOut);
+            bool devBuild = HasFlag("-devBuild");
+
+            var cfg = WXConvertCore.config;
+            if (cfg == null)
+            {
+                Debug.LogError("[ForgeBuildTool] WXConvertCore.config is null.");
+                if (Application.isBatchMode) EditorApplication.Exit(1);
+                return;
+            }
+
+            string prevDst = cfg.ProjectConf.DST;
+            string prevRelDst = cfg.ProjectConf.relativeDST;
+            bool prevDev = cfg.CompileOptions.DevelopBuild;
+            bool prevWebgl2 = cfg.CompileOptions.Webgl2;
+            bool prevCompressDataPackage = cfg.ProjectConf.compressDataPackage;
+
+            WXConvertCore.WXExportError err;
+            try
+            {
+                if (string.IsNullOrEmpty(cfg.ProjectConf.Appid))
+                    cfg.ProjectConf.Appid = ForgeData.WeChatAppId;
+                if (string.IsNullOrEmpty(cfg.ProjectConf.projectName))
+                    cfg.ProjectConf.projectName = ForgeData.GameTitle;
+                cfg.ProjectConf.DST = absOut;
+                cfg.ProjectConf.relativeDST = relOut;
+                cfg.CompileOptions.DevelopBuild = devBuild;
+                cfg.CompileOptions.Webgl2 = true;
+                cfg.ProjectConf.compressDataPackage = true;
+                Debug.Log($"[ForgeBuildTool] compressDataPackage={(cfg.ProjectConf.compressDataPackage ? 1 : 0)}");
+
+                Debug.Log($"[ForgeBuildTool] Starting WXConvertCore.DoExport(buildWebGL=true) -> DST='{absOut}', relativeDST='{relOut}', DevelopBuild={devBuild}");
+                err = WXConvertCore.DoExport(true);
+                Debug.Log($"[ForgeBuildTool] WXConvertCore.DoExport finished: {err} -> '{absOut}'");
+            }
+            finally
+            {
+                cfg.ProjectConf.DST = prevDst;
+                cfg.ProjectConf.relativeDST = prevRelDst;
+                cfg.CompileOptions.DevelopBuild = prevDev;
+                cfg.CompileOptions.Webgl2 = prevWebgl2;
+                cfg.ProjectConf.compressDataPackage = prevCompressDataPackage;
+                // The WeChat SDK saves the config during export; persist the restored values too.
+                EditorUtility.SetDirty(cfg);
+                AssetDatabase.SaveAssetIfDirty(cfg);
+            }
+
+            if (Application.isBatchMode)
+            {
+                EditorApplication.Exit(err == WXConvertCore.WXExportError.SUCCEED ? 0 : 1);
+            }
+        }
+
+        private static bool HasFlag(string flag)
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        private static string MakeRelativePath(string fromDir, string toPath)
+        {
+            string fromNorm = Path.GetFullPath(fromDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string toNorm = Path.GetFullPath(toPath);
+            Uri fromUri = new Uri(fromNorm);
+            Uri toUri = new Uri(toNorm);
+            return Uri.UnescapeDataString(fromUri.MakeRelativeUri(toUri).ToString());
         }
 
         public static BuildResult BuildAndroid(bool highProfile, bool buildAppBundle, string outputPath)
@@ -459,6 +547,66 @@ namespace ForgeTax.Editor
                 }
                 cur = next;
             }
+        }
+    }
+
+    /// <summary>
+    /// Enables WXTouchInputOverride on EventSystem during WebGL / WeChat Mini Game player builds
+    /// so the serialized scene inside exported artifacts has WXTouchInputOverride enabled=true.
+    /// Does NOT run in Editor Play Mode (report == null) or on non-WebGL builds, keeping the
+    /// source WorkshopMain.unity disabled to avoid WXSDKManagerHandler scene-teardown leaks.
+    /// </summary>
+    public sealed class WeChatTouchSceneProcessor : IProcessSceneWithReport
+    {
+        public int callbackOrder => 0;
+
+        public void OnProcessScene(Scene scene, BuildReport report)
+        {
+            if (report == null || report.summary.platform != BuildTarget.WebGL)
+            {
+                return;
+            }
+
+            bool isMainScene = scene.path == "Assets/_Project/Scenes/WorkshopMain.unity"
+                               || string.Equals(scene.name, "WorkshopMain", StringComparison.Ordinal);
+            int enabledCount = EnableWxTouchInputOverrideInScene(scene, requireOnEventSystem: isMainScene);
+            Debug.Log($"[WeChatTouchSceneProcessor] Processed '{scene.name}' for {report.summary.platform}: enabledWxTouch={enabledCount}");
+        }
+
+        /// <summary>
+        /// Enables all WXTouchInputOverride components in the given scene.
+        /// When requireOnEventSystem is true, enforces that EventSystem carries an enabled WXTouchInputOverride.
+        /// </summary>
+        public static int EnableWxTouchInputOverrideInScene(Scene scene, bool requireOnEventSystem = false)
+        {
+            int enabledCount = 0;
+            bool eventSystemHasEnabledWxTouch = false;
+
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int r = 0; r < roots.Length; r++)
+            {
+                WXTouchInputOverride[] overrides = roots[r].GetComponentsInChildren<WXTouchInputOverride>(true);
+                for (int i = 0; i < overrides.Length; i++)
+                {
+                    WXTouchInputOverride wxTouch = overrides[i];
+                    if (wxTouch == null) continue;
+                    wxTouch.enabled = true;
+                    enabledCount++;
+                    if (wxTouch.GetComponent<EventSystem>() != null && wxTouch.enabled)
+                    {
+                        eventSystemHasEnabledWxTouch = true;
+                    }
+                    Debug.Log($"[WeChatTouchSceneProcessor] Enabled WXTouchInputOverride on '{wxTouch.gameObject.name}' in scene '{scene.name}' (enabled={wxTouch.enabled}).");
+                }
+            }
+
+            if (requireOnEventSystem && !eventSystemHasEnabledWxTouch)
+            {
+                throw new BuildFailedException(
+                    $"[WeChatTouchSceneProcessor] Pre-build gate FAILED: EventSystem in '{scene.path}' does not have an enabled WXTouchInputOverride.");
+            }
+
+            return enabledCount;
         }
     }
 

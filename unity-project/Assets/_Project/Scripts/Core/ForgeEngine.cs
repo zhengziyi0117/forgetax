@@ -2020,31 +2020,35 @@ namespace ForgeTax.Core
             // merchant.md: "From day 18 the Credit Stand gets its own slot until bought."
             // The credit stand is appended AFTER the normal slots offers are filled (see below).
             bool hasCredit = State.ExtraRelicSlots > 0 || GetItemCount("credit_stand") > 0;
-            bool creditExtraSlot = State.Day >= 18 && !hasCredit;
+            bool creditExtraSlot = ForgeData.IsGhostItemUnlocked("credit_stand", State.Day) && !hasCredit;
 
             // Day 3 first visit guarantees dragon_scale and regret_clock (tbl_quota).
             if (State.Day == 3)
             {
-                if (offers.Count < slots) offers.Add("dragon_scale");
-                if (offers.Count < slots) offers.Add("regret_clock");
+                if (offers.Count < slots && ForgeData.IsGhostItemUnlocked("dragon_scale", State.Day)) offers.Add("dragon_scale");
+                if (offers.Count < slots && ForgeData.IsGhostItemUnlocked("regret_clock", State.Day)) offers.Add("regret_clock");
             }
 
             var pool = new List<string>();
             for (int i = 0; i < ForgeData.GhostItems.Length; i++)
             {
                 var item = ForgeData.GhostItems[i];
-                if (item.UnlockDay > State.Day) continue;
+                if (!ForgeData.IsGhostItemUnlocked(item.Id, State.Day)) continue;
                 if (item.Id == "credit_stand") continue;
                 if (IsGhostTicket(item.Id)) continue;
                 if (offers.Contains(item.Id)) continue;
                 pool.Add(item.Id);
             }
-            // Day 6+: add exactly one random ticket type into the pool as a single option.
-            if (State.Day >= 6)
+            // Add exactly one random unlocked ticket type into the pool as a single option.
+            string[] tickets = { "ticket_damage", "ticket_hold", "ticket_success", "ticket_great" };
+            var unlockedTickets = new List<string>(tickets.Length);
+            for (int i = 0; i < tickets.Length; i++)
             {
-                string[] tickets = { "ticket_damage", "ticket_hold", "ticket_success", "ticket_great" };
-                pool.Add(tickets[_rng.NextInt(tickets.Length)]);
+                if (ForgeData.IsGhostItemUnlocked(tickets[i], State.Day))
+                    unlockedTickets.Add(tickets[i]);
             }
+            if (unlockedTickets.Count > 0)
+                pool.Add(unlockedTickets[_rng.NextInt(unlockedTickets.Count)]);
 
             // Shuffle pool and draw without replacement (never duplicate offers / never share stock across slots).
             for (int i = pool.Count - 1; i > 0; i--)
@@ -2095,6 +2099,9 @@ namespace ForgeTax.Core
 
             int left = State.GhostMerchant.Stock.TryGetValue(itemId, out int s) ? s : 0;
             if (left <= 0) return ActionResult.Fail("已售罄");
+
+            if (!ForgeData.IsGhostItemUnlocked(itemId, State.Day))
+                return ActionResult.Fail($"{item.Name}将于第 {item.UnlockDay} 天解锁");
 
             long price = ForgeData.GetGhostItemPrice(item, State.Day);
             if (HasRelic("underworld_regular_pass")) price = (long)Math.Round(price * 0.65);
@@ -3124,6 +3131,33 @@ namespace ForgeTax.Core
                     {
                         long halvedMax = Math.Max(1L, (long)Math.Round(s.Stats.MaxSwordValue * 0.5, MidpointRounding.AwayFromZero));
                         s.Stats.MaxSwordValue = Math.Max(maxPostMigrationAnyPeak, halvedMax);
+                    }
+                }
+
+                // Saved stock must obey the same unlock days as newly generated offers.
+                // Preserve items the player has already purchased.
+                if (s.GhostMerchant != null)
+                {
+                    var savedOffers = s.GhostMerchant.Offers;
+                    if (savedOffers != null)
+                    {
+                        savedOffers.RemoveAll(id =>
+                        {
+                            GhostItemDef savedDef = ForgeData.GetGhostItem(id);
+                            return savedDef != null && !ForgeData.IsGhostItemUnlocked(id, s.Day);
+                        });
+                    }
+                    var savedStock = s.GhostMerchant.Stock;
+                    if (savedStock != null)
+                    {
+                        var locked = new List<string>();
+                        foreach (var kv in savedStock)
+                        {
+                            GhostItemDef savedDef = ForgeData.GetGhostItem(kv.Key);
+                            if (savedDef != null && !ForgeData.IsGhostItemUnlocked(kv.Key, s.Day))
+                                locked.Add(kv.Key);
+                        }
+                        for (int i = 0; i < locked.Count; i++) savedStock.Remove(locked[i]);
                     }
                 }
 

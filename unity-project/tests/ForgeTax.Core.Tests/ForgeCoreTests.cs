@@ -1614,7 +1614,72 @@ namespace ForgeTax.Core.Tests
                 }
             }
 
+            // Ghost merchant unlock days: independent expected table from the original merchant data.
+            {
+                string[] ids = { "dragon_scale", "regret_clock", "cool_stardust", "basic_iron_sword", "merchant_sword",
+                                 "ticket_damage", "ticket_hold", "ticket_success", "ticket_great", "credit_stand" };
+                int[] days = { 3, 3, 6, 3, 3, 6, 6, 6, 6, 18 };
+                var advance = typeof(ForgeEngine).GetMethod("AdvanceToNextDay", BindingFlags.Instance | BindingFlags.NonPublic);
+                var counts = new int[31, 10];
+                int early = 0, unknown = 0;
+                Check(ForgeData.GhostItems.Length == ids.Length, "UNLOCK merchant pool size");
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    var def = ForgeData.GetGhostItem(ids[i]);
+                    Check(def != null && def.UnlockDay == days[i], "UNLOCK definition " + ids[i]);
+                }
+                for (int seed = 1; seed <= 30; seed++)
+                {
+                    var e = MakeEngine(seed);
+                    if (seed % 2 == 0) e.State.Relics.Add("wandering_ghosts_ledger");
+                    for (int day = 1; day <= 30; day++)
+                    {
+                        if (day > 1)
+                        {
+                            if (day > 24) { e.State.DragonDefeated = true; e.State.EndlessMode = true; }
+                            advance.Invoke(e, null);
+                        }
+                        foreach (string id in e.State.GhostMerchant.Offers)
+                        {
+                            int i = Array.IndexOf(ids, id);
+                            if (i < 0) { unknown++; continue; }
+                            counts[day, i]++;
+                            if (day < days[i]) early++;
+                        }
+                    }
+                }
+                Check(early == 0 && unknown == 0, "UNLOCK days 1-30, 30 seeds: no early or unknown items");
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    int after = 0;
+                    for (int day = days[i] + 1; day <= 30; day++) after += counts[day, i];
+                    Check(counts[days[i], i] > 0 && after > 0, "UNLOCK appears on and after unlock day: " + ids[i]);
+                }
+
+                var locked = MakeEngine(9);
+                locked.State.Day = 3;
+                locked.State.Gold = 1000000000L;
+                locked.State.GhostMerchant.Active = true;
+                locked.State.GhostMerchant.Offers = new List<string> { "dragon_scale", "cool_stardust", "ticket_hold", "credit_stand" };
+                locked.State.GhostMerchant.Stock = new Dictionary<string, int>
+                {
+                    { "dragon_scale", 1 }, { "cool_stardust", 1 }, { "ticket_hold", 1 }, { "credit_stand", 1 }
+                };
+                locked.State.Items["cool_stardust"] = 2;
+                foreach (string id in new[] { "cool_stardust", "ticket_hold", "credit_stand" })
+                    Check(!locked.BuyGhostItemById(id).Ok && locked.State.Gold == 1000000000L && locked.State.GhostMerchant.Stock[id] == 1,
+                          "UNLOCK purchase rejected before unlock: " + id);
+                var loaded = MakeEngine(10);
+                Check(loaded.LoadFromJson(locked.SaveToJson())
+                      && loaded.State.GhostMerchant.Offers.Count == 1
+                      && loaded.State.GhostMerchant.Offers[0] == "dragon_scale"
+                      && loaded.State.GhostMerchant.Stock.Count == 1
+                      && loaded.State.Items["cool_stardust"] == 2,
+                      "UNLOCK loading removes premature merchant stock but preserves purchased inventory");
+            }
+
             TestSaveMigrationLeftovers();
+
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
         }
@@ -1739,61 +1804,6 @@ namespace ForgeTax.Core.Tests
             }
         }
 
-        private static void TestSaveMigrationLeftovers()
-        {
-            // 1. a88a76b-era save (no saveVersion AND no valueMult key): PeakValue on Merchant swords was doubled
-            string a88Json = "{"
-                + "\"day\":3,\"gold\":500,\"nextSwordId\":5,\"selectedSwordId\":2,"
-                + "\"swords\":["
-                + "{\"id\":1,\"level\":5,\"peakLevel\":5,\"baseValue\":320,\"peakValue\":2430,\"source\":0,\"lane\":1,\"family\":0},"
-                + "{\"id\":2,\"level\":8,\"peakLevel\":8,\"baseValue\":640,\"peakValue\":32805,\"source\":1,\"lane\":0,\"family\":7},"
-                + "{\"id\":3,\"level\":5,\"peakLevel\":8,\"baseValue\":640,\"peakValue\":32805,\"source\":1,\"lane\":0,\"family\":8}"
-                + "]}";
-            var e1 = new ForgeEngine();
-            Check(e1.LoadFromJson(a88Json), "a88a76b save loads");
-            Check(e1.State.Swords[0].PeakValue == 2430, "a88a76b delivered +5 peak untouched (2430)");
-            Check(Math.Abs(e1.State.Swords[1].ValueMult - 1.0) < 1e-9, "a88a76b merchant +8 ValueMult stays 1.0");
-            Check(e1.State.Swords[1].PeakValue == 16403, $"a88a76b merchant +8 PeakValue 32805->16403 (got {e1.State.Swords[1].PeakValue})");
-            Check(e1.State.Swords[2].PeakValue == 16403, $"a88a76b down-leveled merchant (+8->+5) PeakValue 32805->16403 (got {e1.State.Swords[2].PeakValue})");
-            string e1Resaved = e1.SaveToJson();
-            Check(e1Resaved.Contains("\"saveVersion\":2"), "a88a76b re-save writes saveVersion=2");
-            var e1Reload = new ForgeEngine();
-            Check(e1Reload.LoadFromJson(e1Resaved), "a88a76b re-saved reloads");
-            Check(e1Reload.State.Swords[1].PeakValue == 16403, "a88a76b re-load does NOT double-halve PeakValue");
-            Check(Math.Abs(e1Reload.State.Swords[1].ValueMult - 1.0) < 1e-9, "a88a76b re-load keeps ValueMult=1.0");
-
-            // 2. PR #9-format save (no saveVersion, HAS valueMult=2): PendingShatter.PeakValue + Stats.MaxSwordValue migrated
-            string pr9ShatterJson = "{"
-                + "\"day\":4,\"gold\":900,\"nextSwordId\":6,\"selectedSwordId\":1,"
-                + "\"swords\":[{\"id\":1,\"level\":5,\"peakLevel\":5,\"baseValue\":320,\"valueMult\":1,\"peakValue\":2430,\"source\":0,\"lane\":1,\"family\":0}],"
-                + "\"stats\":{\"maxSwordLevel\":8,\"maxSwordValue\":32805},"
-                + "\"pendingShatter\":{\"swordId\":4,\"level\":8,\"peakValue\":32805,\"inFrenzy\":false},"
-                + "\"prevStrikeSnapshot\":{\"selectedSwordId\":4,\"gold\":900,\"swords\":["
-                + "{\"id\":4,\"level\":8,\"peakLevel\":8,\"baseValue\":640,\"valueMult\":2,\"peakValue\":32805,\"source\":1,\"lane\":0,\"family\":7}"
-                + "]}}";
-            var e2 = new ForgeEngine();
-            Check(e2.LoadFromJson(pr9ShatterJson), "PR #9 pendingShatter save loads");
-            Check(e2.State.PendingShatter != null && e2.State.PendingShatter.PeakValue == 16403, $"PR #9 PendingShatter.PeakValue 32805->16403 (got {e2.State.PendingShatter?.PeakValue})");
-            Check(e2.State.Stats.MaxSwordValue == 16403, $"PR #9 Stats.MaxSwordValue 32805->16403 (got {e2.State.Stats.MaxSwordValue})");
-            Check(e2.State.PrevStrikeSnapshot.Swords[0].PeakValue == 16403 && Math.Abs(e2.State.PrevStrikeSnapshot.Swords[0].ValueMult - 1.0) < 1e-9, "PR #9 PrevStrikeSnapshot merchant sword migrated cleanly");
-            var e2Reload = new ForgeEngine();
-            Check(e2Reload.LoadFromJson(e2.SaveToJson()), "PR #9 re-saved reloads");
-            Check(e2Reload.State.PendingShatter.PeakValue == 16403 && e2Reload.State.Stats.MaxSwordValue == 16403, "PR #9 re-load does NOT double-halve PendingShatter or Stats.MaxSwordValue");
-
-            // 3. Non-merchant higher Stats.MaxSwordValue is NOT halved even when a smaller merchant sword exists
-            string nonMerchMaxJson = "{"
-                + "\"day\":6,\"gold\":1200,\"nextSwordId\":5,\"selectedSwordId\":1,"
-                + "\"swords\":["
-                + "{\"id\":1,\"level\":10,\"peakLevel\":10,\"baseValue\":320,\"valueMult\":1,\"peakValue\":59049,\"source\":0,\"lane\":1,\"family\":0},"
-                + "{\"id\":2,\"level\":3,\"peakLevel\":3,\"baseValue\":640,\"valueMult\":2,\"peakValue\":2700,\"source\":1,\"lane\":0,\"family\":7}"
-                + "],"
-                + "\"stats\":{\"maxSwordLevel\":10,\"maxSwordValue\":59049}}";
-            var e3 = new ForgeEngine();
-            Check(e3.LoadFromJson(nonMerchMaxJson), "non-merchant max save loads");
-            Check(e3.State.Stats.MaxSwordValue == 59049, $"Higher non-merchant Stats.MaxSwordValue untouched (got {e3.State.Stats.MaxSwordValue})");
-            Check(e3.State.Swords[1].PeakValue == 1350 && Math.Abs(e3.State.Swords[1].ValueMult - 1.0) < 1e-9, "Smaller merchant sword still migrated cleanly");
-        }
-
         private static void CompareFieldsRecursive(object expected, object actual, string path, List<string> mismatches, ref int fieldsChecked)
         {
             if (expected == null && actual == null) return;
@@ -1855,6 +1865,61 @@ namespace ForgeTax.Core.Tests
                 fieldsChecked++;
                 CompareFieldsRecursive(f.GetValue(expected), f.GetValue(actual), path + "." + f.Name, mismatches, ref fieldsChecked);
             }
+        }
+
+        private static void TestSaveMigrationLeftovers()
+        {
+            // 1. a88a76b-era save (no saveVersion AND no valueMult key): PeakValue on Merchant swords was doubled
+            string a88Json = "{"
+                + "\"day\":3,\"gold\":500,\"nextSwordId\":5,\"selectedSwordId\":2,"
+                + "\"swords\":["
+                + "{\"id\":1,\"level\":5,\"peakLevel\":5,\"baseValue\":320,\"peakValue\":2430,\"source\":0,\"lane\":1,\"family\":0},"
+                + "{\"id\":2,\"level\":8,\"peakLevel\":8,\"baseValue\":640,\"peakValue\":32805,\"source\":1,\"lane\":0,\"family\":7},"
+                + "{\"id\":3,\"level\":5,\"peakLevel\":8,\"baseValue\":640,\"peakValue\":32805,\"source\":1,\"lane\":0,\"family\":8}"
+                + "]}";
+            var e1 = new ForgeEngine();
+            Check(e1.LoadFromJson(a88Json), "a88a76b save loads");
+            Check(e1.State.Swords[0].PeakValue == 2430, "a88a76b delivered +5 peak untouched (2430)");
+            Check(Math.Abs(e1.State.Swords[1].ValueMult - 1.0) < 1e-9, "a88a76b merchant +8 ValueMult stays 1.0");
+            Check(e1.State.Swords[1].PeakValue == 16403, $"a88a76b merchant +8 PeakValue 32805->16403 (got {e1.State.Swords[1].PeakValue})");
+            Check(e1.State.Swords[2].PeakValue == 16403, $"a88a76b down-leveled merchant (+8->+5) PeakValue 32805->16403 (got {e1.State.Swords[2].PeakValue})");
+            string e1Resaved = e1.SaveToJson();
+            Check(e1Resaved.Contains("\"saveVersion\":2"), "a88a76b re-save writes saveVersion=2");
+            var e1Reload = new ForgeEngine();
+            Check(e1Reload.LoadFromJson(e1Resaved), "a88a76b re-saved reloads");
+            Check(e1Reload.State.Swords[1].PeakValue == 16403, "a88a76b re-load does NOT double-halve PeakValue");
+            Check(Math.Abs(e1Reload.State.Swords[1].ValueMult - 1.0) < 1e-9, "a88a76b re-load keeps ValueMult=1.0");
+
+            // 2. PR #9-format save (no saveVersion, HAS valueMult=2): PendingShatter.PeakValue + Stats.MaxSwordValue migrated
+            string pr9ShatterJson = "{"
+                + "\"day\":4,\"gold\":900,\"nextSwordId\":6,\"selectedSwordId\":1,"
+                + "\"swords\":[{\"id\":1,\"level\":5,\"peakLevel\":5,\"baseValue\":320,\"valueMult\":1,\"peakValue\":2430,\"source\":0,\"lane\":1,\"family\":0}],"
+                + "\"stats\":{\"maxSwordLevel\":8,\"maxSwordValue\":32805},"
+                + "\"pendingShatter\":{\"swordId\":4,\"level\":8,\"peakValue\":32805,\"inFrenzy\":false},"
+                + "\"prevStrikeSnapshot\":{\"selectedSwordId\":4,\"gold\":900,\"swords\":["
+                + "{\"id\":4,\"level\":8,\"peakLevel\":8,\"baseValue\":640,\"valueMult\":2,\"peakValue\":32805,\"source\":1,\"lane\":0,\"family\":7}"
+                + "]}}";
+            var e2 = new ForgeEngine();
+            Check(e2.LoadFromJson(pr9ShatterJson), "PR #9 pendingShatter save loads");
+            Check(e2.State.PendingShatter != null && e2.State.PendingShatter.PeakValue == 16403, $"PR #9 PendingShatter.PeakValue 32805->16403 (got {e2.State.PendingShatter?.PeakValue})");
+            Check(e2.State.Stats.MaxSwordValue == 16403, $"PR #9 Stats.MaxSwordValue 32805->16403 (got {e2.State.Stats.MaxSwordValue})");
+            Check(e2.State.PrevStrikeSnapshot.Swords[0].PeakValue == 16403 && Math.Abs(e2.State.PrevStrikeSnapshot.Swords[0].ValueMult - 1.0) < 1e-9, "PR #9 PrevStrikeSnapshot merchant sword migrated cleanly");
+            var e2Reload = new ForgeEngine();
+            Check(e2Reload.LoadFromJson(e2.SaveToJson()), "PR #9 re-saved reloads");
+            Check(e2Reload.State.PendingShatter.PeakValue == 16403 && e2Reload.State.Stats.MaxSwordValue == 16403, "PR #9 re-load does NOT double-halve PendingShatter or Stats.MaxSwordValue");
+
+            // 3. Non-merchant higher Stats.MaxSwordValue is NOT halved even when a smaller merchant sword exists
+            string nonMerchMaxJson = "{"
+                + "\"day\":6,\"gold\":1200,\"nextSwordId\":5,\"selectedSwordId\":1,"
+                + "\"swords\":["
+                + "{\"id\":1,\"level\":10,\"peakLevel\":10,\"baseValue\":320,\"valueMult\":1,\"peakValue\":59049,\"source\":0,\"lane\":1,\"family\":0},"
+                + "{\"id\":2,\"level\":3,\"peakLevel\":3,\"baseValue\":640,\"valueMult\":2,\"peakValue\":2700,\"source\":1,\"lane\":0,\"family\":7}"
+                + "],"
+                + "\"stats\":{\"maxSwordLevel\":10,\"maxSwordValue\":59049}}";
+            var e3 = new ForgeEngine();
+            Check(e3.LoadFromJson(nonMerchMaxJson), "non-merchant max save loads");
+            Check(e3.State.Stats.MaxSwordValue == 59049, $"Higher non-merchant Stats.MaxSwordValue untouched (got {e3.State.Stats.MaxSwordValue})");
+            Check(e3.State.Swords[1].PeakValue == 1350 && Math.Abs(e3.State.Swords[1].ValueMult - 1.0) < 1e-9, "Smaller merchant sword still migrated cleanly");
         }
     }
 }
