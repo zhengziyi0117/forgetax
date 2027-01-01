@@ -1614,6 +1614,70 @@ namespace ForgeTax.Core.Tests
                 }
             }
 
+            // Ghost merchant unlock days: independent expected table from the original merchant data.
+            {
+                string[] ids = { "dragon_scale", "regret_clock", "cool_stardust", "basic_iron_sword", "merchant_sword",
+                                 "ticket_damage", "ticket_hold", "ticket_success", "ticket_great", "credit_stand" };
+                int[] days = { 3, 3, 6, 3, 3, 6, 6, 6, 6, 18 };
+                var advance = typeof(ForgeEngine).GetMethod("AdvanceToNextDay", BindingFlags.Instance | BindingFlags.NonPublic);
+                var counts = new int[31, 10];
+                int early = 0, unknown = 0;
+                Check(ForgeData.GhostItems.Length == ids.Length, "UNLOCK merchant pool size");
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    var def = ForgeData.GetGhostItem(ids[i]);
+                    Check(def != null && def.UnlockDay == days[i], "UNLOCK definition " + ids[i]);
+                }
+                for (int seed = 1; seed <= 30; seed++)
+                {
+                    var e = MakeEngine(seed);
+                    if (seed % 2 == 0) e.State.Relics.Add("wandering_ghosts_ledger");
+                    for (int day = 1; day <= 30; day++)
+                    {
+                        if (day > 1)
+                        {
+                            if (day > 24) { e.State.DragonDefeated = true; e.State.EndlessMode = true; }
+                            advance.Invoke(e, null);
+                        }
+                        foreach (string id in e.State.GhostMerchant.Offers)
+                        {
+                            int i = Array.IndexOf(ids, id);
+                            if (i < 0) { unknown++; continue; }
+                            counts[day, i]++;
+                            if (day < days[i]) early++;
+                        }
+                    }
+                }
+                Check(early == 0 && unknown == 0, "UNLOCK days 1-30, 30 seeds: no early or unknown items");
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    int after = 0;
+                    for (int day = days[i] + 1; day <= 30; day++) after += counts[day, i];
+                    Check(counts[days[i], i] > 0 && after > 0, "UNLOCK appears on and after unlock day: " + ids[i]);
+                }
+
+                var locked = MakeEngine(9);
+                locked.State.Day = 3;
+                locked.State.Gold = 1000000000L;
+                locked.State.GhostMerchant.Active = true;
+                locked.State.GhostMerchant.Offers = new List<string> { "dragon_scale", "cool_stardust", "ticket_hold", "credit_stand" };
+                locked.State.GhostMerchant.Stock = new Dictionary<string, int>
+                {
+                    { "dragon_scale", 1 }, { "cool_stardust", 1 }, { "ticket_hold", 1 }, { "credit_stand", 1 }
+                };
+                locked.State.Items["cool_stardust"] = 2;
+                foreach (string id in new[] { "cool_stardust", "ticket_hold", "credit_stand" })
+                    Check(!locked.BuyGhostItemById(id).Ok && locked.State.Gold == 1000000000L && locked.State.GhostMerchant.Stock[id] == 1,
+                          "UNLOCK purchase rejected before unlock: " + id);
+                var loaded = MakeEngine(10);
+                Check(loaded.LoadFromJson(locked.SaveToJson())
+                      && loaded.State.GhostMerchant.Offers.Count == 1
+                      && loaded.State.GhostMerchant.Offers[0] == "dragon_scale"
+                      && loaded.State.GhostMerchant.Stock.Count == 1
+                      && loaded.State.Items["cool_stardust"] == 2,
+                      "UNLOCK loading removes premature merchant stock but preserves purchased inventory");
+            }
+
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
         }
