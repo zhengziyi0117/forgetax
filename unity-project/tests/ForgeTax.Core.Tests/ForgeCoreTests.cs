@@ -1439,6 +1439,70 @@ namespace ForgeTax.Core.Tests
                     "V11 starter: worn_whetstone and thorn_weight card texts differ");
             }
 
+            // ---- P0-2: Ghost Merchant Special Sword Value (grades.json specialSwordValue +0..+30 & Save Round-Trip) ----
+            {
+                long[] specialSwordValue = {
+                    640, 960, 1440, 2160, 3240, 4860, 7290, 10935, 16403, 24604,
+                    36906, 55358, 83038, 124556, 186835, 280252, 420378, 630567, 945851, 1418776,
+                    2128164, 3192246, 4788370, 7182555, 10773832, 16160748, 24241122, 36361682, 54542524, 81813785,
+                    122720678
+                };
+                for (int lv = 0; lv <= 30; lv++)
+                {
+                    var engM = new ForgeEngine(new SystemRng(500 + lv));
+                    engM.StartNewRun();
+                    var ms = engM.SpawnNewSword(lv, null, SwordSource.Merchant);
+                    long val = engM.GetSwordValue(ms);
+                    Check(ms.BaseValue == 640 && Math.Abs(ms.ValueMult - 1.0) < 1e-9 && val == specialSwordValue[lv],
+                        $"P0-2 merchant sword +{lv}: expected {specialSwordValue[lv]}G, got {val}G (base={ms.BaseValue}, mult={ms.ValueMult})");
+
+                    string json = engM.SaveToJson();
+                    var engM2 = new ForgeEngine(new SystemRng(600 + lv));
+                    bool ok = engM2.LoadFromJson(json);
+                    var ms2 = engM2.State.Swords.Find(x => x.Id == ms.Id);
+                    long val2 = ms2 != null ? engM2.GetSwordValue(ms2) : -1;
+                    Check(ok && ms2 != null && val2 == specialSwordValue[lv],
+                        $"P0-2 merchant sword +{lv} after save/load: expected {specialSwordValue[lv]}G, got {val2}G");
+                }
+
+                // BuyGhostItemById("merchant_sword") + underworld_regular_pass free sword + ValueMult relic stacking
+                var engBuy = new ForgeEngine(new SystemRng(777));
+                engBuy.StartNewRun();
+                engBuy.State.Day = 3;
+                engBuy.State.Gold = 50000;
+                engBuy.State.Relics.Add("underworld_regular_pass");
+                engBuy.State.Relics.Add("double_knot");
+                engBuy.State.GhostMerchant.Active = true;
+                engBuy.State.GhostMerchant.Offers.Add("merchant_sword");
+                engBuy.State.GhostMerchant.Stock["merchant_sword"] = 3;
+                int beforeCount = engBuy.State.Swords.Count;
+                Check(engBuy.BuyGhostItemById("merchant_sword").Ok, "P0-2 BuyGhostItem(merchant_sword) #1 ok");
+                var bought1 = engBuy.State.Swords[engBuy.State.Swords.Count - 1];
+                Check(engBuy.GetSwordValue(bought1) == 640 && bought1.BaseValue == 640 && Math.Abs(bought1.ValueMult - 1.0) < 1e-9,
+                    $"P0-2 bought +0 merchant_sword == 640G (actual={engBuy.GetSwordValue(bought1)}G)");
+
+                // Verify save/load keeps 640G
+                var engBuyLoaded = new ForgeEngine(new SystemRng(778));
+                Check(engBuyLoaded.LoadFromJson(engBuy.SaveToJson())
+                      && engBuyLoaded.GetSwordValue(engBuyLoaded.State.Swords[engBuyLoaded.State.Swords.Count - 1]) == 640,
+                    "P0-2 bought +0 merchant_sword stays 640G after save/load");
+
+                // 2nd purchase triggers underworld_regular_pass free 3rd merchant sword, also 640G
+                Check(engBuy.BuyGhostItemById("merchant_sword").Ok && engBuy.State.Swords.Count == beforeCount + 3,
+                    "P0-2 regular pass grants free 3rd merchant sword");
+                var freeSw = engBuy.State.Swords[engBuy.State.Swords.Count - 1];
+                Check(engBuy.GetSwordValue(freeSw) == 640 && Math.Abs(freeSw.ValueMult - 1.0) < 1e-9,
+                    $"P0-2 regular pass free merchant_sword == 640G (actual={engBuy.GetSwordValue(freeSw)}G)");
+
+                // Verify ValueMult relic (double_knot: 2 consecutive successes -> x1.15) stacks cleanly on 640 base
+                engBuy.SelectSword(bought1.Id);
+                engBuy.StrikeSword(forcedRoll: 600); // Success #1 (+1)
+                engBuy.StrikeSword(forcedRoll: 600); // Success #2 (+2, ValueMult *= 1.15)
+                long expectedStacked = (long)Math.Round(640 * Math.Pow(1.5, bought1.Level) * 1.15, MidpointRounding.AwayFromZero);
+                Check(Math.Abs(bought1.ValueMult - 1.15) < 1e-9 && engBuy.GetSwordValue(bought1) == expectedStacked,
+                    $"P0-2 double_knot ValueMult stacks cleanly on merchant sword (mult={bought1.ValueMult}, val={engBuy.GetSwordValue(bought1)}G, expected={expectedStacked}G)");
+            }
+
             Console.WriteLine($"ForgeTax.Core Tests: {_passed} passed, {_failed} failed");
             return _failed == 0 ? 0 : 1;
         }

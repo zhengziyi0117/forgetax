@@ -131,7 +131,7 @@ namespace ForgeTax.Core
             double v = baseVal * gMult * vMult;
             if (HasRelic("iron_signet")) v *= 1.25;
             if (HasRelic("dragon_signet") && sword.Level >= 12) v *= 1.5;
-            return Math.Max(1L, (long)Math.Round(v));
+            return Math.Max(1L, (long)Math.Round(v, MidpointRounding.AwayFromZero));
         }
 
         public Sword GetSelectedSword()
@@ -257,7 +257,7 @@ namespace ForgeTax.Core
                 Lane = ln,
                 FamilyBranch = branch & 1,
                 Family = fam,
-                ValueMult = src == SwordSource.Merchant ? 2.0 : 1.0
+                ValueMult = 1.0
             };
             LockFamilyIfReady(sword);
             sword.PeakValue = GetSwordValue(sword);
@@ -2122,24 +2122,21 @@ namespace ForgeTax.Core
             }
             else if (itemId == "merchant_sword" || itemId == "iron_blank")
             {
-                // Merchant swords: WorldTree/Fishblade/Funerary, worth twice an ordinary sword.
-                var ms = SpawnNewSword(0, null, SwordSource.Merchant);
-                if (ms != null) ms.ValueMult = 2.0;
+                // Merchant swords: WorldTree/Fishblade/Funerary; SwordForms.BaseValueForSource(Merchant) = 640 (2x ordinary).
+                SpawnNewSword(0, null, SwordSource.Merchant);
                 if (HasRelic("underworld_regular_pass"))
                 {
                     State.TwinCountToday++;
                     if (State.TwinCountToday >= 2)
                     {
-                        var free = SpawnNewSword(0, null, SwordSource.Merchant);
-                        if (free != null) free.ValueMult = 2.0;
+                        SpawnNewSword(0, null, SwordSource.Merchant);
                         State.TwinCountToday = 0;
                     }
                 }
             }
             else if (itemId == "refined_blank")
             {
-                var rs = SpawnNewSword(3, null, SwordSource.Merchant);
-                if (rs != null) rs.ValueMult = 2.0;
+                SpawnNewSword(3, null, SwordSource.Merchant);
             }
             else if (itemId == "ticket_damage")
             {

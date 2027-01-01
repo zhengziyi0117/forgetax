@@ -564,6 +564,8 @@ namespace ForgeTax.Editor
             RunV25kCombViewChecks(ctrl, camRig);
             RunV25lCombMaterialChecks(ctrl, camRig);
 
+            RunP02MerchantSwordValueProbe();
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
         }
@@ -2947,6 +2949,59 @@ namespace ForgeTax.Editor
 
             int matsAfter = Resources.FindObjectsOfTypeAll<Material>().Length;
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
+        }
+
+        [MenuItem("ForgeTax/Run P0-2 Merchant Sword Value Probe")]
+        public static void RunP02MerchantSwordProbeCli()
+        {
+            _pass = _fail = 0;
+            Log.Length = 0;
+            RunP02MerchantSwordValueProbe();
+            string summary = $"[P0-2 Probe] SUMMARY: {_pass} passed, {_fail} failed";
+            Log.AppendLine(summary);
+            Debug.Log(summary);
+            Directory.CreateDirectory("/workspace/forgetax-fix/p0-2-evidence");
+            File.WriteAllText("/workspace/forgetax-fix/p0-2-evidence/p0_2_merchant_probe.log", Log.ToString());
+            if (_fail > 0) throw new Exception(summary);
+        }
+
+        private static void RunP02MerchantSwordValueProbe()
+        {
+            long[] specialSwordValue = {
+                640, 960, 1440, 2160, 3240, 4860, 7290, 10935, 16403, 24604,
+                36906, 55358, 83038, 124556, 186835, 280252, 420378, 630567, 945851, 1418776,
+                2128164, 3192246, 4788370, 7182555, 10773832, 16160748, 24241122, 36361682, 54542524, 81813785,
+                122720678
+            };
+            int okLevels = 0, okRoundTrip = 0;
+            for (int lv = 0; lv <= 30; lv++)
+            {
+                var eng = new ForgeEngine(new SystemRng(500 + lv));
+                eng.StartNewRun();
+                var ms = eng.SpawnNewSword(lv, null, SwordSource.Merchant);
+                if (ms.BaseValue == 640 && Math.Abs(ms.ValueMult - 1.0) < 1e-9 && eng.GetSwordValue(ms) == specialSwordValue[lv])
+                    okLevels++;
+                var eng2 = new ForgeEngine(new SystemRng(600 + lv));
+                if (eng2.LoadFromJson(eng.SaveToJson()))
+                {
+                    var ms2 = eng2.State.Swords.Find(x => x.Id == ms.Id);
+                    if (ms2 != null && eng2.GetSwordValue(ms2) == specialSwordValue[lv]) okRoundTrip++;
+                }
+            }
+            Check(okLevels == 31, $"p0-2 merchant sword +0..+30 matches grades.json specialSwordValue ({okLevels}/31)");
+            Check(okRoundTrip == 31, $"p0-2 merchant sword +0..+30 preserved after save/load round-trip ({okRoundTrip}/31)");
+
+            var engBuy = new ForgeEngine(new SystemRng(777));
+            engBuy.StartNewRun();
+            engBuy.State.Day = 3;
+            engBuy.State.Gold = 50000;
+            engBuy.State.GhostMerchant.Active = true;
+            engBuy.State.GhostMerchant.Offers.Add("merchant_sword");
+            engBuy.State.GhostMerchant.Stock["merchant_sword"] = 1;
+            bool boughtOk = engBuy.BuyGhostItemById("merchant_sword").Ok;
+            var boughtSw = engBuy.State.Swords[engBuy.State.Swords.Count - 1];
+            Check(boughtOk && engBuy.GetSwordValue(boughtSw) == 640 && boughtSw.BaseValue == 640 && Math.Abs(boughtSw.ValueMult - 1.0) < 1e-9,
+                $"p0-2 BuyGhostItem(merchant_sword) spawns +0 sword worth 640G (actual={engBuy.GetSwordValue(boughtSw)}G)");
         }
 
         private static void Finish()
