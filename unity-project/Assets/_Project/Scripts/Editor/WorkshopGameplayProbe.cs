@@ -569,6 +569,8 @@ namespace ForgeTax.Editor
 
             RunP1AnvilGeometryProbe();
 
+            SwordRackClipProbe.RunChecks(ctrl, Check, Info);
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             Finish();
         }

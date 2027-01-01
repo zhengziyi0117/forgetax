@@ -1183,16 +1183,16 @@ namespace ForgeTax.Editor
 
             // Base rack fallback collider (slotIndex = -1 so aiming at empty rack returns held sword cleanly)
             BoxCollider col = rack.AddComponent<BoxCollider>();
-            col.center = new Vector3(0f, 0.45f, 0.08f);
-            col.size = new Vector3(1.38f, 0.90f, 0.44f);
+            col.center = new Vector3(0f, 0.45f, 0.04f);
+            col.size = new Vector3(1.82f, 0.90f, 0.52f);
             AddInteractable(rack, InteractableKind.SwordRack, -1, "工坊剑架", "拿起或放回铁剑");
 
-            // Matte dark wooden upright sword stand
-            CreatePrimitive("Rack_Base", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.08f, 0f), new Vector3(1.38f, 0.16f, 0.48f), matWood);
-            CreatePrimitive("Rack_PostL", PrimitiveType.Cube, rack.transform, new Vector3(-0.62f, 0.85f, 0.04f), new Vector3(0.10f, 1.56f, 0.14f), matWood);
-            CreatePrimitive("Rack_PostR", PrimitiveType.Cube, rack.transform, new Vector3(0.62f, 0.85f, 0.04f), new Vector3(0.10f, 1.56f, 0.14f), matWood);
-            CreatePrimitive("Rack_BarTop", PrimitiveType.Cube, rack.transform, new Vector3(0f, 1.24f, 0.04f), new Vector3(1.26f, 0.08f, 0.10f), matWood);
-            CreatePrimitive("Rack_BarMid", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.56f, 0.04f), new Vector3(1.26f, 0.08f, 0.10f), matWood);
+            // Matte dark wooden upright sword stand (back-mounted support frame at z=+0.18 so both sword rows sit cleanly in front)
+            CreatePrimitive("Rack_Base", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.08f, 0f), new Vector3(1.82f, 0.16f, 0.52f), matWood);
+            CreatePrimitive("Rack_PostL", PrimitiveType.Cube, rack.transform, new Vector3(-0.84f, 0.85f, 0.18f), new Vector3(0.10f, 1.56f, 0.12f), matWood);
+            CreatePrimitive("Rack_PostR", PrimitiveType.Cube, rack.transform, new Vector3(0.84f, 0.85f, 0.18f), new Vector3(0.10f, 1.56f, 0.12f), matWood);
+            CreatePrimitive("Rack_BarTop", PrimitiveType.Cube, rack.transform, new Vector3(0f, 1.24f, 0.18f), new Vector3(1.70f, 0.08f, 0.08f), matWood);
+            CreatePrimitive("Rack_BarMid", PrimitiveType.Cube, rack.transform, new Vector3(0f, 0.56f, 0.18f), new Vector3(1.70f, 0.08f, 0.08f), matWood);
 
             // West-wall Daily Sword Delivery Chute / Hatch directly above the sword rack
             GameObject chute = new GameObject("Station_SwordChute");
@@ -1222,12 +1222,12 @@ namespace ForgeTax.Editor
             rackStation.slotRoots = new Transform[SwordRackStation.MaxRackSlots];
             rackStation.slotInteractables = new WorkshopInteractable[SwordRackStation.MaxRackSlots];
 
-            float[] xs = new float[] { -0.36f, 0.00f, 0.36f };
+            float[] xs = new float[] { -0.52f, 0.00f, 0.52f };
             for (int i = 0; i < SwordRackStation.MaxRackSlots; i++)
             {
                 bool front = i < 3;
                 float x = xs[i % 3];
-                float z = front ? -0.14f : 0.04f;
+                float z = front ? -0.17f : 0.02f;
                 GameObject slotObj = new GameObject("RackSwordSlot_" + i);
                 slotObj.transform.SetParent(rack.transform, false);
                 slotObj.transform.localPosition = new Vector3(x, 0.78f, z);
@@ -1235,7 +1235,7 @@ namespace ForgeTax.Editor
 
                 BoxCollider slotCol = slotObj.AddComponent<BoxCollider>();
                 slotCol.center = new Vector3(0f, 0.14f, 0f);
-                slotCol.size = new Vector3(0.28f, 1.24f, 0.24f);
+                slotCol.size = new Vector3(0.36f, 1.24f, 0.16f);
                 AddInteractable(slotObj, InteractableKind.SwordRack, i, "剑架铁剑", "拿起铁剑");
                 WorkshopInteractable wi = slotObj.GetComponent<WorkshopInteractable>();
 
