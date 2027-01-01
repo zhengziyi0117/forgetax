@@ -335,6 +335,13 @@ namespace ForgeTax.Core
             return RelicMap.TryGetValue(id, out var def) ? def : null;
         }
 
+        // Single unlock gate for every ghost merchant offer, including tickets and the credit stand.
+        public static bool IsGhostItemUnlocked(string id, int day)
+        {
+            GhostItemDef def = GetGhostItem(id);
+            return def != null && day >= def.UnlockDay;
+        }
+
         public static GhostItemDef GetGhostItem(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
