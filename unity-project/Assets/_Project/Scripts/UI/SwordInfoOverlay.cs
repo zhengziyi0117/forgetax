@@ -28,6 +28,7 @@ namespace ForgeTax.UI
             public long AltarTotalValue;
             public long DailyQuota;
             public string AltarDetailLines;
+            public string ForgedBy;
         }
 
         /// <summary>
@@ -116,8 +117,9 @@ namespace ForgeTax.UI
                 return;
             }
 
-            // On the Anvil, the diegetic 3D WallProbBoard already displays all stats.
-            if (aimed != null && aimed.kind == InteractableKind.Anvil)
+            // On the Anvil at home, the diegetic 3D WallProbBoard already displays all stats;
+            // when visiting a teammate, show the card so visitors can inspect ForgedBy & value before stealing.
+            if (aimed != null && aimed.kind == InteractableKind.Anvil && !_controller.IsVisitingTeammate)
             {
                 BeginAimedFadeOut();
             }
@@ -254,13 +256,13 @@ namespace ForgeTax.UI
 
             // Compact top-center held-sword pill (clear of top-left menu/status and bottom controls)
             _heldRoot = CreatePanel("HeldSwordCard", parent, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -16f), new Vector2(260f, 32f), new Vector2(0.5f, 1f));
+                new Vector2(0f, -16f), new Vector2(340f, 32f), new Vector2(0.5f, 1f));
             _heldRt = _heldRoot.GetComponent<RectTransform>();
             Image heldBg = _heldRoot.AddComponent<Image>();
             heldBg.color = new Color(0.08f, 0.06f, 0.04f, 0.62f);
             heldBg.raycastTarget = false;
             _heldText = CreateLabel(_heldRoot.transform, "HeldText", font, metaSize, TextAnchor.MiddleCenter,
-                new Color(0.98f, 0.93f, 0.82f), Vector2.zero, new Vector2(244f, 26f));
+                new Color(0.98f, 0.93f, 0.82f), Vector2.zero, new Vector2(324f, 26f));
             _heldRoot.SetActive(false);
 
             // Direction hint (edge arrow + label) — arrows use glyphs present in ForgeChinese.otf
@@ -371,6 +373,12 @@ namespace ForgeTax.UI
         public static SwordOverlayInfo? ResolveHeld(ForgeGameController controller)
         {
             if (controller == null || controller.Engine == null) return null;
+            if (controller.IsVisitingTeammate)
+            {
+                Sword carried = controller.CoopBridge != null ? controller.CoopBridge.CarriedVisitingSword : null;
+                if (carried == null) return null;
+                return BuildSwordInfo(controller.Engine, carried, ForgeUiText.LocInHand);
+            }
             if (controller.SwordLocation != SwordCarryLocation.InPlayerHand) return null;
             Sword sw = controller.Engine.GetSelectedSword();
             if (sw == null || sw.OnAltar) return null;
@@ -404,7 +412,8 @@ namespace ForgeTax.UI
                 AltarSwordCount = 0,
                 AltarTotalValue = 0,
                 DailyQuota = 0,
-                AltarDetailLines = null
+                AltarDetailLines = null,
+                ForgedBy = sword.ForgedBy ?? string.Empty
             };
         }
 
@@ -508,7 +517,8 @@ namespace ForgeTax.UI
                 && a.PreheatLeft == b.PreheatLeft
                 && a.Preheated == b.Preheated
                 && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
-                && string.Equals(a.LocationLabel, b.LocationLabel, StringComparison.Ordinal);
+                && string.Equals(a.LocationLabel, b.LocationLabel, StringComparison.Ordinal)
+                && string.Equals(a.ForgedBy, b.ForgedBy, StringComparison.Ordinal);
         }
 
         private static string CompactAltarDetails(string details)
@@ -525,13 +535,23 @@ namespace ForgeTax.UI
         {
             bool showPreheat = info.Preheated && info.PreheatLeft > 0;
             bool showLoc = !string.IsNullOrEmpty(info.LocationLabel);
+            bool showForgedBy = !string.IsNullOrEmpty(info.ForgedBy);
+            string baseLine;
             if (showPreheat && showLoc)
-                return $"预热保护 剩 {info.PreheatLeft} 锤  ·  所在：{info.LocationLabel}";
-            if (showPreheat)
-                return $"预热保护 剩 {info.PreheatLeft} 锤";
-            if (showLoc)
-                return $"所在：{info.LocationLabel}";
-            return string.Empty;
+                baseLine = $"预热 剩{info.PreheatLeft}锤 · {info.LocationLabel}";
+            else if (showPreheat)
+                baseLine = $"预热保护 剩 {info.PreheatLeft} 锤";
+            else if (showLoc)
+                baseLine = $"所在：{info.LocationLabel}";
+            else
+                baseLine = string.Empty;
+
+            if (showForgedBy)
+            {
+                string credit = $"锻造：{info.ForgedBy}";
+                return string.IsNullOrEmpty(baseLine) ? credit : $"{credit} · {baseLine}";
+            }
+            return baseLine;
         }
 
         private void BeginAimedFadeOut()
@@ -564,7 +584,8 @@ namespace ForgeTax.UI
                 || _lastHeld.Value != info.Value
                 || _lastHeld.PreheatLeft != info.PreheatLeft
                 || _lastHeld.Preheated != info.Preheated
-                || !string.Equals(_lastHeld.Name, info.Name, StringComparison.Ordinal);
+                || !string.Equals(_lastHeld.Name, info.Name, StringComparison.Ordinal)
+                || !string.Equals(_lastHeld.ForgedBy, info.ForgedBy, StringComparison.Ordinal);
 
             if (changed)
             {
@@ -573,9 +594,11 @@ namespace ForgeTax.UI
                 _sb.Length = 0;
                 _sb.Append(info.Name ?? ForgeUiText.SwordFallbackName)
                     .Append(" +").Append(info.Level)
-                    .Append(" · 价值 ").Append(ForgeUiText.FormatGoldWithUnit(info.Value));
+                    .Append(" · ").Append(ForgeUiText.FormatGoldWithUnit(info.Value));
+                if (!string.IsNullOrEmpty(info.ForgedBy))
+                    _sb.Append(" · 锻造：").Append(info.ForgedBy);
                 if (info.Preheated && info.PreheatLeft > 0)
-                    _sb.Append("  ·  预热 剩 ").Append(info.PreheatLeft).Append(" 锤");
+                    _sb.Append(" · 预热剩").Append(info.PreheatLeft).Append("锤");
                 _heldText.text = _sb.ToString();
             }
 

@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const dgram = require('dgram');
 const os = require('os');
 
-const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B05';
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_PLAYERS_PER_ROOM = 4;
 const MAX_EMOTE_ID = 5;
@@ -228,6 +228,10 @@ function createServer(opts = {}) {
         nickname: m.nickname,
         slot: i,
         isHost: m.playerId === room.hostId,
+        workshopOwnerId: m.workshopOwnerId || m.playerId,
+        bellReady: Boolean(m.bellReady),
+        day: m.day || 1,
+        swordCount: m.swordCount || 0,
       });
     }
     return list;
@@ -249,11 +253,29 @@ function createServer(opts = {}) {
     });
   }
 
+  function checkAndTriggerAllBellAdvance(room) {
+    if (!room || room.players.size === 0) return;
+    for (const m of room.players.values()) {
+      if (!m.bellReady) return;
+    }
+    for (const m of room.players.values()) {
+      m.bellReady = false;
+    }
+    broadcast(room, {
+      type: 'advance_day',
+      roomCode: room.code,
+      message: '全员已敲钟！所有工坊同步进入下一天！',
+    });
+    broadcastRoomState(room);
+  }
+
   function removeMember(member) {
     if (!member.roomCode) return;
     const room = rooms.get(member.roomCode);
     const oldPid = member.playerId;
     member.roomCode = null;
+    member.bellReady = false;
+    member.workshopOwnerId = oldPid;
     if (!room) return;
 
     const current = room.players.get(oldPid);
@@ -267,6 +289,16 @@ function createServer(opts = {}) {
       return;
     }
 
+    for (const m of room.players.values()) {
+      if (m.workshopOwnerId === oldPid) {
+        m.workshopOwnerId = m.playerId;
+        m.ws.sendJson({
+          type: 'force_return_home',
+          message: `${member.nickname} 离开了房间，已自动回到你的工坊`,
+        });
+      }
+    }
+
     if (room.hostId === oldPid) {
       room.hostId = room.order[0];
       const nextHost = room.players.get(room.hostId);
@@ -278,6 +310,7 @@ function createServer(opts = {}) {
       });
     }
     broadcastRoomState(room);
+    checkAndTriggerAllBellAdvance(room);
   }
 
   function countPlayers() {
@@ -331,11 +364,17 @@ function createServer(opts = {}) {
     );
     socket.setNoDelay(true);
 
+    const pid = genId(12);
     const member = {
       ws: null,
-      playerId: genId(12),
+      playerId: pid,
       nickname: '无名铁匠',
       roomCode: null,
+      workshopOwnerId: pid,
+      bellReady: false,
+      day: 1,
+      swordCount: 3,
+      workshopSnapshot: '',
     };
 
     const ws = attachWsClient(
@@ -376,6 +415,8 @@ function createServer(opts = {}) {
           member.playerId = msg.playerId.trim().slice(0, 32);
         }
         member.nickname = sanitizeNickname(msg.nickname);
+        member.workshopOwnerId = member.playerId;
+        member.bellReady = false;
         const code = genRoomCode(rooms);
         const room = {
           code,
@@ -422,6 +463,11 @@ function createServer(opts = {}) {
         member.playerId = requestedPid;
         member.nickname = sanitizeNickname(msg.nickname);
         member.roomCode = code;
+        member.workshopOwnerId = member.playerId;
+        member.bellReady = existingSlot ? Boolean(existingSlot.bellReady) : false;
+        if (existingSlot && existingSlot.workshopSnapshot) {
+          member.workshopSnapshot = existingSlot.workshopSnapshot;
+        }
 
         if (existingSlot && existingSlot !== member) {
           existingSlot.roomCode = null;
@@ -470,6 +516,7 @@ function createServer(opts = {}) {
         broadcast(room, {
           type: 'pose',
           playerId: member.playerId,
+          workshopOwnerId: member.workshopOwnerId || member.playerId,
           x: Number(msg.x) || 0,
           y: Number(msg.y) || 0,
           z: Number(msg.z) || 0,
@@ -478,8 +525,190 @@ function createServer(opts = {}) {
           holding: Boolean(msg.holding),
           swordLevel: Math.max(0, Math.min(99, Number(msg.swordLevel) || 0)),
           swordForm: String(msg.swordForm || 'worn_sword').slice(0, 32),
+          forgedBy: String(msg.forgedBy || '').slice(0, 24),
           swinging: Boolean(msg.swinging),
         }, member.playerId);
+        break;
+      }
+
+      case 'workshop_snapshot': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const payload = typeof msg.snapshot === 'string' ? msg.snapshot : '';
+        if (!payload || payload.length > MAX_PAYLOAD_BYTES - 1024) return;
+        member.workshopSnapshot = payload;
+        const newDay = Math.max(1, Math.floor(Number(msg.day) || member.day || 1));
+        const newCount = Math.max(0, Math.floor(Number(msg.swordCount) || 0));
+        const metaChanged = newDay !== member.day || newCount !== member.swordCount;
+        member.day = newDay;
+        member.swordCount = newCount;
+        for (const [pid, m] of room.players.entries()) {
+          if (pid === member.playerId) continue;
+          if (m.workshopOwnerId === member.playerId) {
+            m.ws.sendJson({
+              type: 'workshop_snapshot',
+              ownerPlayerId: member.playerId,
+              ownerName: member.nickname,
+              snapshot: payload,
+            });
+          }
+        }
+        if (metaChanged) broadcastRoomState(room);
+        break;
+      }
+
+      case 'visit_workshop': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const reqTarget = String(msg.targetPlayerId || member.playerId).trim();
+        const target = room.players.get(reqTarget) || member;
+        const prevOwner = member.workshopOwnerId;
+        member.workshopOwnerId = target.playerId;
+        broadcastRoomState(room);
+        if (target.playerId !== member.playerId) {
+          if (target.workshopSnapshot) {
+            member.ws.sendJson({
+              type: 'workshop_snapshot',
+              ownerPlayerId: target.playerId,
+              ownerName: target.nickname,
+              snapshot: target.workshopSnapshot,
+            });
+          }
+          target.ws.sendJson({
+            type: 'request_workshop_snapshot',
+            forPlayerId: member.playerId,
+            forName: member.nickname,
+          });
+          if (prevOwner !== target.playerId) {
+            broadcast(room, {
+              type: 'coop_notice',
+              message: `${member.nickname} 推门串门，进入了 ${target.nickname} 的工坊！`,
+            });
+          }
+        } else if (prevOwner && prevOwner !== member.playerId) {
+          broadcast(room, {
+            type: 'coop_notice',
+            message: `${member.nickname} 推门回到了自己的工坊`,
+          });
+        }
+        break;
+      }
+
+      case 'bell_ready': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        member.bellReady = Boolean(msg.ready);
+        let readyCount = 0;
+        for (const m of room.players.values()) if (m.bellReady) readyCount++;
+        broadcastRoomState(room);
+        if (readyCount < room.players.size) {
+          broadcast(room, {
+            type: 'coop_notice',
+            message: member.bellReady
+              ? `${member.nickname} 已敲钟等待进入下一天（${readyCount}/${room.players.size}）`
+              : `${member.nickname} 取消了敲钟等待（${readyCount}/${room.players.size}）`,
+          });
+        }
+        checkAndTriggerAllBellAdvance(room);
+        break;
+      }
+
+      case 'steal_sword': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const target = room.players.get(String(msg.targetPlayerId || ''));
+        if (!target || target.playerId === member.playerId) {
+          member.ws.sendJson({ type: 'sword_transfer_result', ok: false, message: '目标工坊已离线' });
+          return;
+        }
+        target.ws.sendJson({
+          type: 'steal_sword_request',
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+          swordId: Math.floor(Number(msg.swordId) || -1),
+        });
+        break;
+      }
+
+      case 'sword_transfer_result': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const thief = room.players.get(String(msg.toPlayerId || ''));
+        const ok = Boolean(msg.ok);
+        const swordJson = typeof msg.swordJson === 'string' ? msg.swordJson.slice(0, 16384) : '';
+        const swordName = String(msg.swordName || '剑').slice(0, 32);
+        const swordLevel = Math.max(0, Math.min(99, Math.floor(Number(msg.swordLevel) || 0)));
+        const forgedBy = String(msg.forgedBy || member.nickname).slice(0, 24);
+        const textMsg = String(msg.message || '').slice(0, 120);
+        if (thief) {
+          thief.ws.sendJson({
+            type: 'sword_transfer_result',
+            ok,
+            fromPlayerId: member.playerId,
+            fromName: member.nickname,
+            swordJson,
+            swordName,
+            swordLevel,
+            forgedBy,
+            message: textMsg,
+          });
+        }
+        if (ok) {
+          const notice = textMsg || `${thief ? thief.nickname : '队友'} 顺走了 ${member.nickname} 的 +${swordLevel} ${swordName}！`;
+          broadcast(room, { type: 'coop_notice', message: notice });
+        }
+        break;
+      }
+
+      case 'gift_sword': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const target = room.players.get(String(msg.targetPlayerId || ''));
+        if (!target || target.playerId === member.playerId) return;
+        const swordJson = typeof msg.swordJson === 'string' ? msg.swordJson.slice(0, 16384) : '';
+        if (!swordJson) return;
+        const swordName = String(msg.swordName || '剑').slice(0, 32);
+        const swordLevel = Math.max(0, Math.min(99, Math.floor(Number(msg.swordLevel) || 0)));
+        const forgedBy = String(msg.forgedBy || member.nickname).slice(0, 24);
+        target.ws.sendJson({
+          type: 'gift_sword_receive',
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+          swordJson,
+          swordName,
+          swordLevel,
+          forgedBy,
+          x: Number(msg.x) || 0,
+          z: Number(msg.z) || 0,
+        });
+        broadcast(room, {
+          type: 'coop_notice',
+          message: `${member.nickname} 把 +${swordLevel} ${swordName} 留在了 ${target.nickname} 工坊地上！`,
+        });
+        break;
+      }
+
+      case 'showcase_sword': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        broadcast(room, {
+          type: 'showcase_sword',
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+          workshopOwnerId: member.workshopOwnerId || member.playerId,
+          swordName: String(msg.swordName || '宝剑').slice(0, 32),
+          swordLevel: Math.max(0, Math.min(99, Math.floor(Number(msg.swordLevel) || 0))),
+          swordValue: Math.max(0, Math.floor(Number(msg.swordValue) || 0)),
+          swordForm: String(msg.swordForm || 'worn_sword').slice(0, 32),
+          forgedBy: String(msg.forgedBy || member.nickname).slice(0, 24),
+        });
         break;
       }
 

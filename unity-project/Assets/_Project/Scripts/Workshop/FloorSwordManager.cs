@@ -75,6 +75,9 @@ namespace ForgeTax.Workshop
             public Quaternion LandedRot;
             public bool IsFlying;
             public float FlyTimer;
+            public float FlyDelay;
+            public float FlyDuration = TossDuration;
+            public bool FlyAngry;
             public Vector3 FlyStartPos;
             public float SpinDir;
             public float RingHoverBlend;
@@ -285,15 +288,20 @@ namespace ForgeTax.Workshop
             {
                 entry.IsFlying = true;
                 entry.FlyTimer = 0f;
+                entry.FlyDelay = 0f;
+                entry.FlyDuration = TossDuration;
+                entry.FlyAngry = false;
                 entry.FlyStartPos = startPos;
                 entry.SpinDir = (sword.Id % 2 == 0) ? 1f : -1f;
                 entry.RootObj.transform.position = startPos;
+                entry.RootObj.SetActive(true);
             }
             else
             {
                 entry.IsFlying = false;
                 entry.RootObj.transform.position = entry.LandedPos;
                 entry.RootObj.transform.rotation = entry.LandedRot;
+                entry.RootObj.SetActive(true);
                 if (Application.isPlaying && WorkshopAudioManager.Instance != null)
                 {
                     WorkshopAudioManager.Instance.PlaySwordPlace();
@@ -303,6 +311,114 @@ namespace ForgeTax.Workshop
             UpdateFocusLightAndRings(0f);
             SaveToPrefs();
             return true;
+        }
+
+        /// <summary>
+        /// Spits an overflow morning-delivery sword out of the west-wall delivery chute onto the floor
+        /// when the 6-slot wall sword rack is full.
+        /// </summary>
+        public bool DropSwordFromChute(
+            Sword sword,
+            ForgeEngine engine,
+            Vector3 chuteExitWorld,
+            int overflowIndex,
+            bool angryThrow,
+            bool animate = true,
+            bool savePrefs = true)
+        {
+            if (sword == null || engine == null) return false;
+            EnsureContainer();
+
+            // Spread overflow landing spots cleanly in front of the west-wall rack & chute.
+            float xSpread = -2.55f + (overflowIndex % 3) * 0.34f + (angryThrow ? 0.25f : 0f);
+            float zSpread = -1.95f + (overflowIndex % 4) * 0.48f;
+            Vector3 rawTarget = new Vector3(xSpread, 0f, zSpread);
+            Vector3 landedPos = ClampAndFindLandingSpot(rawTarget, sword.Id);
+
+            FloorSwordEntry entry = CreateOrUpdateEntry(sword, engine, landedPos);
+            if (entry == null) return false;
+
+            if (animate && Application.isPlaying)
+            {
+                float stagger = angryThrow ? 0.18f : 0.24f;
+                entry.IsFlying = true;
+                entry.FlyTimer = 0f;
+                entry.FlyDelay = 0.08f + Mathf.Max(0, overflowIndex) * stagger;
+                entry.FlyDuration = angryThrow ? 0.46f : 0.62f;
+                entry.FlyAngry = angryThrow;
+                entry.FlyStartPos = chuteExitWorld + new Vector3(0.08f, 0f, ((overflowIndex % 3) - 1) * 0.10f);
+                entry.SpinDir = (overflowIndex % 2 == 0) ? 1f : -1f;
+                entry.RootObj.transform.position = entry.FlyStartPos;
+                entry.RootObj.SetActive(false); // Hidden inside chute until FlyDelay elapses
+            }
+            else
+            {
+                entry.IsFlying = false;
+                entry.FlyDelay = 0f;
+                entry.RootObj.transform.position = entry.LandedPos;
+                entry.RootObj.transform.rotation = entry.LandedRot;
+                entry.RootObj.SetActive(true);
+            }
+
+            UpdateFocusLightAndRings(0f);
+            if (savePrefs) SaveToPrefs();
+            return true;
+        }
+
+        public string ExportPositionsString()
+        {
+            if (_entries.Count == 0) return "";
+            var sb = new StringBuilder(_entries.Count * 28);
+            bool first = true;
+            foreach (var kv in _entries)
+            {
+                FloorSwordEntry e = kv.Value;
+                if (e == null) continue;
+                if (!first) sb.Append(';');
+                first = false;
+                sb.Append(e.SwordId).Append(',')
+                  .Append(e.LandedPos.x.ToString("0.###", CultureInfo.InvariantCulture)).Append(',')
+                  .Append(e.LandedPos.z.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        public void ImportPositionsString(string raw, ForgeEngine engine, bool savePrefs = false)
+        {
+            ClearAll(clearPrefs: false);
+            if (string.IsNullOrWhiteSpace(raw) || engine == null || engine.State == null || engine.State.Swords == null)
+            {
+                if (savePrefs) SaveToPrefs();
+                return;
+            }
+            EnsureContainer();
+            var byId = new Dictionary<int, Sword>(engine.State.Swords.Count);
+            for (int i = 0; i < engine.State.Swords.Count; i++)
+            {
+                Sword s = engine.State.Swords[i];
+                if (s != null && !s.OnAltar) byId[s.Id] = s;
+            }
+            string[] parts = raw.Split(';');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string[] segs = parts[i].Split(',');
+                if (segs.Length != 3) continue;
+                if (!int.TryParse(segs[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) continue;
+                if (!float.TryParse(segs[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float x)) continue;
+                if (!float.TryParse(segs[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float z)) continue;
+                if (!byId.TryGetValue(id, out Sword sw)) continue;
+                Vector3 pos = ClampAndFindLandingSpot(new Vector3(x, 0f, z), id);
+                FloorSwordEntry entry = CreateOrUpdateEntry(sw, engine, pos);
+                if (entry != null)
+                {
+                    entry.IsFlying = false;
+                    entry.RootObj.transform.position = entry.LandedPos;
+                    entry.RootObj.transform.rotation = entry.LandedRot;
+                    entry.RootObj.SetActive(true);
+                }
+            }
+            UpdateFocusLightAndRings(0f);
+            if (savePrefs) SaveToPrefs();
         }
 
         /// <summary>
@@ -872,8 +988,20 @@ namespace ForgeTax.Workshop
                 FloorSwordEntry e = kv.Value;
                 if (!e.IsFlying || e.RootObj == null) continue;
 
+                if (e.FlyDelay > 0f)
+                {
+                    e.FlyDelay -= dt;
+                    if (e.FlyDelay > 0f) continue;
+                    if (!e.RootObj.activeSelf) e.RootObj.SetActive(true);
+                }
+                else if (!e.RootObj.activeSelf)
+                {
+                    e.RootObj.SetActive(true);
+                }
+
+                float dur = Mathf.Max(0.15f, e.FlyDuration);
                 e.FlyTimer += dt;
-                float u = Mathf.Clamp01(e.FlyTimer / TossDuration);
+                float u = Mathf.Clamp01(e.FlyTimer / dur);
                 if (u >= 1f)
                 {
                     e.IsFlying = false;
@@ -888,12 +1016,12 @@ namespace ForgeTax.Workshop
                 }
 
                 Vector3 pos = Vector3.Lerp(e.FlyStartPos, e.LandedPos, u);
-                float arc = Mathf.Sin(u * Mathf.PI) * 0.48f;
-                float bounce = u > 0.85f ? Mathf.Abs(Mathf.Sin((u - 0.85f) / 0.15f * Mathf.PI)) * 0.045f : 0f;
+                float arc = Mathf.Sin(u * Mathf.PI) * (e.FlyAngry ? 0.65f : 0.48f);
+                float bounce = u > 0.85f ? Mathf.Abs(Mathf.Sin((u - 0.85f) / 0.15f * Mathf.PI)) * (e.FlyAngry ? 0.08f : 0.045f) : 0f;
                 pos.y += arc + bounce;
                 e.RootObj.transform.position = pos;
 
-                float flip = (1f - u) * 240f * e.SpinDir;
+                float flip = (1f - u) * (e.FlyAngry ? 420f : 240f) * e.SpinDir;
                 e.RootObj.transform.rotation = e.LandedRot * Quaternion.Euler(flip, 0f, 0f);
             }
 

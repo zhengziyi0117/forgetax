@@ -90,6 +90,15 @@ namespace ForgeTax.Multiplayer
         public event Action<CoopEnvelope> OnRequestSnapshot;
         public event Action<CoopEnvelope> OnFxEventReceived;
         public event Action<CoopEnvelope> OnQuickEmoteReceived;
+        public event Action<CoopEnvelope> OnWorkshopSnapshotReceived;
+        public event Action<CoopEnvelope> OnRequestWorkshopSnapshot;
+        public event Action<CoopEnvelope> OnAdvanceDayReceived;
+        public event Action<CoopEnvelope> OnStealSwordRequest;
+        public event Action<CoopEnvelope> OnSwordTransferResult;
+        public event Action<CoopEnvelope> OnGiftSwordReceived;
+        public event Action<CoopEnvelope> OnShowcaseSwordReceived;
+        public event Action<string> OnCoopNoticeReceived;
+        public event Action<string> OnForceReturnHomeReceived;
         public event Action<string> OnErrorReceived;
 
         private readonly ConcurrentQueue<string> _incomingQueue = new ConcurrentQueue<string>();
@@ -565,7 +574,7 @@ namespace ForgeTax.Multiplayer
             OnStateChanged?.Invoke();
         }
 
-        public void SendPose(Vector3 pos, float yaw, float pitch, bool holding, int swordLevel, string swordForm, bool swinging)
+        public void SendPose(Vector3 pos, float yaw, float pitch, bool holding, int swordLevel, string swordForm, bool swinging, string forgedBy = "")
         {
             if (!IsConnected || !IsInRoom) return;
             SendJson(new CoopEnvelope
@@ -579,8 +588,130 @@ namespace ForgeTax.Multiplayer
                 holding = holding,
                 swordLevel = swordLevel,
                 swordForm = swordForm ?? "worn_sword",
+                forgedBy = forgedBy ?? "",
                 swinging = swinging
             });
+        }
+
+        public void SendWorkshopSnapshot(string snapshotJson, int day, int swordCount)
+        {
+            if (!IsConnected || !IsInRoom || string.IsNullOrEmpty(snapshotJson)) return;
+            SendJson(new CoopEnvelope
+            {
+                type = "workshop_snapshot",
+                snapshot = snapshotJson,
+                day = Mathf.Max(1, day),
+                swordCount = Mathf.Max(0, swordCount)
+            });
+        }
+
+        public void SendVisitWorkshop(string targetPlayerId)
+        {
+            if (!IsConnected || !IsInRoom) return;
+            SendJson(new CoopEnvelope
+            {
+                type = "visit_workshop",
+                targetPlayerId = string.IsNullOrEmpty(targetPlayerId) ? LocalPlayerId : targetPlayerId
+            });
+        }
+
+        public void SendBellReady(bool ready)
+        {
+            if (!IsConnected || !IsInRoom) return;
+            SendJson(new CoopEnvelope
+            {
+                type = "bell_ready",
+                ready = ready
+            });
+        }
+
+        public void SendStealSword(string targetPlayerId, int swordId)
+        {
+            if (!IsConnected || !IsInRoom || string.IsNullOrEmpty(targetPlayerId)) return;
+            SendJson(new CoopEnvelope
+            {
+                type = "steal_sword",
+                targetPlayerId = targetPlayerId,
+                swordId = swordId
+            });
+        }
+
+        public void SendSwordTransferResult(string toPlayerId, bool ok, string swordJson, string swordName, int swordLevel, string forgedBy, string message)
+        {
+            if (!IsConnected || !IsInRoom || string.IsNullOrEmpty(toPlayerId)) return;
+            SendJson(new CoopEnvelope
+            {
+                type = "sword_transfer_result",
+                toPlayerId = toPlayerId,
+                ok = ok,
+                swordJson = swordJson ?? "",
+                swordName = swordName ?? "",
+                swordLevel = swordLevel,
+                forgedBy = forgedBy ?? "",
+                message = message ?? ""
+            });
+        }
+
+        public void SendGiftSword(string targetPlayerId, string swordJson, string swordName, int swordLevel, string forgedBy, float x, float z)
+        {
+            if (!IsConnected || !IsInRoom || string.IsNullOrEmpty(targetPlayerId) || string.IsNullOrEmpty(swordJson)) return;
+            SendJson(new CoopEnvelope
+            {
+                type = "gift_sword",
+                targetPlayerId = targetPlayerId,
+                swordJson = swordJson,
+                swordName = swordName ?? "",
+                swordLevel = swordLevel,
+                forgedBy = forgedBy ?? "",
+                x = x,
+                z = z
+            });
+        }
+
+        public void SendShowcaseSword(string swordName, int swordLevel, long swordValue, string swordForm, string forgedBy)
+        {
+            if (!IsConnected || !IsInRoom) return;
+            SendJson(new CoopEnvelope
+            {
+                type = "showcase_sword",
+                swordName = swordName ?? "宝剑",
+                swordLevel = swordLevel,
+                swordValue = swordValue,
+                swordForm = swordForm ?? "worn_sword",
+                forgedBy = forgedBy ?? LocalNickname
+            });
+        }
+
+        public CoopPlayerDto GetPlayerById(string playerId)
+        {
+            if (string.IsNullOrEmpty(playerId)) return null;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i] != null && Players[i].playerId == playerId) return Players[i];
+            }
+            return null;
+        }
+
+        public int ReadyPlayerCount
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < Players.Count; i++)
+                {
+                    if (Players[i] != null && Players[i].bellReady) c++;
+                }
+                return c;
+            }
+        }
+
+        public bool LocalBellReady
+        {
+            get
+            {
+                var me = GetPlayerById(LocalPlayerId);
+                return me != null && me.bellReady;
+            }
         }
 
         public void SendCoopAction(string action, int intArg = 0, string strArg = "")
@@ -859,6 +990,43 @@ namespace ForgeTax.Multiplayer
 
                 case "quick_emote":
                     OnQuickEmoteReceived?.Invoke(env);
+                    break;
+
+                case "workshop_snapshot":
+                    OnWorkshopSnapshotReceived?.Invoke(env);
+                    break;
+
+                case "request_workshop_snapshot":
+                    OnRequestWorkshopSnapshot?.Invoke(env);
+                    break;
+
+                case "advance_day":
+                    OnAdvanceDayReceived?.Invoke(env);
+                    break;
+
+                case "steal_sword_request":
+                    OnStealSwordRequest?.Invoke(env);
+                    break;
+
+                case "sword_transfer_result":
+                    OnSwordTransferResult?.Invoke(env);
+                    break;
+
+                case "gift_sword_receive":
+                    OnGiftSwordReceived?.Invoke(env);
+                    break;
+
+                case "showcase_sword":
+                    OnShowcaseSwordReceived?.Invoke(env);
+                    break;
+
+                case "coop_notice":
+                    if (!string.IsNullOrEmpty(env.message))
+                        OnCoopNoticeReceived?.Invoke(env.message);
+                    break;
+
+                case "force_return_home":
+                    OnForceReturnHomeReceived?.Invoke(env.message ?? "对方已离开，已回到你的工坊");
                     break;
 
                 case "error":

@@ -2677,9 +2677,51 @@ namespace ForgeTax.UI
         private string BuildHoverPromptLabel(WorkshopInteractable aimed, ForgeEngine engine)
         {
             if (aimed == null) return string.Empty;
+            bool visiting = _controller != null && _controller.IsVisitingTeammate;
+            string owner = visiting && !string.IsNullOrEmpty(_controller.VisitingOwnerName) ? _controller.VisitingOwnerName : "队友";
             SwordCarryLocation loc = _controller != null ? _controller.SwordLocation : SwordCarryLocation.OnSwordRack;
             var sw = engine != null ? engine.GetSelectedSword() : null;
             bool needStarter = engine != null && engine.State.StarterRelicChoices != null && engine.State.StarterRelicChoices.Count > 0;
+
+            if (aimed.kind == InteractableKind.WorkshopDoor)
+            {
+                if (visiting) return "工坊大门 · 推门回家 / 去别家串门";
+                bool inRoom = _controller != null && _controller.CoopBridge != null && _controller.CoopBridge.IsInRoom;
+                return inRoom ? "工坊大门 · 推门去队友工坊串门" : "工坊大门 · 打开多人串门联机";
+            }
+
+            if (visiting)
+            {
+                switch (aimed.kind)
+                {
+                    case InteractableKind.SwordRack:
+                        return $"{owner}的剑架 · 顺走这把剑";
+                    case InteractableKind.FloorSword:
+                        return string.IsNullOrEmpty(aimed.displayName)
+                            ? $"{owner}地上 · 顺走这把剑"
+                            : $"{aimed.displayName} · 顺走这把剑";
+                    case InteractableKind.Anvil:
+                        return (loc == SwordCarryLocation.OnAnvil && sw != null && !sw.OnAltar)
+                            ? $"{owner}的铁砧 · 顺走铁砧上的剑"
+                            : $"{owner}的铁砧 · 仅查看";
+                    case InteractableKind.DragonAltar:
+                        return (engine != null && engine.State != null && engine.State.Swords.Exists(s => s != null && s.OnAltar))
+                            ? $"{owner}的贡台 · 顺走贡台上的剑"
+                            : $"{owner}的贡台 · 仅查看";
+                    case InteractableKind.TributeBell:
+                        return $"{owner}的纳贡金钟 · 需回自己工坊敲钟";
+                    case InteractableKind.StarterRelic:
+                        return needStarter ? $"{BuildStarterRelicHover(aimed)}\n（{owner}的遗物 · 仅查看）" : string.Empty;
+                    case InteractableKind.VendingSlot:
+                        return $"{BuildVendingSlotHover(aimed, engine)}\n（{owner}的遗物 · 仅查看）";
+                    case InteractableKind.GhostOffer:
+                        return $"{BuildGhostOfferHover(aimed, engine)}\n（{owner}的商品 · 仅查看）";
+                    default:
+                        if (aimed.kind == EquippedRelicSlotKind)
+                            return $"{BuildEquippedRelicHover(aimed, engine)}\n（{owner}的遗物 · 仅查看）";
+                        return $"{owner}的设施 · 仅查看不可动";
+                }
+            }
 
             switch (aimed.kind)
             {
@@ -2710,7 +2752,11 @@ namespace ForgeTax.UI
                     if (loc == SwordCarryLocation.OnDragonAltar) return "贡台 · 敲钟纳贡";
                     return "贡台 · 拿剑来纳贡";
                 case InteractableKind.TributeBell:
+                {
+                    if (_controller != null && _controller.CoopBridge != null && _controller.CoopBridge.RequiresMultiBellSync)
+                        return _controller.CoopBridge.LocalBellReady ? "纳贡金钟 · 已就绪（点击取消）" : "纳贡金钟 · 敲钟等待全员";
                     return "纳贡金钟 · 敲钟";
+                }
                 case InteractableKind.FloorSword:
                     return string.IsNullOrEmpty(aimed.displayName)
                         ? ForgeUiText.PickUpFloorSword
@@ -3193,9 +3239,62 @@ namespace ForgeTax.UI
             SetBtnVisible(tertiaryActionButton, false);
             SetBtnVisible(cycleSwordButton, false);
 
+            bool visiting = _controller != null && _controller.IsVisitingTeammate;
             if (hasTarget)
             {
                 SwordCarryLocation loc = _controller != null ? _controller.SwordLocation : SwordCarryLocation.OnSwordRack;
+                if (_activeContextTarget.kind == InteractableKind.WorkshopDoor)
+                {
+                    bool inRoom = _controller != null && _controller.CoopBridge != null && _controller.CoopBridge.IsInRoom;
+                    string doorLabel = visiting ? "推门回家 / 串门" : (inRoom ? "推门串门" : "多人联机");
+                    SetActionBtn(primaryActionButton, primaryActionLabel, doorLabel, true);
+                }
+                else if (visiting)
+                {
+                    switch (_activeContextTarget.kind)
+                    {
+                        case InteractableKind.SwordRack:
+                        {
+                            int rackCount = 0;
+                            if (st.Swords != null)
+                            {
+                                for (int i = 0; i < st.Swords.Count; i++)
+                                {
+                                    Sword s = st.Swords[i];
+                                    if (s == null || s.OnAltar) continue;
+                                    if (_controller != null && _controller.IsSwordOnFloor(s.Id)) continue;
+                                    if (loc == SwordCarryLocation.OnAnvil && sw != null && s.Id == sw.Id) continue;
+                                    rackCount++;
+                                }
+                            }
+                            SetActionBtn(primaryActionButton, primaryActionLabel, rackCount > 0 ? "顺走这把剑" : "剑架已空", rackCount > 0);
+                            break;
+                        }
+                        case InteractableKind.FloorSword:
+                            SetActionBtn(primaryActionButton, primaryActionLabel, "顺走这把剑", true);
+                            break;
+                        case InteractableKind.Anvil:
+                            SetActionBtn(primaryActionButton, primaryActionLabel,
+                                (loc == SwordCarryLocation.OnAnvil && sw != null && !sw.OnAltar) ? "顺走铁砧剑" : "队友的铁砧",
+                                loc == SwordCarryLocation.OnAnvil && sw != null && !sw.OnAltar);
+                            break;
+                        case InteractableKind.DragonAltar:
+                        {
+                            int altarCnt = engine.GetAltarSummary().AltarCount;
+                            SetActionBtn(primaryActionButton, primaryActionLabel,
+                                altarCnt > 0 ? "顺走贡台剑" : "队友的贡台",
+                                altarCnt > 0);
+                            break;
+                        }
+                        case InteractableKind.TributeBell:
+                            SetActionBtn(primaryActionButton, primaryActionLabel, "回自家敲钟", false);
+                            break;
+                        default:
+                            SetActionBtn(primaryActionButton, primaryActionLabel, "仅可查看", false);
+                            break;
+                    }
+                }
+                else
                 switch (_activeContextTarget.kind)
                 {
                     case InteractableKind.StarterRelic:
@@ -3331,7 +3430,12 @@ namespace ForgeTax.UI
                         }
                         else
                         {
-                            SetActionBtn(primaryActionButton, primaryActionLabel, "敲钟", true);
+                            string bellLabel = "敲钟";
+                            if (_controller != null && _controller.CoopBridge != null && _controller.CoopBridge.RequiresMultiBellSync)
+                            {
+                                bellLabel = _controller.CoopBridge.LocalBellReady ? "取消敲钟等待" : "敲钟就绪";
+                            }
+                            SetActionBtn(primaryActionButton, primaryActionLabel, bellLabel, true);
                             SetActionBtn(secondaryActionButton, secondaryActionLabel,
                                 altarCount > 0 ? $"取回剑 ({altarCount})" : "请先手持剑",
                                 altarCount > 0);
@@ -3370,9 +3474,9 @@ namespace ForgeTax.UI
                 }
             }
 
-            // Relic active buttons only appear near Anvil / DragonAltar when owned
-            bool nearAnvil = hasTarget && _activeContextTarget.kind == InteractableKind.Anvil;
-            bool nearAltar = hasTarget && (_activeContextTarget.kind == InteractableKind.DragonAltar || _activeContextTarget.kind == InteractableKind.TributeBell);
+            // Relic active buttons only appear near Anvil / DragonAltar when owned (never while visiting)
+            bool nearAnvil = !visiting && hasTarget && _activeContextTarget.kind == InteractableKind.Anvil;
+            bool nearAltar = !visiting && hasTarget && (_activeContextTarget.kind == InteractableKind.DragonAltar || _activeContextTarget.kind == InteractableKind.TributeBell);
             bool showCrystal = nearAnvil && st.Relics.Contains("crystal_ball");
             bool showAltarDiscard = (nearAnvil || nearAltar) && st.Relics.Contains("two_faced_altar");
 
@@ -3405,17 +3509,23 @@ namespace ForgeTax.UI
 
             bool hasStationPrimary = primaryActionButton != null && primaryActionButton.gameObject.activeSelf;
             bool showDropInSlotD = false;
+            string dropLabel = visiting ? "留在对方地上" : ForgeUiText.DropToFloor;
             if (canDropHeld && (!hasTarget || !hasStationPrimary))
             {
                 if (bottomActionBarRect != null)
                     bottomActionBarRect.gameObject.SetActive(true);
-                SetActionBtn(primaryActionButton, primaryActionLabel, ForgeUiText.DropToFloor, true);
+                SetActionBtn(primaryActionButton, primaryActionLabel, dropLabel, true);
                 _primaryActsAsDrop = true;
             }
             else if (canDropHeld && hasTarget && hasStationPrimary)
             {
                 // U-01 v26 Slot D: show 「丢到地上」 (160x88) 32px to the left of Slot A
                 showDropInSlotD = true;
+                if (_dropButton != null)
+                {
+                    Text dropBtnText = _dropButton.GetComponentInChildren<Text>(true);
+                    if (dropBtnText != null && dropBtnText.text != dropLabel) dropBtnText.text = dropLabel;
+                }
             }
             else if (!hasTarget && bottomActionBarRect != null)
             {
@@ -3530,6 +3640,12 @@ namespace ForgeTax.UI
                     if (consumed && _activeContextTarget.kind == InteractableKind.Anvil && loc == SwordCarryLocation.OnAnvil)
                         return;
                 }
+            }
+
+            if (_activeContextTarget.kind == InteractableKind.WorkshopDoor || _controller.IsVisitingTeammate)
+            {
+                _controller.InteractWith(_activeContextTarget);
+                return;
             }
 
             if (_activeContextTarget.kind == EquippedRelicSlotKind)
@@ -3656,7 +3772,7 @@ namespace ForgeTax.UI
 
         private void OnSecondaryAction()
         {
-            if (_controller == null || _activeContextTarget == null) return;
+            if (_controller == null || _activeContextTarget == null || _controller.IsVisitingTeammate) return;
             SwordCarryLocation loc = _controller.SwordLocation;
 
             if (_activeContextTarget.kind == EquippedRelicSlotKind)
@@ -3691,7 +3807,7 @@ namespace ForgeTax.UI
 
         private void OnTertiaryAction()
         {
-            if (_controller == null || _activeContextTarget == null) return;
+            if (_controller == null || _activeContextTarget == null || _controller.IsVisitingTeammate) return;
             switch (_activeContextTarget.kind)
             {
                 case InteractableKind.Anvil:
@@ -3714,6 +3830,11 @@ namespace ForgeTax.UI
 
         private void HandleAndroidBackButton()
         {
+            if (CoopHudOverlay.Instance != null && CoopHudOverlay.Instance.IsVisitModalOpen)
+            {
+                CoopHudOverlay.Instance.CloseVisitDoorModal();
+                return;
+            }
             if (_coopLobbyOverlay != null && _coopLobbyOverlay.IsOpen)
             {
                 _coopLobbyOverlay.Hide();

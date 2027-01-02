@@ -16,6 +16,7 @@ namespace ForgeTax.Core
         public RunState State { get; private set; }
         /// <summary>Number of players in a co-op workshop (1 = single-player default).</summary>
         public int CoopPlayerCount { get; set; } = 1;
+        public string LocalBlacksmithName { get; set; } = "";
 
         public double GetCoopTributeMultiplier()
         {
@@ -1061,6 +1062,10 @@ namespace ForgeTax.Core
             if (sw == null)
             {
                 return new StrikeResult { Ok = false, Reason = "剑架上没有剑" };
+            }
+            if (!string.IsNullOrEmpty(LocalBlacksmithName) && string.IsNullOrEmpty(sw.ForgedBy))
+            {
+                sw.ForgedBy = LocalBlacksmithName;
             }
 
             var snapshot = CaptureStrikeSnapshot();
@@ -2592,7 +2597,69 @@ namespace ForgeTax.Core
             sb.Append(",\"lane\":").Append((int)s.Lane);
             sb.Append(",\"familyBranch\":").Append(s.FamilyBranch);
             sb.Append(",\"family\":").Append((int)s.Family);
+            sb.Append(",\"forgedBy\":"); AppendJsonString(sb, s.ForgedBy ?? "");
             sb.Append('}');
+        }
+
+        public static string SerializeSingleSwordJson(Sword s)
+        {
+            if (s == null) return "";
+            var sb = new StringBuilder(512);
+            AppendSwordJson(sb, s, CultureInfo.InvariantCulture);
+            return sb.ToString();
+        }
+
+        public static Sword DeserializeSingleSwordJson(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                if (MiniJson.Parse(json) is Dictionary<string, object> dict)
+                {
+                    return ParseSwordJson(dict, hasSaveVersion: true);
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        public Sword RemoveSwordById(int swordId)
+        {
+            if (State == null || State.Swords == null) return null;
+            for (int i = 0; i < State.Swords.Count; i++)
+            {
+                Sword sw = State.Swords[i];
+                if (sw != null && sw.Id == swordId)
+                {
+                    State.Swords.RemoveAt(i);
+                    if (State.Frenzy != null && State.Frenzy.Active && State.Frenzy.SwordId == swordId)
+                    {
+                        State.Frenzy.Active = false;
+                        State.Frenzy.TimeLeft = 0f;
+                    }
+                    if (State.SelectedSwordId == swordId)
+                    {
+                        State.SelectedSwordId = State.Swords.Count > 0 ? State.Swords[0].Id : 0;
+                    }
+                    return sw;
+                }
+            }
+            return null;
+        }
+
+        public Sword AddExternalSword(Sword incoming)
+        {
+            if (State == null || incoming == null) return null;
+            Sword copy = incoming.Clone();
+            copy.Id = State.NextSwordId++;
+            copy.OnAltar = false;
+            LockFamilyIfReady(copy);
+            long curVal = GetSwordValue(copy);
+            if (curVal > copy.PeakValue) copy.PeakValue = curVal;
+            if (State.Swords == null) State.Swords = new List<Sword>();
+            State.Swords.Add(copy);
+            State.SelectedSwordId = copy.Id;
+            return copy;
         }
 
         private static Sword ParseSwordJson(Dictionary<string, object> d, bool hasSaveVersion = true)
@@ -2649,7 +2716,8 @@ namespace ForgeTax.Core
                 Source = (SwordSource)GetInt(d, "source", (int)SwordSource.Delivered),
                 Lane = (DeliveryLane)GetInt(d, "lane", (int)DeliveryLane.CitadelHoly),
                 FamilyBranch = GetInt(d, "familyBranch", 0),
-                Family = (SwordFamily)GetInt(d, "family", (int)SwordFamily.Basic)
+                Family = (SwordFamily)GetInt(d, "family", (int)SwordFamily.Basic),
+                ForgedBy = GetString(d, "forgedBy", "")
             };
 
             // PR #9 save migration: unversioned save that serialized valueMult (Merchant swords had duplicate 2x ValueMult).
@@ -3213,6 +3281,9 @@ namespace ForgeTax.Core
 
         private static bool GetBool(Dictionary<string, object> d, string k, bool fallback) =>
             d.TryGetValue(k, out var v) && v is bool b ? b : fallback;
+
+        private static string GetString(Dictionary<string, object> d, string k, string fallback) =>
+            d.TryGetValue(k, out var v) && v is string s ? s : fallback;
 
         private static class MiniJson
         {

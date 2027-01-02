@@ -19,10 +19,14 @@ namespace ForgeTax.Multiplayer
         public string nickname;
         public int slot;
         public bool isHost;
+        public string workshopOwnerId;
+        public bool bellReady;
+        public int day;
+        public int swordCount;
     }
 
     /// <summary>
-    /// Flat JsonUtility-friendly envelope matching server/node/index.js &amp; server/cloudflare/src/index.js JSON v1.
+    /// Flat JsonUtility-friendly envelope matching server/cloudrun/index.js, server/node/index.js &amp; EmbeddedCoopHostServer.cs JSON v1.
     /// </summary>
     [Serializable]
     public sealed class CoopEnvelope
@@ -30,6 +34,7 @@ namespace ForgeTax.Multiplayer
         public string type;
         public string code;
         public string message;
+        public bool ok;
 
         // Ping / Pong
         public long t;
@@ -48,6 +53,7 @@ namespace ForgeTax.Multiplayer
         public string forName;
 
         // Pose
+        public string workshopOwnerId;
         public float x;
         public float y;
         public float z;
@@ -56,15 +62,27 @@ namespace ForgeTax.Multiplayer
         public bool holding;
         public int swordLevel;
         public string swordForm;
+        public string forgedBy;
         public bool swinging;
 
-        // Action -> Host
+        // Action -> Host (legacy) & Independent Workshop Visit / Bell / Transfer / Showcase
         public string fromPlayerId;
         public string fromName;
+        public string targetPlayerId;
+        public string toPlayerId;
+        public string ownerPlayerId;
+        public string ownerName;
         public string action;
         public int intArg;
         public string strArg;
         public float clientRttMs;
+        public bool ready;
+        public int day;
+        public int swordCount;
+        public int swordId;
+        public string swordJson;
+        public string swordName;
+        public long swordValue;
 
         // Snapshot & FX
         public string snapshot;
@@ -84,6 +102,7 @@ namespace ForgeTax.Multiplayer
         public string engineJson;
         public int swordLocation;
         public int selectedSwordId;
+        public string floorSwordsData;
         public int syncCombo;
         public string lastStrikerId;
         public string lastStrikerName;
@@ -99,12 +118,12 @@ namespace ForgeTax.Multiplayer
         /// <summary>Preset workshop signals (WeChat MiniGame compliant — no free-text chat).</summary>
         public static readonly string[] QuickEmotes =
         {
-            "快预热！",
-            "换你接锤！",
-            "稳住别敲！",
-            "快去摇铃！",
+            "来串门！",
+            "看我神剑！",
+            "别偷我剑！",
+            "快去敲钟！",
             "大成功！",
-            "冲遗物！"
+            "我好了！"
         };
 
         /// <summary>Distinct slot accent colors for up to 4 blacksmith teammates.</summary>

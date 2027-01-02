@@ -25,6 +25,7 @@ namespace ForgeTax.Workshop
         public long AltarTotalValue;
         public long DailyQuota;
         public string AltarSummary;
+        public string ForgedBy;
     }
 
     /// <summary>
@@ -92,6 +93,12 @@ namespace ForgeTax.Workshop
         {
             info = default;
             if (c == null || c.Engine == null || c.Engine.State == null) return false;
+            if (c.IsVisitingTeammate)
+            {
+                Sword carried = c.CoopBridge != null ? c.CoopBridge.CarriedVisitingSword : null;
+                if (carried == null) return false;
+                return BuildInfo(c.Engine, carried, "手持", out info);
+            }
             if (c.SwordLocation != SwordCarryLocation.InPlayerHand) return false;
             Sword sw = c.Engine.GetSelectedSword();
             if (sw == null || sw.OnAltar) return false;
@@ -181,7 +188,8 @@ namespace ForgeTax.Workshop
                 AltarSwordCount = 0,
                 AltarTotalValue = 0,
                 DailyQuota = ForgeData.GetTributeTarget(engine.State.Day),
-                AltarSummary = string.Empty
+                AltarSummary = string.Empty,
+                ForgedBy = sword.ForgedBy ?? string.Empty
             };
             return true;
         }
@@ -210,7 +218,8 @@ namespace ForgeTax.Workshop
                 AltarSwordCount = info.AltarSwordCount,
                 AltarTotalValue = info.AltarTotalValue,
                 DailyQuota = altar ? info.DailyQuota : 0,
-                AltarDetailLines = altar ? info.AltarSummary : null
+                AltarDetailLines = altar ? info.AltarSummary : null,
+                ForgedBy = altar ? string.Empty : (info.ForgedBy ?? string.Empty)
             };
         }
 

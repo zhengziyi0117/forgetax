@@ -72,9 +72,12 @@ namespace ForgeTax.Workshop
         public bool IsInputLocked => _isTributeCutscenePlaying || IsStationSequencePlaying || (DragonIntro != null && DragonIntro.IsPlaying);
         public bool IsPostFrenzyLocked => _postFrenzyLockoutTimer > 0f;
         public float PostFrenzyLockoutRemaining => _postFrenzyLockoutTimer;
-        public bool CanDropHeldSword => SwordLocation == SwordCarryLocation.InPlayerHand
-            && Engine != null && Engine.GetSelectedSword() != null
-            && !IsInputLocked && !HasBlockingModalOpen();
+        public bool IsVisitingTeammate => CoopBridge != null && CoopBridge.IsVisitingTeammate;
+        public string VisitingOwnerName => CoopBridge != null ? CoopBridge.CurrentWorkshopOwnerName : string.Empty;
+        public bool CanDropHeldSword => !IsInputLocked && !HasBlockingModalOpen()
+            && (IsVisitingTeammate
+                ? (CoopBridge != null && CoopBridge.HasCarriedVisitingSword)
+                : (SwordLocation == SwordCarryLocation.InPlayerHand && Engine != null && Engine.GetSelectedSword() != null));
         public bool IsSwordOnFloor(int swordId) => FloorSwords != null && FloorSwords.IsSwordOnFloor(swordId);
 
         /// <summary>Probe-only: simulate the tribute cutscene input lock in EditMode (where the coroutine never runs).</summary>
@@ -82,6 +85,8 @@ namespace ForgeTax.Workshop
 
         /// <summary>Ids of swords delivered on the most recent tribute settlement (carryover swords excluded).</summary>
         public HashSet<int> LastMorningDeliveryNewSwordIds { get; private set; }
+        public List<int> LastMorningOverflowSwordIds { get; private set; } = new List<int>(4);
+        private readonly List<int> _pendingMorningOverflowIds = new List<int>(4);
         public int TotalStrikesExecuted { get; private set; }
 
         [Header("Hammer Timing & Proximity")]
@@ -122,6 +127,7 @@ namespace ForgeTax.Workshop
             Input.multiTouchEnabled = true;
 
             Engine = new ForgeEngine();
+            Engine.LocalBlacksmithName = ForgeSettingsStore.PlayerNickname;
             string metaJson = SaveService.LoadMetaJson();
             if (!string.IsNullOrEmpty(metaJson)) Engine.LoadMetaUnlocksFromJson(metaJson);
 
@@ -145,6 +151,7 @@ namespace ForgeTax.Workshop
             if (PlatformFeatureFlags.SupportsCoopMultiplayer)
             {
                 CoopBridge = CoopWorkshopBridge.EnsureOn(this);
+                EnsureWorkshopDoorInteractable();
             }
             CacheInteractables();
             CacheSceneTargets();
@@ -587,6 +594,77 @@ namespace ForgeTax.Workshop
             if (swordRackStation != null)
             {
                 swordRackStation.RefreshRackSwords(Engine, SwordLocation, FloorSwords != null ? FloorSwords.FloorSwordIds : null);
+                SpillNonPendingOverflowSwordsToFloor();
+            }
+        }
+
+        private void SpillNonPendingOverflowSwordsToFloor()
+        {
+            if (FloorSwords == null || swordRackStation == null || Engine == null || Engine.State == null || Engine.State.Swords == null)
+                return;
+
+            int selectedId = Engine.State.SelectedSwordId;
+            bool selectedAway = SwordLocation == SwordCarryLocation.InPlayerHand
+                             || SwordLocation == SwordCarryLocation.OnAnvil;
+            Vector3 chuteExit = swordRackStation.GetChuteExitWorldPoint();
+            int spilled = 0;
+
+            for (int i = 0; i < Engine.State.Swords.Count; i++)
+            {
+                Sword s = Engine.State.Swords[i];
+                if (s == null || s.OnAltar) continue;
+                if (selectedAway && s.Id == selectedId) continue;
+                if (FloorSwords.IsSwordOnFloor(s.Id)) continue;
+                if (swordRackStation.HasSwordOnRack(s.Id)) continue;
+                if (_pendingMorningOverflowIds.Contains(s.Id)) continue;
+
+                FloorSwords.DropSwordFromChute(s, Engine, chuteExit, spilled, angryThrow: false, animate: false, savePrefs: !IsVisitingTeammate);
+                spilled++;
+            }
+        }
+
+        private int LaunchPendingMorningOverflowToFloor(bool angryThrow)
+        {
+            if (_pendingMorningOverflowIds.Count == 0 || FloorSwords == null || swordRackStation == null || Engine == null || Engine.State == null)
+            {
+                _pendingMorningOverflowIds.Clear();
+                return 0;
+            }
+
+            Vector3 chuteExit = swordRackStation.GetChuteExitWorldPoint();
+            int launched = 0;
+            for (int k = 0; k < _pendingMorningOverflowIds.Count; k++)
+            {
+                int id = _pendingMorningOverflowIds[k];
+                Sword sw = Engine.State.Swords.Find(s => s != null && s.Id == id && !s.OnAltar);
+                if (sw == null) continue;
+                if (FloorSwords.DropSwordFromChute(sw, Engine, chuteExit, launched, angryThrow, animate: Application.isPlaying, savePrefs: true))
+                {
+                    launched++;
+                }
+            }
+            _pendingMorningOverflowIds.Clear();
+            return launched;
+        }
+
+        private void EnsureWorkshopDoorInteractable()
+        {
+            if (!PlatformFeatureFlags.SupportsCoopMultiplayer) return;
+            GameObject doorGo = GameObject.Find("NorthWall_ArchedDoor");
+            if (doorGo == null) return;
+
+            WorkshopInteractable wi = doorGo.GetComponent<WorkshopInteractable>();
+            if (wi == null) wi = doorGo.AddComponent<WorkshopInteractable>();
+            wi.kind = InteractableKind.WorkshopDoor;
+            wi.displayName = "工坊大门";
+            wi.actionHint = "推门串门";
+
+            BoxCollider box = doorGo.GetComponent<BoxCollider>();
+            if (box == null)
+            {
+                box = doorGo.AddComponent<BoxCollider>();
+                box.center = new Vector3(0f, 1.35f, -0.15f);
+                box.size = new Vector3(1.65f, 2.7f, 0.75f);
             }
         }
 
@@ -769,6 +847,7 @@ namespace ForgeTax.Workshop
         public bool HasBlockingModalOpen()
         {
             if (IsMainMenuOrCodexOpen) return true;
+            if (CoopHudOverlay.Instance != null && CoopHudOverlay.Instance.IsVisitModalOpen) return true;
             if (Engine == null || Engine.State == null) return false;
             var st = Engine.State;
             return st.PendingShatter != null
@@ -1005,13 +1084,17 @@ namespace ForgeTax.Workshop
                 float dx = p.x - playerPos.x;
                 float dz = p.z - playerPos.z;
                 float dist = Mathf.Sqrt(dx * dx + dz * dz);
-                float maxDist = wi.kind == InteractableKind.SwordRack
-                    ? 2.65f
-                    : (wi.kind == InteractableKind.StarterRelic ? 1.85f : coneMaxDist);
+                float maxDist = wi.kind == InteractableKind.WorkshopDoor
+                    ? 3.25f
+                    : (wi.kind == InteractableKind.SwordRack
+                        ? 2.65f
+                        : (wi.kind == InteractableKind.StarterRelic ? 1.85f : coneMaxDist));
                 if (dist > maxDist) continue;
 
                 float dot = dist > 0.01f ? Vector2.Dot(lookXZ, new Vector2(dx / dist, dz / dist)) : 1f;
-                float minDot = wi.kind == InteractableKind.StarterRelic ? 0.78f : (wi.kind == InteractableKind.SwordRack ? 0.50f : 0.48f);
+                float minDot = wi.kind == InteractableKind.StarterRelic
+                    ? 0.78f
+                    : (wi.kind == InteractableKind.WorkshopDoor ? 0.45f : (wi.kind == InteractableKind.SwordRack ? 0.50f : 0.48f));
                 if (dot < minDot) continue;
 
                 float score = dist - dot * 0.6f;
@@ -1256,6 +1339,41 @@ namespace ForgeTax.Workshop
             if (hasDirectHit)
             {
                 string hitName = hit.collider.gameObject.name;
+                if (PlatformFeatureFlags.SupportsCoopMultiplayer
+                    && (hitName.Contains("ArchedDoor") || hitName.Contains("Door")))
+                {
+                    OnWorkshopDoorClicked();
+                    return;
+                }
+                if (IsVisitingTeammate)
+                {
+                    if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade"))
+                    {
+                        if (SwordLocation == SwordCarryLocation.OnAnvil && Engine != null && Engine.GetSelectedSword() != null && !Engine.GetSelectedSword().OnAltar)
+                            CoopBridge.RequestStealSword(Engine.GetSelectedSword().Id);
+                        else
+                            ShowToast($"这是 {VisitingOwnerName} 的铁砧");
+                        return;
+                    }
+                    if (hitName.Contains("AltarTable"))
+                    {
+                        Sword altarSw = Engine != null && Engine.State != null ? Engine.State.Swords.Find(s => s != null && s.OnAltar) : null;
+                        if (altarSw != null) CoopBridge.RequestStealSword(altarSw.Id);
+                        else ShowToast($"这是 {VisitingOwnerName} 的贡台，目前空着");
+                        return;
+                    }
+                    if (hitName.Contains("TributeBell"))
+                    {
+                        ShowToast($"不能敲 {VisitingOwnerName} 家的钟，请推门回自己工坊敲钟！");
+                        return;
+                    }
+                    if (hitName.Contains("Furnace") || hitName.Contains("Vending"))
+                    {
+                        ShowToast($"这是 {VisitingOwnerName} 的专属设施，只能查看不能动！");
+                        return;
+                    }
+                    return;
+                }
                 if (hitName.Contains("Anvil") || hitName.Contains("SwordBlade"))
                 {
                     if (SwordLocation == SwordCarryLocation.InPlayerHand) OnPlaceSwordOnAnvil();
@@ -1277,9 +1395,39 @@ namespace ForgeTax.Workshop
             }
         }
 
+        public void OnWorkshopDoorClicked()
+        {
+            if (IsInputLocked || !PlatformFeatureFlags.SupportsCoopMultiplayer) return;
+            if (CoopBridge != null && CoopBridge.IsInRoom)
+            {
+                if (CoopHudOverlay.Instance != null)
+                {
+                    CoopHudOverlay.Instance.OpenVisitDoorModal();
+                }
+                else
+                {
+                    minimalHud?.OpenCoopLobbyOverlay();
+                }
+            }
+            else
+            {
+                minimalHud?.OpenCoopLobbyOverlay();
+            }
+        }
+
         public void InteractWith(WorkshopInteractable wi)
         {
             if (wi == null || IsInputLocked) return;
+            if (wi.kind == InteractableKind.WorkshopDoor)
+            {
+                OnWorkshopDoorClicked();
+                return;
+            }
+            if (IsVisitingTeammate)
+            {
+                InteractWhileVisiting(wi);
+                return;
+            }
             switch (wi.kind)
             {
                 case InteractableKind.StarterRelic:
@@ -1347,6 +1495,68 @@ namespace ForgeTax.Workshop
             }
         }
 
+        private void InteractWhileVisiting(WorkshopInteractable wi)
+        {
+            if (wi == null || CoopBridge == null) return;
+            string owner = string.IsNullOrEmpty(VisitingOwnerName) ? "队友" : VisitingOwnerName;
+            switch (wi.kind)
+            {
+                case InteractableKind.SwordRack:
+                {
+                    int targetId = swordRackStation != null ? swordRackStation.GetSwordIdAtSlot(wi.slotIndex) : -1;
+                    if (targetId < 0 && Engine != null && Engine.State != null && Engine.State.Swords != null)
+                    {
+                        for (int i = 0; i < Engine.State.Swords.Count; i++)
+                        {
+                            Sword s = Engine.State.Swords[i];
+                            if (s == null || s.OnAltar) continue;
+                            if (IsSwordOnFloor(s.Id)) continue;
+                            if (SwordLocation == SwordCarryLocation.OnAnvil && Engine.State.SelectedSwordId == s.Id) continue;
+                            targetId = s.Id;
+                            break;
+                        }
+                    }
+                    if (targetId >= 0) CoopBridge.RequestStealSword(targetId);
+                    else ShowToast($"{owner} 的剑架空了");
+                    break;
+                }
+                case InteractableKind.FloorSword:
+                    CoopBridge.RequestStealSword(wi.swordId);
+                    break;
+                case InteractableKind.Anvil:
+                {
+                    Sword anvilSw = SwordLocation == SwordCarryLocation.OnAnvil && Engine != null ? Engine.GetSelectedSword() : null;
+                    if (anvilSw != null && !anvilSw.OnAltar)
+                        CoopBridge.RequestStealSword(anvilSw.Id);
+                    else
+                        ShowToast($"这是 {owner} 的铁砧");
+                    break;
+                }
+                case InteractableKind.DragonAltar:
+                {
+                    Sword altarSw = Engine != null && Engine.State != null ? Engine.State.Swords.Find(s => s != null && s.OnAltar) : null;
+                    if (altarSw != null)
+                        CoopBridge.RequestStealSword(altarSw.Id);
+                    else
+                        ShowToast($"这是 {owner} 的贡台，目前空着");
+                    break;
+                }
+                case InteractableKind.TributeBell:
+                    ShowToast($"不能敲 {owner} 家的钟，请推门回自己工坊敲钟！");
+                    break;
+                case InteractableKind.StarterRelic:
+                case InteractableKind.VendingSlot:
+                case InteractableKind.VendingInsert:
+                case InteractableKind.VendingReroll:
+                case InteractableKind.EquippedRelicSlot:
+                case InteractableKind.GhostMerchant:
+                case InteractableKind.GhostOffer:
+                case InteractableKind.Furnace:
+                    ShowToast($"这是 {owner} 的专属遗物与设施，只能查看不能动！");
+                    break;
+            }
+        }
+
         // -------------------- Anti-Stuck Hammer Hold Loop (P0-1) --------------------
 
         public float GetHammerInterval()
@@ -1358,7 +1568,8 @@ namespace ForgeTax.Workshop
 
         public bool CanHammerHere()
         {
-            return !HasBlockingModalOpen()
+            return !IsVisitingTeammate
+                && !HasBlockingModalOpen()
                 && SwordLocation == SwordCarryLocation.OnAnvil;
         }
 
@@ -1549,7 +1760,7 @@ namespace ForgeTax.Workshop
                 SwordLocation = SwordCarryLocation.InPlayerHand;
                 if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
                 ShowToast($"已拿起 +{sw.Level} 剑，前往北墙铁砧放上锻造");
-                if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkHostSnapshotDirty(immediate: true);
+                if (CoopBridge != null && CoopBridge.IsInRoom && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkOwnWorkshopDirty(immediate: true);
                 RefreshAll();
                 return;
             }
@@ -1560,9 +1771,9 @@ namespace ForgeTax.Workshop
         public void OnDropSwordToFloorClicked(Vector3? customTargetWorldPos = null)
         {
             if (IsInputLocked) return;
-            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            if (IsVisitingTeammate)
             {
-                CoopBridge.ForwardGuestAction("drop_floor");
+                CoopBridge.DropCarriedSwordInVisitedWorkshop();
                 return;
             }
             if (SwordLocation != SwordCarryLocation.InPlayerHand)
@@ -1593,15 +1804,17 @@ namespace ForgeTax.Workshop
                 string name = form != null && !string.IsNullOrEmpty(form.NameZh) ? form.NameZh : "剑";
                 ShowToast($"已将 {name} (+{sw.Level}) 放在地上");
                 RefreshAll();
+                if (CoopBridge != null && CoopBridge.IsInRoom && !CoopBridge.IsApplyingSnapshot)
+                    CoopBridge.MarkOwnWorkshopDirty(immediate: true);
             }
         }
 
         public void OnPickUpFloorSword(int swordId)
         {
             if (IsInputLocked) return;
-            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            if (IsVisitingTeammate)
             {
-                CoopBridge.ForwardGuestAction("pick_floor", swordId);
+                CoopBridge.RequestStealSword(swordId);
                 return;
             }
             EnsureTrackAComponents();
@@ -1639,6 +1852,8 @@ namespace ForgeTax.Workshop
             string name = form != null && !string.IsNullOrEmpty(form.NameZh) ? form.NameZh : "剑";
             ShowToast($"已捡起 {name} (+{target.Level})");
             RefreshAll();
+            if (CoopBridge != null && CoopBridge.IsInRoom && !CoopBridge.IsApplyingSnapshot)
+                CoopBridge.MarkOwnWorkshopDirty(immediate: true);
         }
 
         public void OnPlaceSwordOnAnvil()
@@ -1663,7 +1878,7 @@ namespace ForgeTax.Workshop
             {
                 cameraRig.EnterStationFocus(AnvilFocusPos, 0f, 2f, 62f);
             }
-            if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkHostSnapshotDirty(immediate: true);
+            if (CoopBridge != null && CoopBridge.IsInRoom && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkOwnWorkshopDirty(immediate: true);
             RefreshAll();
         }
 
@@ -1684,7 +1899,7 @@ namespace ForgeTax.Workshop
             SwordLocation = SwordCarryLocation.InPlayerHand;
             if (cameraRig != null) cameraRig.ExitStationFocus();
             if (WorkshopAudioManager.Instance != null) WorkshopAudioManager.Instance.PlaySwordPickup();
-            if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkHostSnapshotDirty(immediate: true);
+            if (CoopBridge != null && CoopBridge.IsInRoom && !CoopBridge.IsApplyingSnapshot) CoopBridge.MarkOwnWorkshopDirty(immediate: true);
             RefreshAll();
         }
 
@@ -1974,7 +2189,7 @@ namespace ForgeTax.Workshop
                 MarkSaveDirty(true);
                 RefreshAll();
             }
-            if (CoopBridge != null && CoopBridge.IsActiveHost)
+            if (CoopBridge != null && CoopBridge.IsInRoom && !IsVisitingTeammate)
             {
                 CoopBridge.BroadcastStrikeFx(actorPlayerId, actorName, res.Outcome, syncResonance, msg);
             }
@@ -2048,11 +2263,21 @@ namespace ForgeTax.Workshop
         public void OnRingBellClicked()
         {
             if (IsInputLocked) return;
-            if (CoopBridge != null && CoopBridge.IsActiveGuest && !CoopBridge.IsApplyingSnapshot)
+            if (IsVisitingTeammate)
             {
-                CoopBridge.ForwardGuestAction("ring_bell");
+                ShowToast($"不能敲 {VisitingOwnerName} 家的钟，请推门回自己工坊敲钟！");
                 return;
             }
+            if (CoopBridge != null && CoopBridge.TryHandleMultiBellRing())
+            {
+                return;
+            }
+            ExecuteAuthorizedBellSettlement();
+        }
+
+        public void ExecuteAuthorizedBellSettlement()
+        {
+            if (IsInputLocked || Engine == null) return;
             PendingReplaceVendingSlot = -1;
             StopHammering();
 
@@ -2166,15 +2391,16 @@ namespace ForgeTax.Workshop
                         {
                             if (dragonAltarStation != null) dragonAltarStation.EndCutsceneOverride();
                             _pendingCutsceneResult = null;
-                            CompleteTributeSettlement(res, triggerMorningDelivery: false);
+                            CompleteTributeSettlement(res, triggerMorningDelivery: false, deferOverflowLaunch: triggerDelivery);
                             return LastMorningDeliveryNewSwordIds;
-                        });
+                        },
+                        angry => LaunchPendingMorningOverflowToFloor(angry));
                 }
                 else
                 {
                     if (dragonAltarStation != null) dragonAltarStation.EndCutsceneOverride();
                     _pendingCutsceneResult = null;
-                    CompleteTributeSettlement(res, triggerMorningDelivery: triggerDelivery);
+                    CompleteTributeSettlement(res, triggerMorningDelivery: triggerDelivery, deferOverflowLaunch: false);
                 }
 
                 // Transition Ghost Merchant presence after morning delivery completes
@@ -2210,7 +2436,7 @@ namespace ForgeTax.Workshop
             }
         }
 
-        private void CompleteTributeSettlement(BellSettlementResult res, bool triggerMorningDelivery)
+        private void CompleteTributeSettlement(BellSettlementResult res, bool triggerMorningDelivery, bool deferOverflowLaunch = false)
         {
             // v26: first Day-1 tribute permanently ends immersive onboarding (even on later restarts).
             if (Engine != null && Engine.State != null && Engine.State.Day <= 1)
@@ -2243,8 +2469,9 @@ namespace ForgeTax.Workshop
                 ShowToast($"纳贡未达标！巨龙怒气 {res.DragonRage}/3，进入第 {res.NextDay} 天");
             }
 
-            SaveAndRefresh();
             var newIds = new HashSet<int>();
+            _pendingMorningOverflowIds.Clear();
+            LastMorningOverflowSwordIds.Clear();
             if (Engine != null && Engine.State != null && Engine.State.Swords != null)
             {
                 for (int i = 0; i < Engine.State.Swords.Count; i++)
@@ -2254,9 +2481,28 @@ namespace ForgeTax.Workshop
                 }
             }
             LastMorningDeliveryNewSwordIds = newIds;
+
+            // Pre-mark new swords as pending overflow while refreshing the 6 rack slots so they animate out of the chute
+            // onto the floor instead of teleporting silently during the black screen.
+            if (deferOverflowLaunch || triggerMorningDelivery)
+            {
+                foreach (int id in newIds) _pendingMorningOverflowIds.Add(id);
+            }
+
+            SaveAndRefresh();
+
+            // Keep only newly delivered swords that did NOT fit onto the 6 wall rack slots.
+            _pendingMorningOverflowIds.RemoveAll(id => swordRackStation != null && swordRackStation.HasSwordOnRack(id));
+            LastMorningOverflowSwordIds.AddRange(_pendingMorningOverflowIds);
+
             if (triggerMorningDelivery && swordRackStation != null)
             {
-                swordRackStation.PlayMorningDelivery(!res.Passed, cameraRig, newIds);
+                int overflowCount = LaunchPendingMorningOverflowToFloor(!res.Passed);
+                swordRackStation.PlayMorningDelivery(!res.Passed, cameraRig, newIds, overflowCount);
+            }
+            else if (!deferOverflowLaunch && _pendingMorningOverflowIds.Count > 0)
+            {
+                LaunchPendingMorningOverflowToFloor(!res.Passed);
             }
             if (!Application.isPlaying && GhostPresence != null && Engine != null && Engine.State != null)
             {
@@ -2881,7 +3127,7 @@ namespace ForgeTax.Workshop
 
         public void FlushPendingSave()
         {
-            if (Engine == null) return;
+            if (Engine == null || IsVisitingTeammate) return;
             if (_saveDirty)
             {
                 SaveService.SaveJson(Engine.SaveToJson());
@@ -2906,12 +3152,17 @@ namespace ForgeTax.Workshop
 
         private void SaveAndRefresh()
         {
+            if (IsVisitingTeammate)
+            {
+                RefreshAll();
+                return;
+            }
             MarkSaveDirty(true);
             FlushPendingSave();
             RefreshAll();
-            if (CoopBridge != null && CoopBridge.IsActiveHost && !CoopBridge.IsApplyingSnapshot)
+            if (CoopBridge != null && CoopBridge.IsInRoom && !CoopBridge.IsApplyingSnapshot)
             {
-                CoopBridge.MarkHostSnapshotDirty(immediate: true);
+                CoopBridge.MarkOwnWorkshopDirty(immediate: true);
             }
         }
 
@@ -2920,7 +3171,22 @@ namespace ForgeTax.Workshop
             ShowToast(message);
         }
 
+        public void SetSwordLocationForCoop(SwordCarryLocation loc)
+        {
+            SwordLocation = loc;
+        }
+
+        public void SaveAndRefreshFromCoop()
+        {
+            SaveAndRefresh();
+        }
+
         public void ApplyCoopSnapshot(string engineJson, int swordLocationInt, int selectedSwordId)
+        {
+            ApplyVisitedWorkshopSnapshot(engineJson, swordLocationInt, selectedSwordId, string.Empty);
+        }
+
+        public void ApplyVisitedWorkshopSnapshot(string engineJson, int swordLocationInt, int selectedSwordId, string floorSwordsData)
         {
             if (Engine == null || string.IsNullOrEmpty(engineJson)) return;
             if (Engine.LoadFromJson(engineJson))
@@ -2933,12 +3199,22 @@ namespace ForgeTax.Workshop
                 {
                     SwordLocation = (SwordCarryLocation)swordLocationInt;
                 }
+                if (FloorSwords != null)
+                {
+                    FloorSwords.ImportPositionsString(floorSwordsData ?? string.Empty, Engine, savePrefs: false);
+                }
+                CacheInteractables();
                 RefreshAll();
             }
         }
 
         public void RefreshAll()
         {
+            if (!IsVisitingTeammate && Engine != null)
+            {
+                Engine.LocalBlacksmithName = ForgeSettingsStore.PlayerNickname;
+            }
+
             var sw = Engine.GetSelectedSword();
             EnsureHeldSwordVisual();
 
@@ -2954,8 +3230,11 @@ namespace ForgeTax.Workshop
 
             if (HeldSwordVisual != null)
             {
-                bool showHeld = SwordLocation == SwordCarryLocation.InPlayerHand && sw != null && !HasBlockingModalOpen();
-                HeldSwordVisual.UpdateHeldSword(sw, showHeld);
+                Sword heldDisplay = IsVisitingTeammate
+                    ? (CoopBridge != null ? CoopBridge.CarriedVisitingSword : null)
+                    : (SwordLocation == SwordCarryLocation.InPlayerHand ? sw : null);
+                bool showHeld = heldDisplay != null && !HasBlockingModalOpen();
+                HeldSwordVisual.UpdateHeldSword(heldDisplay, showHeld);
             }
 
             RefreshRackSwords();

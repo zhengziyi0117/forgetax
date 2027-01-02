@@ -175,7 +175,8 @@ namespace ForgeTax.Workshop
             SwordRackStation rackStation,
             bool triggerDelivery,
             bool angryThrow,
-            Func<ICollection<int>> onBlackPeakSettle)
+            Func<ICollection<int>> onBlackPeakSettle,
+            Func<bool, int> onLaunchOverflow = null)
         {
             // 2.15 -> 2.50: Fade to full black
             yield return FadeToBlack(0.35f);
@@ -198,8 +199,9 @@ namespace ForgeTax.Workshop
             // 2.90 -> 3.00: Brief beat so player reads the west-wall chute before hatch opens
             yield return new WaitForSeconds(0.10f);
 
-            // 3.00 -> 4.60: Play morning delivery (normal 1.60s or angry throw 1.35s)
-            rackStation.PlayMorningDelivery(angryThrow, cameraRig, newSwordIds);
+            // 3.00 -> 4.60: Play morning delivery (normal 1.60s or angry throw 1.35s), including overflow swords to floor
+            int overflowCount = onLaunchOverflow != null ? onLaunchOverflow(angryThrow) : 0;
+            rackStation.PlayMorningDelivery(angryThrow, cameraRig, newSwordIds, overflowCount);
             float safetyTimeout = angryThrow ? 1.8f : 2.1f;
             float waited = 0f;
             while (rackStation.IsDeliveryPlaying && waited < safetyTimeout)

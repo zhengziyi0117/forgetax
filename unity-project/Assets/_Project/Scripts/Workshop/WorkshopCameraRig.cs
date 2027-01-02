@@ -203,6 +203,29 @@ namespace ForgeTax.Workshop
         }
 
         /// <summary>
+        /// Teleports player cleanly to a walkable workshop position and facing (used when entering/leaving via the North Arched Door).
+        /// </summary>
+        public void TeleportToPosition(Vector3 worldPos, float yaw, float pitch)
+        {
+            EnforceRuntimeComfortOverrides();
+            float x = Mathf.Clamp(worldPos.x, _minX, _maxX);
+            float z = Mathf.Clamp(worldPos.z, _minZ, _maxZ);
+            float y = worldPos.y > 0.1f ? worldPos.y : _spawnPosition.y;
+            transform.position = new Vector3(x, y, z);
+            _yaw = Mathf.Repeat(yaw, 360f);
+            _pitch = Mathf.Clamp(pitch, _minPitch, MaxPitch);
+            _targetSmoothYaw = _yaw;
+            _targetSmoothPitch = _pitch;
+            _moveInput = Vector2.zero;
+            _moveVelocity = Vector3.zero;
+            _bobPhase = 0f;
+            _stationFocused = false;
+            _hasLookTarget = false;
+            transform.rotation = Quaternion.Euler(_pitch, _yaw, 0f);
+            UpdateCurrentStation(InferContextualStation());
+        }
+
+        /// <summary>
         /// Computes camera yaw (0..360) and clamped pitch to aim directly at targetWorldPos from current position.
         /// </summary>
         public void ComputeYawPitchTo(Vector3 targetWorldPos, out float yaw, out float pitch)

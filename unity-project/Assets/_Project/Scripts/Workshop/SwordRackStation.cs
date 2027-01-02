@@ -208,15 +208,36 @@ namespace ForgeTax.Workshop
             }
         }
 
+        public bool HasSwordOnRack(int swordId)
+        {
+            if (swordId < 0) return false;
+            for (int i = 0; i < _slotSwordIds.Length; i++)
+            {
+                if (_slotSwordIds[i] == swordId) return true;
+            }
+            return false;
+        }
+
+        public Vector3 GetChuteExitWorldPoint()
+        {
+            CaptureRestTransforms();
+            if (chuteExitPoint != null) return chuteExitPoint.position;
+            return transform.TransformPoint(new Vector3(0f, 2.80f, -0.20f));
+        }
+
         /// <summary>Slot indices animated by the current/last morning delivery (newly delivered swords only).</summary>
         public int[] DeliveryAnimatedSlots => (int[])_deliverySlots.Clone();
         private int[] _deliverySlots = new int[0];
 
         /// <summary>
-        /// Plays the morning 3-sword delivery animation from the wall hatch into the sword rack.
+        /// Plays the morning 3-sword delivery animation from the wall hatch into the sword rack (and/or floor overflow).
         /// If angryThrow is true (after a missed tribute), swords are hurled out with spin, bounce, and dragon growl.
         /// </summary>
-        public void PlayMorningDelivery(bool angryThrow, WorkshopCameraRig cameraRig = null, ICollection<int> newlyDeliveredSwordIds = null)
+        public void PlayMorningDelivery(
+            bool angryThrow,
+            WorkshopCameraRig cameraRig = null,
+            ICollection<int> newlyDeliveredSwordIds = null,
+            int overflowFloorCount = 0)
         {
             CaptureRestTransforms();
             _deliveryAngry = angryThrow;
@@ -225,7 +246,7 @@ namespace ForgeTax.Workshop
             BuildDeliverySlotList(newlyDeliveredSwordIds);
             for (int i = 0; i < _landSoundPlayed.Length; i++) _landSoundPlayed[i] = false;
 
-            if (_deliverySlots.Length <= 0)
+            if (_deliverySlots.Length <= 0 && overflowFloorCount <= 0)
             {
                 _deliveryPlaying = false;
                 return;

@@ -603,7 +603,7 @@ namespace ForgeTax.UI
                 }
                 else
                 {
-                    _hostInfoText.text = codeLine + "使用上方 WSS 联机服地址创建房间\n支持 1.8s 延迟补偿【双锤合鸣】";
+                    _hostInfoText.text = codeLine + "每人独立工坊 · 推北墙大门串门 · 全员敲钟同步进下一天\n可顺走队友的剑 / 亮剑炫耀（刻有锻造者署名），遗物不可动";
                 }
             }
 

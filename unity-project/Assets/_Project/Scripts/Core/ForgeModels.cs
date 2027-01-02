@@ -244,6 +244,8 @@ namespace ForgeTax.Core
         /// <summary>0 or 1; with Lane picks the +15 family for delivered swords.</summary>
         public int FamilyBranch;
         public SwordFamily Family = SwordFamily.Basic;
+        /// <summary>Blacksmith nickname engraved onto the sword when first forged.</summary>
+        public string ForgedBy = "";
 
         public SwordFormDef GetCurrentForm()
         {
@@ -304,7 +306,8 @@ namespace ForgeTax.Core
                 Source = Source,
                 Lane = Lane,
                 FamilyBranch = FamilyBranch,
-                Family = Family
+                Family = Family,
+                ForgedBy = ForgedBy ?? ""
             };
         }
     }

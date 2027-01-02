@@ -51,13 +51,16 @@ namespace ForgeTax.Multiplayer
         private float _walkCycle;
         private float _idleBreathPhase;
         private float _swingTimer;
+        private float _showcaseTimer;
         private bool _holdingSword;
+        public string WorkshopOwnerId { get; set; } = "";
 
         public void Initialize(string playerId, string nickname, int slot, Vector3 startPos)
         {
             PlayerId = playerId;
             Nickname = string.IsNullOrEmpty(nickname) ? "队友" : nickname;
             Slot = slot;
+            WorkshopOwnerId = playerId;
             _targetPos = new Vector3(startPos.x, 0f, startPos.z);
             transform.position = _targetPos;
             _lastPoseTime = Time.unscaledTime;
@@ -171,7 +174,7 @@ namespace ForgeTax.Multiplayer
         {
             float now = Time.unscaledTime;
             float dt = Mathf.Clamp(now - _lastPoseTime, 0.05f, 0.5f);
-            Vector3 clamped = new Vector3(Mathf.Clamp(pos.x, -3.2f, 3.2f), 0f, Mathf.Clamp(pos.z, -3.8f, 2.8f));
+            Vector3 clamped = new Vector3(Mathf.Clamp(pos.x, -3.2f, 3.2f), 0f, Mathf.Clamp(pos.z, -3.8f, 3.4f));
             Vector3 vel = (clamped - _targetPos) / dt;
             if (vel.sqrMagnitude > 25f) vel = Vector3.zero;
             _estimatedVel = vel;
@@ -180,14 +183,22 @@ namespace ForgeTax.Multiplayer
             _targetHeadPitch = Mathf.Clamp(pitch > 180f ? pitch - 360f : pitch, -28f, 36f);
             _lastPoseTime = now;
 
-            _holdingSword = holdingSword;
-            UpdateHeldSwordVisual(holdingSword, string.IsNullOrEmpty(swordForm) ? "worn_sword" : swordForm, swordLevel);
+            _holdingSword = holdingSword || _showcaseTimer > 0f;
+            UpdateHeldSwordVisual(_holdingSword, string.IsNullOrEmpty(swordForm) ? "worn_sword" : swordForm, swordLevel);
             if (swinging) PlaySwingAnimation();
         }
 
         public void PlaySwingAnimation()
         {
             _swingTimer = 0.34f;
+        }
+
+        public void PlayShowcase(string swordForm, int swordLevel, string bannerText)
+        {
+            _showcaseTimer = 3.6f;
+            _holdingSword = true;
+            UpdateHeldSwordVisual(true, string.IsNullOrEmpty(swordForm) ? "worn_sword" : swordForm, swordLevel);
+            ShowEmote(bannerText, 4.2f);
         }
 
         public void ShowEmote(string text, float duration = 3.2f)
@@ -264,7 +275,7 @@ namespace ForgeTax.Multiplayer
 
                     if (_leftLegPivot != null) _leftLegPivot.localRotation = Quaternion.Euler(stride * 34f, 0f, 0f);
                     if (_rightLegPivot != null) _rightLegPivot.localRotation = Quaternion.Euler(-stride * 34f, 0f, 0f);
-                    if (_leftArmPivot != null && !_holdingSword)
+                    if (_leftArmPivot != null && !_holdingSword && _showcaseTimer <= 0f)
                         _leftArmPivot.localRotation = Quaternion.Euler(-stride * 22f, 0f, 0f);
                 }
                 else
@@ -277,9 +288,29 @@ namespace ForgeTax.Multiplayer
                 }
             }
 
-            if (_leftArmPivot != null && _holdingSword)
+            if (_showcaseTimer > 0f)
             {
-                _leftArmPivot.localRotation = Quaternion.Lerp(_leftArmPivot.localRotation, Quaternion.Euler(-38f, 10f, 0f), dt * 10f);
+                _showcaseTimer = Mathf.Max(0f, _showcaseTimer - dt);
+                float spin = (3.6f - _showcaseTimer) * 140f;
+                if (_leftArmPivot != null)
+                    _leftArmPivot.localRotation = Quaternion.Lerp(_leftArmPivot.localRotation, Quaternion.Euler(-134f, 16f, -10f), dt * 11f);
+                if (_heldSwordMount != null)
+                {
+                    _heldSwordMount.localRotation = Quaternion.Euler(0f, -90f + spin, 78f);
+                    _heldSwordMount.localScale = Vector3.one * 1.12f;
+                }
+            }
+            else
+            {
+                if (_heldSwordMount != null)
+                {
+                    _heldSwordMount.localRotation = Quaternion.Lerp(_heldSwordMount.localRotation, Quaternion.Euler(0f, -90f, 62f), dt * 10f);
+                    _heldSwordMount.localScale = Vector3.Lerp(_heldSwordMount.localScale, Vector3.one * 0.90f, dt * 10f);
+                }
+                if (_leftArmPivot != null && _holdingSword)
+                {
+                    _leftArmPivot.localRotation = Quaternion.Lerp(_leftArmPivot.localRotation, Quaternion.Euler(-38f, 10f, 0f), dt * 10f);
+                }
             }
 
             if (_headPivot != null)
