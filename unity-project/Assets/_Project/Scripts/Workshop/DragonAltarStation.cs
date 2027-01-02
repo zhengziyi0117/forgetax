@@ -749,9 +749,9 @@ namespace ForgeTax.Workshop
         private void UpgradeDragonEyeAndBackdrop()
         {
             Transform backdropTf = FindLocalDescendant("DragonBackdrop_PitchBlack");
-            if (backdropTf != null)
+            GameObject backdrop = backdropTf != null ? backdropTf.gameObject : null;
+            if (backdrop != null)
             {
-                GameObject backdrop = backdropTf.gameObject;
                 Renderer br = backdrop.GetComponent<Renderer>();
                 Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
                 if (br != null && unlit != null)
