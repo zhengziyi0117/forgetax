@@ -249,6 +249,7 @@ namespace ForgeTax.Editor
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
 
+            PlayerSettings.Android.forceInternetPermission = true;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
@@ -831,6 +832,87 @@ public class ForgeTaxApkProvider extends ContentProvider {
                 Debug.LogError("[AndroidUpdaterPostProcessor] Failed: " + ex);
                 throw;
             }
+        }
+    }
+#endif
+
+#if UNITY_ANDROID
+    /// <summary>
+    /// Ensures AndroidManifest.xml declares INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE,
+    /// CHANGE_WIFI_MULTICAST_STATE, and android:usesCleartextTraffic="true" for LAN/IPv6 co-op.
+    /// </summary>
+    public sealed class AndroidCoopManifestPostprocessor : IPostGenerateGradleAndroidProject
+    {
+        private const string AndroidXmlNs = "http://schemas.android.com/apk/res/android";
+
+        private static readonly string[] RequiredPermissions =
+        {
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.ACCESS_WIFI_STATE",
+            "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+        };
+
+        public int callbackOrder => 10;
+
+        public void OnPostGenerateGradleAndroidProject(string path)
+        {
+            PatchManifest(Path.Combine(path, "src/main/AndroidManifest.xml"), addPermissions: true);
+            string launcherManifest = Path.GetFullPath(Path.Combine(path, "..", "launcher", "src", "main", "AndroidManifest.xml"));
+            if (File.Exists(launcherManifest))
+            {
+                PatchManifest(launcherManifest, addPermissions: false);
+            }
+        }
+
+        private static void PatchManifest(string manifestPath, bool addPermissions)
+        {
+            if (!File.Exists(manifestPath)) return;
+
+            var doc = new System.Xml.XmlDocument();
+            doc.Load(manifestPath);
+            System.Xml.XmlElement manifestElem = doc.DocumentElement;
+            if (manifestElem == null) return;
+
+            if (string.IsNullOrEmpty(manifestElem.GetAttribute("xmlns:android")))
+            {
+                manifestElem.SetAttribute("xmlns:android", AndroidXmlNs);
+            }
+
+            if (addPermissions)
+            {
+                var existing = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+                System.Xml.XmlNodeList perms = manifestElem.SelectNodes("uses-permission");
+                if (perms != null)
+                {
+                    foreach (System.Xml.XmlNode node in perms)
+                    {
+                        if (node is System.Xml.XmlElement el)
+                        {
+                            string name = el.GetAttribute("name", AndroidXmlNs);
+                            if (!string.IsNullOrEmpty(name)) existing.Add(name);
+                        }
+                    }
+                }
+
+                for (int i = 0; i < RequiredPermissions.Length; i++)
+                {
+                    string perm = RequiredPermissions[i];
+                    if (existing.Contains(perm)) continue;
+                    System.Xml.XmlElement el = doc.CreateElement("uses-permission");
+                    el.SetAttribute("name", AndroidXmlNs, perm);
+                    manifestElem.AppendChild(el);
+                }
+            }
+
+            System.Xml.XmlElement appElem = manifestElem.SelectSingleNode("application") as System.Xml.XmlElement;
+            if (appElem != null)
+            {
+                appElem.SetAttribute("usesCleartextTraffic", AndroidXmlNs, "true");
+            }
+
+            doc.Save(manifestPath);
+            Debug.Log($"[AndroidCoopManifestPostprocessor] Patched {manifestPath} (permissions={addPermissions}, usesCleartextTraffic=true)");
         }
     }
 #endif

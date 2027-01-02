@@ -1,0 +1,15 @@
+<linker>
+  <!-- Preserve networking, WebSocket, and crypto types for Android IL2CPP co-op -->
+  <assembly fullname="System" preserve="nothing">
+    <namespace fullname="System.Net" preserve="all" />
+    <namespace fullname="System.Net.Sockets" preserve="all" />
+    <namespace fullname="System.Net.NetworkInformation" preserve="all" />
+    <namespace fullname="System.Net.WebSockets" preserve="all" />
+  </assembly>
+  <assembly fullname="mscorlib" preserve="nothing">
+    <namespace fullname="System.Security.Cryptography" preserve="all" />
+  </assembly>
+  <assembly fullname="Assembly-CSharp" preserve="nothing">
+    <namespace fullname="ForgeTax.Multiplayer" preserve="all" />
+  </assembly>
+</linker>

@@ -100,6 +100,7 @@ namespace ForgeTax.Multiplayer
 #if !UNITY_WEBGL || UNITY_EDITOR
         private ClientWebSocket _ws;
         private CancellationTokenSource _wsCts;
+        private SemaphoreSlim _wsSendLock;
 #endif
 
         private float _pingTimer;
@@ -138,10 +139,12 @@ namespace ForgeTax.Multiplayer
                 HandleSocketOpened();
             }
 
+            bool handledErrorThisFrame = false;
             if (!string.IsNullOrEmpty(_pendingSocketError))
             {
                 string err = _pendingSocketError;
                 _pendingSocketError = null;
+                handledErrorThisFrame = true;
                 HandleSocketError(err);
             }
 
@@ -153,7 +156,10 @@ namespace ForgeTax.Multiplayer
             if (_pendingSocketClose)
             {
                 _pendingSocketClose = false;
-                HandleSocketClosed();
+                if (!handledErrorThisFrame)
+                {
+                    HandleSocketClosed();
+                }
             }
 
             if (ConnectionState == CoopConnectionState.Connected)
@@ -175,13 +181,17 @@ namespace ForgeTax.Multiplayer
             }
         }
 
-        public void Connect(string url)
+        public void Connect(string url, bool persistUrl = true)
         {
             string cleanUrl = NormalizeServerUrl(url, 8787);
-            ForgeSettingsStore.SetCoopServerUrl(cleanUrl);
+            if (persistUrl) ForgeSettingsStore.SetCoopServerUrl(cleanUrl);
             ServerUrl = cleanUrl;
             _manualDisconnect = false;
             _reconnectAttempts = 0;
+            _pendingSocketOpen = false;
+            _pendingSocketClose = false;
+            _pendingSocketError = null;
+            while (_incomingQueue.TryDequeue(out _)) { }
 
             CloseSocketInternal();
             SetState(CoopConnectionState.Connecting, "正在连接联机服...");
@@ -292,6 +302,21 @@ namespace ForgeTax.Multiplayer
                     }
                 }
             }
+            else
+            {
+                int slash = s.LastIndexOf('/');
+                if (slash > 2 && slash < s.Length - 1)
+                {
+                    string hostPort = s.Substring(0, slash).Trim();
+                    string code = s.Substring(slash + 1).Trim().ToUpperInvariant();
+                    if (code.Length == 6 && (hostPort.Contains(".") || hostPort.Contains(":")))
+                    {
+                        wsUrl = NormalizeServerUrl(hostPort, 8787);
+                        roomCode = code;
+                        return true;
+                    }
+                }
+            }
             return false;
         }
 
@@ -326,7 +351,7 @@ namespace ForgeTax.Multiplayer
                 return;
             }
             _pendingActionAfterConnect = "create";
-            Connect($"ws://127.0.0.1:{host.Port}/ws");
+            Connect($"ws://127.0.0.1:{host.Port}/ws", persistUrl: false);
         }
 
         public void StopLocalHost()
@@ -761,13 +786,27 @@ namespace ForgeTax.Multiplayer
             _wsCts = new CancellationTokenSource();
             var ct = _wsCts.Token;
             var ws = new ClientWebSocket();
+            var sendLock = new SemaphoreSlim(1, 1);
             _ws = ws;
+            _wsSendLock = sendLock;
 
             Task.Run(async () =>
             {
                 try
                 {
-                    await ws.ConnectAsync(new Uri(url), ct);
+                    using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                    {
+                        connectCts.CancelAfter(TimeSpan.FromSeconds(10));
+                        try
+                        {
+                            await ws.ConnectAsync(new Uri(url), connectCts.Token);
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            _pendingSocketError = "连接超时（10秒），请确认双方网络可达（异地 IPv6 可能被路由器/运营商防火墙拦截）";
+                            return;
+                        }
+                    }
                     _pendingSocketOpen = true;
 
                     var buf = new byte[16 * 1024];
@@ -795,7 +834,8 @@ namespace ForgeTax.Multiplayer
                 {
                     if (!ct.IsCancellationRequested)
                     {
-                        _pendingSocketError = ex.Message;
+                        _pendingSocketError = FormatSocketException(ex);
+                        Debug.LogWarning($"[CoopSessionManager] WebSocket error ({url}): {ex}");
                     }
                 }
                 finally
@@ -808,23 +848,71 @@ namespace ForgeTax.Multiplayer
             }, ct);
         }
 
+        private static string FormatSocketException(Exception ex)
+        {
+            if (ex == null) return "未知网络错误";
+            Exception cur = ex;
+            while (cur != null)
+            {
+                if (cur is System.Net.Sockets.SocketException se)
+                {
+                    switch (se.SocketErrorCode)
+                    {
+                        case System.Net.Sockets.SocketError.ConnectionRefused:
+                            return $"连接被拒绝 ({se.SocketErrorCode})，请确认房主已开服且端口可达";
+                        case System.Net.Sockets.SocketError.TimedOut:
+                            return $"连接超时 ({se.SocketErrorCode})，可能是路由器或运营商防火墙拦截了入站连接";
+                        case System.Net.Sockets.SocketError.NetworkUnreachable:
+                        case System.Net.Sockets.SocketError.HostUnreachable:
+                            return $"网络不可达 ({se.SocketErrorCode})，请检查 Wi-Fi 或 IPv6 网络";
+                        case System.Net.Sockets.SocketError.AccessDenied:
+                            return $"网络权限受限 ({se.SocketErrorCode})";
+                        default:
+                            return $"{se.SocketErrorCode}: {se.Message}";
+                    }
+                }
+                cur = cur.InnerException;
+            }
+            return ex.InnerException != null ? $"{ex.Message} ({ex.InnerException.Message})" : ex.Message;
+        }
+
         private void SendManagedWebSocket(string json)
         {
             var ws = _ws;
             var cts = _wsCts;
-            if (ws == null || cts == null || ws.State != WebSocketState.Open) return;
+            var sendLock = _wsSendLock;
+            if (ws == null || cts == null || sendLock == null || ws.State != WebSocketState.Open) return;
             var bytes = Encoding.UTF8.GetBytes(json);
             var ct = cts.Token;
             Task.Run(async () =>
             {
+                bool acquired = false;
                 try
                 {
-                    if (ws.State == WebSocketState.Open)
+                    await sendLock.WaitAsync(ct);
+                    acquired = true;
+                    if (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
                     {
                         await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
                     }
                 }
-                catch { }
+                catch (OperationCanceledException) { }
+                catch (ObjectDisposedException) { }
+                catch (Exception ex)
+                {
+                    if (!ct.IsCancellationRequested)
+                    {
+                        Debug.LogWarning("[CoopSessionManager] SendAsync error: " + ex.Message);
+                        _pendingSocketError = FormatSocketException(ex);
+                    }
+                }
+                finally
+                {
+                    if (acquired)
+                    {
+                        try { sendLock.Release(); } catch { }
+                    }
+                }
             }, ct);
         }
 #endif
@@ -836,12 +924,15 @@ namespace ForgeTax.Multiplayer
 #else
             var cts = _wsCts;
             var ws = _ws;
+            var sendLock = _wsSendLock;
             _wsCts = null;
             _ws = null;
+            _wsSendLock = null;
             try { cts?.Cancel(); } catch { }
             try { ws?.Abort(); } catch { }
             try { ws?.Dispose(); } catch { }
             try { cts?.Dispose(); } catch { }
+            try { sendLock?.Dispose(); } catch { }
 #endif
         }
     }
