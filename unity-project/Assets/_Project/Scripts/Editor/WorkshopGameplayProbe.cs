@@ -966,8 +966,8 @@ namespace ForgeTax.Editor
             Check(engine.State.Day == 3 && engine.State.GhostMerchant.Active && ctrl.GhostPresence.IsVisible
                   && ctrl.GhostPresence.GhostRoot != null && ctrl.GhostPresence.GhostRoot.activeSelf
                   && ctrl.GhostPresence.EerieLightObject != null && ctrl.GhostPresence.EerieLightObject.activeSelf
-                  && ctrl.GhostPresence.SignCanvasObject != null && ctrl.GhostPresence.SignCanvasObject.activeSelf,
-                $"v23 #7 Day 3 shows GhostMerchant, EerieLight, and SignCanvas (day={engine.State.Day}, active={engine.State.GhostMerchant.Active})");
+                  && (ctrl.GhostPresence.SignCanvasObject == null || !ctrl.GhostPresence.SignCanvasObject.activeSelf),
+                $"v23 #7 Day 3 shows GhostMerchant & EerieLight with GhostSign_Canvas hidden per U-08 (day={engine.State.Day}, active={engine.State.GhostMerchant.Active})");
 
             // Advance to Day 4 (non-visit day -> hidden again)
             ctrl.OnRestartRunClicked();

@@ -470,6 +470,7 @@ namespace ForgeTax.UI
         /// </summary>
         private void SyncOverlayAndCutsceneHudVisibility()
         {
+            ApplyTitleScreenHudVisibility();
             bool cutscene = IsAnyCutscenePlaying();
             bool modal = IsAnyBlockingModalOpen();
             bool blockGameplayChrome = cutscene || modal;
@@ -499,6 +500,7 @@ namespace ForgeTax.UI
                     crosshairRect.gameObject.SetActive(false);
                 if (relicInspectCard != null && relicInspectCard.activeSelf)
                     relicInspectCard.SetActive(false);
+                _swordInfoOverlay?.HideAllForOverlayOrCutscene();
                 _overlayChromeHidden = true;
             }
             else if (_overlayChromeHidden)
@@ -510,7 +512,10 @@ namespace ForgeTax.UI
                     if (floatingJoystickZone != null) floatingJoystickZone.gameObject.SetActive(true);
                     if (crosshairRect != null) crosshairRect.gameObject.SetActive(true);
                     if (_controller != null && _controller.Engine != null)
+                    {
                         RefreshContextualButtons(_controller.Engine);
+                        _swordInfoOverlay?.Refresh(_controller, null);
+                    }
                 }
             }
 
@@ -986,7 +991,7 @@ namespace ForgeTax.UI
                     {
                         if (tenths != _lastFrenzyTextTenths || !_lastFrenzyTextUrgent)
                         {
-                            _frenzyStripText.text = $"⚠ 即将结束  {rem:0.0}s ⚠";
+                            _frenzyStripText.text = $"即将结束  {rem:0.0}s";
                             _lastFrenzyTextTenths = tenths;
                             _lastFrenzyTextUrgent = true;
                         }
@@ -1001,7 +1006,7 @@ namespace ForgeTax.UI
                     {
                         if (tenths != _lastFrenzyTextTenths || _lastFrenzyTextUrgent)
                         {
-                            _frenzyStripText.text = $"✦ 入神免碎  {rem:0.0}s ✦";
+                            _frenzyStripText.text = $"入神免碎  {rem:0.0}s";
                             _lastFrenzyTextTenths = tenths;
                             _lastFrenzyTextUrgent = false;
                         }
@@ -1105,12 +1110,19 @@ namespace ForgeTax.UI
             }
 
             ReplaceHamburgerGlyph();
+            SanitizeSceneUnicodeGlyphs();
             RestyleObjectiveGuideBanner();
             EnsureRelicStripHitTarget();
             EnsureReturnToMainMenuButton();
             ApplyForgeThemeToSceneModal(shatterRescuePanel);
             ApplyForgeThemeToSceneModal(bossPanel);
             ApplyForgeThemeToSceneModal(endRunPanel);
+            foreach (var p in new[] { menuPanel, shatterRescuePanel, bossPanel, endRunPanel })
+            {
+                if (p == null) continue;
+                foreach (Button b in p.GetComponentsInChildren<Button>(true))
+                    EnsureMinTouchHitArea(b, 88f, 88f);
+            }
             StyleWorkshopActionButtons();
 
             _mainMenuOverlay = MainMenuOverlay.EnsureOn(this);
@@ -1146,7 +1158,7 @@ namespace ForgeTax.UI
                 hrt.anchorMax = new Vector2(0.5f, 0.5f);
                 hrt.pivot = new Vector2(0.5f, 0.5f);
                 hrt.anchoredPosition = Vector2.zero;
-                hrt.sizeDelta = new Vector2(76f, 76f);
+                hrt.sizeDelta = new Vector2(92f, 92f);
                 Image himg = hitArea.AddComponent<Image>();
                 himg.color = new Color(1f, 1f, 1f, 0.001f);
                 himg.raycastTarget = true;
@@ -1170,6 +1182,40 @@ namespace ForgeTax.UI
                 img.color = barColor;
                 img.raycastTarget = false;
             }
+        }
+
+        /// <summary>U-11: replaces any baked scene Unicode arrow glyphs (◀/▶) with clean Chinese labels.</summary>
+        private void SanitizeSceneUnicodeGlyphs()
+        {
+            if (leftTurnArrow != null)
+            {
+                Text t = leftTurnArrow.GetComponentInChildren<Text>(true);
+                if (t != null && (t.text.Contains("◀") || t.text.Contains("◄"))) t.text = "向左";
+            }
+            if (rightTurnArrow != null)
+            {
+                Text t = rightTurnArrow.GetComponentInChildren<Text>(true);
+                if (t != null && (t.text.Contains("▶") || t.text.Contains("►"))) t.text = "向右";
+            }
+        }
+
+        private static void EnsureMinTouchHitArea(Button btn, float minW = 88f, float minH = 88f)
+        {
+            if (btn == null || btn.transform.Find("TouchHitArea") != null) return;
+            RectTransform brt = btn.GetComponent<RectTransform>();
+            float w = brt != null ? Mathf.Max(brt.sizeDelta.x, minW) : minW;
+            float h = brt != null ? Mathf.Max(brt.sizeDelta.y, minH) : minH;
+            GameObject hit = new GameObject("TouchHitArea", typeof(RectTransform), typeof(Image));
+            hit.transform.SetParent(btn.transform, false);
+            RectTransform rt = hit.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(w, h);
+            Image img = hit.GetComponent<Image>();
+            img.color = new Color(1f, 1f, 1f, 0.001f);
+            img.raycastTarget = true;
         }
 
         private void RestyleObjectiveGuideBanner()
@@ -2554,6 +2600,8 @@ namespace ForgeTax.UI
                 string hoverTag = hasAim ? BuildHoverPromptLabel(aimed, engine) : string.Empty;
                 bool showPrompt = hasAim && !string.IsNullOrEmpty(hoverTag);
                 aimPromptRoot.SetActive(showPrompt);
+                if (showPrompt && topBannerRect != null && topBannerRect.gameObject.activeSelf)
+                    topBannerRect.gameObject.SetActive(false);
                 if (showPrompt)
                 {
                     aimPromptText.supportRichText = true;
@@ -2697,9 +2745,8 @@ namespace ForgeTax.UI
             RelicDef def = ForgeData.GetRelic(slot.RelicId);
             if (def == null) return "遗物售卖机 · 查看/购买遗物";
             if (slot.Bought) return $"{GetRarityTagRich(def.Rarity)}{def.Name} · 已售罄";
-            string desc = string.IsNullOrEmpty(def.Description) ? def.ShortDesc : def.Description;
-            string ticketNote = desc.Contains("票") ? "\n<color=#b5a898>（票 = 抽签牌库权重，基础非碎 3伤:5维:11成:2大成）</color>" : "";
-            return $"{GetRarityTagRich(def.Rarity)}{def.Name} · {def.CostSwords} 剑币（持有 {engine.State.VendingSwordCoins}）\n{desc}{ticketNote}";
+            string desc = !string.IsNullOrEmpty(def.ShortDesc) ? def.ShortDesc : def.Description;
+            return $"{GetRarityTagRich(def.Rarity)}{def.Name} · {def.CostSwords} 剑币（余 {engine.State.VendingSwordCoins}）\n{desc}";
         }
 
         private string BuildEquippedRelicHover(WorkshopInteractable aimed, ForgeEngine engine)
@@ -2728,9 +2775,8 @@ namespace ForgeTax.UI
             string id = table != null ? table.GetRelicIdForSlot(aimed.slotIndex) : null;
             RelicDef def = !string.IsNullOrEmpty(id) ? ForgeData.GetRelic(id) : null;
             if (def == null) return "初始遗物 · 拿取遗物";
-            string desc = string.IsNullOrEmpty(def.Description) ? def.ShortDesc : def.Description;
-            string ticketNote = desc.Contains("票") ? "\n<color=#b5a898>（票 = 抽签牌库权重）</color>" : "";
-            return $"{GetRarityTagRich(def.Rarity)}{def.Name} · 免费初始遗物\n{desc}{ticketNote}";
+            string desc = !string.IsNullOrEmpty(def.ShortDesc) ? def.ShortDesc : def.Description;
+            return $"{GetRarityTagRich(def.Rarity)}{def.Name} · 免费初始遗物\n{desc}";
         }
 
         private string BuildGhostOfferHover(WorkshopInteractable aimed, ForgeEngine engine)
@@ -2990,7 +3036,7 @@ namespace ForgeTax.UI
                     _edgeDiamondRect.pivot = new Vector2(side < 0f ? 0f : 1f, 0.5f);
                     _edgeDiamondRect.anchoredPosition = new Vector2(x, y);
                     if (_edgeDiamondLabel != null)
-                        _edgeDiamondLabel.text = side < 0f ? "◆ ◀" : "▶ ◆";
+                        _edgeDiamondLabel.text = side < 0f ? "向左" : "向右";
                 }
             }
         }

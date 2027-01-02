@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using ForgeTax.Core;
 using ForgeTax.VFX;
 
@@ -222,6 +223,7 @@ namespace ForgeTax.Workshop
             }
 
             ApplyGhostBodyPolish();
+            HideGhostArrivalSign2D();
 
             if (_eerieLight != null)
             {
@@ -242,6 +244,20 @@ namespace ForgeTax.Workshop
         /// is hidden; the cloak and backpack share translucent ghostly cyan materials that fade smoothly
         /// together; the hood face void is pitch black.
         /// </summary>
+        /// <summary>
+        /// U-08: Original ForgeTax has no overhead text billboard above the Ghost Merchant
+        /// (ref_05_ghost_merchant.jpg). Keep GhostSign_Canvas hidden and cleared at runtime.
+        /// </summary>
+        private void HideGhostArrivalSign2D()
+        {
+            if (_signCanvasGo == null) return;
+            foreach (Text txt in _signCanvasGo.GetComponentsInChildren<Text>(true))
+            {
+                if (txt != null) txt.text = string.Empty;
+            }
+            if (_signCanvasGo.activeSelf) _signCanvasGo.SetActive(false);
+        }
+
         public void ApplyGhostBodyPolish()
         {
             if (_ghostRoot == null) return;
@@ -472,7 +488,7 @@ namespace ForgeTax.Workshop
             }
             if (_signCanvasGo != null)
             {
-                _signCanvasGo.SetActive(show);
+                HideGhostArrivalSign2D();
             }
             SetPortalVisual(0f, 0f);
             if (_wispParticles != null)
@@ -538,7 +554,7 @@ namespace ForgeTax.Workshop
                     _offerSlots[i].transform.localScale = Vector3.zero;
                 }
                 if (_eerieLightGo != null) _eerieLightGo.SetActive(true);
-                if (_signCanvasGo != null) _signCanvasGo.SetActive(true);
+                HideGhostArrivalSign2D();
                 if (_wispParticles != null)
                 {
                     _wispParticles.Play();

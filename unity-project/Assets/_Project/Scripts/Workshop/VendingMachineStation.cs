@@ -567,11 +567,15 @@ namespace ForgeTax.Workshop
                 }
             }
 
+            // U-08: Original ForgeTax has no overhead arrival billboard above the Ghost Merchant.
             if (ghostCornerStatusText != null)
             {
-                ghostCornerStatusText.text = engine.State.GhostMerchant.Active
-                    ? "幽灵商人已到访！\n（仅收金币 · 悔恨的发条 / 裂开的龙鳞 / 冷却的星屑）"
-                    : $"幽灵商人下次到访：第 {((engine.State.Day / 3) + 1) * 3} 天";
+                ghostCornerStatusText.text = string.Empty;
+                Canvas signCanvas = ghostCornerStatusText.GetComponentInParent<Canvas>(true);
+                if (signCanvas != null && signCanvas.name == "GhostSign_Canvas" && signCanvas.gameObject.activeSelf)
+                {
+                    signCanvas.gameObject.SetActive(false);
+                }
             }
         }
 

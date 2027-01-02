@@ -153,6 +153,18 @@ namespace ForgeTax.UI
 
             Button back = CreateStyledButton(top.transform, "BackBtn", ForgeUiText.CodexBack, _font, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(88f, 0f), new Vector2(120f, 42f), Iron, Brass);
             back.onClick.AddListener(Hide);
+            {
+                GameObject hit = new GameObject("TouchHitArea", typeof(RectTransform), typeof(Image));
+                hit.transform.SetParent(back.transform, false);
+                RectTransform hrt = hit.GetComponent<RectTransform>();
+                hrt.anchorMin = new Vector2(0.5f, 0.5f);
+                hrt.anchorMax = new Vector2(0.5f, 0.5f);
+                hrt.pivot = new Vector2(0.5f, 0.5f);
+                hrt.sizeDelta = new Vector2(128f, 88f);
+                Image himg = hit.GetComponent<Image>();
+                himg.color = new Color(1f, 1f, 1f, 0.001f);
+                himg.raycastTarget = true;
+            }
 
             Text title = AddText(top.transform, "Title", ForgeUiText.CodexTitle, _font, 26, TextAnchor.MiddleCenter, Parchment);
             RectTransform titleRt = title.rectTransform;
@@ -367,12 +379,29 @@ namespace ForgeTax.UI
 
                 Text name = AddText(card.transform, "Name", "", _font, 16, TextAnchor.UpperLeft, Parchment);
                 RectTransform nrt = name.rectTransform;
-                nrt.anchorMin = new Vector2(0f, 0.55f);
-                nrt.anchorMax = new Vector2(0.72f, 1f);
-                nrt.offsetMin = new Vector2(8f, 0f);
-                nrt.offsetMax = new Vector2(-4f, -8f);
+                // U-14: Add a forged mini sword emblem on the left of unlocked cards so cards are not pure-text boxes
+                GameObject emblem = CreateRect("SwordEmblem", card.transform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(18f, 2f), new Vector2(22f, 54f), new Vector2(0.5f, 0.5f));
+                GameObject blade = CreateRect("Blade", emblem.transform, new Vector2(0.5f, 0.34f), new Vector2(0.5f, 0.96f), Vector2.zero, new Vector2(5f, 0f), new Vector2(0.5f, 0.5f));
+                Image bladeImg = blade.AddComponent<Image>();
+                bladeImg.color = new Color(0.84f, 0.80f, 0.72f, 0.90f);
+                bladeImg.raycastTarget = false;
+                GameObject guard = CreateRect("Guard", emblem.transform, new Vector2(0.5f, 0.30f), new Vector2(0.5f, 0.30f), Vector2.zero, new Vector2(18f, 4f), new Vector2(0.5f, 0.5f));
+                Image guardImg = guard.AddComponent<Image>();
+                guardImg.color = Brass;
+                guardImg.raycastTarget = false;
+                GameObject hilt = CreateRect("Hilt", emblem.transform, new Vector2(0.5f, 0.06f), new Vector2(0.5f, 0.28f), Vector2.zero, new Vector2(4f, 0f), new Vector2(0.5f, 0.5f));
+                Image hiltImg = hilt.AddComponent<Image>();
+                hiltImg.color = new Color(0.52f, 0.32f, 0.18f, 0.95f);
+                hiltImg.raycastTarget = false;
+
+                nrt.anchorMin = new Vector2(0f, 0.40f);
+                nrt.anchorMax = new Vector2(0.76f, 0.96f);
+                nrt.offsetMin = new Vector2(34f, 0f);
+                nrt.offsetMax = new Vector2(-4f, -4f);
+                name.horizontalOverflow = HorizontalWrapMode.Wrap;
+                name.verticalOverflow = VerticalWrapMode.Truncate;
                 name.resizeTextForBestFit = true;
-                name.resizeTextMinSize = 11;
+                name.resizeTextMinSize = 13;
                 name.resizeTextMaxSize = 17;
 
                 Text badge = AddText(card.transform, "Badge", "", _font, 14, TextAnchor.UpperRight, Brass);
@@ -386,7 +415,7 @@ namespace ForgeTax.UI
                 RectTransform vrt = value.rectTransform;
                 vrt.anchorMin = new Vector2(0f, 0f);
                 vrt.anchorMax = new Vector2(1f, 0.38f);
-                vrt.offsetMin = new Vector2(8f, 6f);
+                vrt.offsetMin = new Vector2(34f, 6f);
                 vrt.offsetMax = new Vector2(-8f, 0f);
 
                 Text hint = AddText(card.transform, "Hint", "", _font, 12, TextAnchor.LowerCenter, new Color(0.70f, 0.65f, 0.55f, 1f));
@@ -434,6 +463,8 @@ namespace ForgeTax.UI
             if (view.Value != null) view.Value.text = unlocked ? $"{ForgeUiText.FormatGoldCompact(record.bestVal)} G" : "";
             if (view.Hint != null) view.Hint.text = unlocked ? "" : UnlockHint(form);
             if (view.LockIcon != null) view.LockIcon.SetActive(!unlocked);
+            Transform embTf = view.Root != null ? view.Root.transform.Find("SwordEmblem") : null;
+            if (embTf != null) embTf.gameObject.SetActive(unlocked);
         }
 
         private void SelectFirstVisible()

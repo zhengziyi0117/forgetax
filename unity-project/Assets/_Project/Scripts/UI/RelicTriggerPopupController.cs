@@ -125,7 +125,7 @@ namespace ForgeTax.UI
             }
             if (badgeGlyphTexts != null && slot < badgeGlyphTexts.Length && badgeGlyphTexts[slot] != null)
             {
-                badgeGlyphTexts[slot].text = string.IsNullOrEmpty(badgeGlyph) ? "◆" : badgeGlyph;
+                badgeGlyphTexts[slot].text = string.IsNullOrEmpty(badgeGlyph) ? "遗" : badgeGlyph;
                 badgeGlyphTexts[slot].color = accentColor;
             }
             if (valueShadowTexts != null && slot < valueShadowTexts.Length && valueShadowTexts[slot] != null)
@@ -167,13 +167,13 @@ namespace ForgeTax.UI
 
             if (pushed < MaxSlots && result.AshGoldAdded > 0)
             {
-                PushPopup("★", $"+{ForgeData.FormatGold(result.AshGoldAdded)} G", GoldAccent);
+                PushPopup("金", $"+{ForgeData.FormatGold(result.AshGoldAdded)} G", GoldAccent);
                 pushed++;
             }
 
             if (pushed < MaxSlots && result.Outcome == StrikeOutcome.GreatSuccess)
             {
-                PushPopup("★", ForgeUiText.GreatSuccessLabel, MultAccent);
+                PushPopup("大", ForgeUiText.GreatSuccessLabel, MultAccent);
             }
         }
 
@@ -202,13 +202,13 @@ namespace ForgeTax.UI
             }
             else if (detail.Contains("级"))
             {
-                glyph = "▲";
+                glyph = "升";
                 accent = LevelAccent;
                 valueStr = detail;
             }
             else
             {
-                glyph = "★";
+                glyph = "遗";
                 accent = SpecialAccent;
                 valueStr = detail;
             }
