@@ -95,7 +95,7 @@ namespace ForgeTax.Editor
                     CoopEnvelope joined = !string.IsNullOrEmpty(joinedRaw) ? JsonUtility.FromJson<CoopEnvelope>(joinedRaw) : null;
                     roomCode = joined != null ? joined.roomCode : "";
                     Check("IPv4_CreateRoom",
-                        joined != null && joined.type == "room_joined" && joined.isHost && !string.IsNullOrEmpty(roomCode) && roomCode.Length == 6,
+                        joined != null && joined.type == "room_joined" && joined.hostId == "p_host_test" && joined.slot == 0 && !string.IsNullOrEmpty(roomCode) && roomCode.Length == 6,
                         $"code={roomCode}, raw={joinedRaw}");
 
                     // 5. Guest connects over IPv6 loopback ([::1]) and joins the room
@@ -117,8 +117,8 @@ namespace ForgeTax.Editor
                         CoopEnvelope guestJoined = !string.IsNullOrEmpty(guestJoinedRaw) ? JsonUtility.FromJson<CoopEnvelope>(guestJoinedRaw) : null;
                         Check("IPv6_JoinRoom",
                             guestJoined != null && guestJoined.type == "room_joined" && guestJoined.roomCode == roomCode
-                            && guestJoined.players != null && guestJoined.players.Length == 2,
-                            $"players={(guestJoined?.players?.Length ?? 0)}, code={guestJoined?.roomCode}");
+                            && guestJoined.slot == 1 && guestJoined.players != null && guestJoined.players.Length == 2,
+                            $"players={(guestJoined?.players?.Length ?? 0)}, slot={(guestJoined?.slot ?? -1)}, code={guestJoined?.roomCode}");
 
                         // 6. Ping/Pong roundtrip over IPv6
                         SendText(guestWs, JsonUtility.ToJson(new CoopEnvelope { type = "ping", t = 123456 }), cts.Token);
