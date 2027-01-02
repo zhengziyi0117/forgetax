@@ -532,22 +532,8 @@ namespace ForgeTax.Workshop
                 _rackTransform = rack.transform;
                 if (swordRackStation == null) swordRackStation = rack.GetComponent<SwordRackStation>();
 
-                BoxCollider rackCol = rack.GetComponent<BoxCollider>();
-                if (rackCol != null)
-                {
-                    rackCol.center = new Vector3(0f, 0.95f, 0.08f);
-                    rackCol.size = new Vector3(1.60f, 1.85f, 0.70f);
-                }
-                foreach (BoxCollider bc in rack.GetComponentsInChildren<BoxCollider>(true))
-                {
-                    if (bc != null && bc.gameObject.name.StartsWith("RackSwordSlot_"))
-                    {
-                        bc.size = new Vector3(
-                            Mathf.Max(bc.size.x, 0.40f),
-                            Mathf.Max(bc.size.y, 1.32f),
-                            Mathf.Max(bc.size.z, 0.36f));
-                    }
-                }
+                // SwordRackStation owns the wall layout and its runtime interaction colliders.
+                if (swordRackStation != null) swordRackStation.EnsureWallLayout();
             }
             else
             {

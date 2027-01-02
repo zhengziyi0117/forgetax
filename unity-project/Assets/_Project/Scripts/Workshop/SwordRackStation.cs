@@ -6,15 +6,15 @@ using ForgeTax.Audio;
 namespace ForgeTax.Workshop
 {
     /// <summary>
-    /// Controls the west-wall 3D Sword Rack (up to 6 real 3D physical upright sword slots matching
+    /// Controls the west-wall 3D wall-mounted Sword Rack (up to 6 real 3D physical vertical sword slots in one row matching
     /// daily inventory & carryover swords) and the wall-mounted Daily Sword Delivery Chute / Hatch
     /// that delivers 3 swords each morning (or hurls them angrily after a missed tribute).
     /// </summary>
-    public sealed class SwordRackStation : MonoBehaviour
+    public sealed partial class SwordRackStation : MonoBehaviour
     {
         public const int MaxRackSlots = 6;
 
-        [Header("3D Upright Sword Slots (0-2 primary front, 3-5 overflow back)")]
+        [Header("3D Wall-Mounted Sword Slots (single row, left to right)")]
         public Transform[] slotRoots;
         public WorkshopInteractable[] slotInteractables;
 
@@ -26,7 +26,6 @@ namespace ForgeTax.Workshop
         private readonly string[] _slotFormIds = new string[MaxRackSlots];
         private readonly GameObject[] _slotDynamicModels = new GameObject[MaxRackSlots];
         private readonly Renderer[][] _slotDynamicRenderers = new Renderer[MaxRackSlots][];
-        private MaterialPropertyBlock _swordStateMpb;
         private Vector3[] _slotRestPos;
         private Quaternion[] _slotRestRot;
         private Vector3 _hatchRestEuler;
@@ -64,24 +63,7 @@ namespace ForgeTax.Workshop
         private void CaptureRestTransforms()
         {
             if (_restCaptured) return;
-            _restCaptured = true;
-            if (slotRoots != null)
-            {
-                _slotRestPos = new Vector3[slotRoots.Length];
-                _slotRestRot = new Quaternion[slotRoots.Length];
-                for (int i = 0; i < slotRoots.Length; i++)
-                {
-                    if (slotRoots[i] != null)
-                    {
-                        _slotRestPos[i] = slotRoots[i].localPosition;
-                        _slotRestRot[i] = slotRoots[i].localRotation;
-                    }
-                }
-            }
-            if (chuteHatchDoor != null)
-            {
-                _hatchRestEuler = chuteHatchDoor.localEulerAngles;
-            }
+            ApplyWallLayout();
         }
 
         /// <summary>
@@ -90,10 +72,11 @@ namespace ForgeTax.Workshop
         /// </summary>
         public Vector3 GetDeliveryFocusWorldPoint()
         {
+            CaptureRestTransforms();
             if (chuteExitPoint != null)
             {
                 Vector3 p = chuteExitPoint.position;
-                return new Vector3(p.x, 1.12f, p.z);
+                return new Vector3(p.x, 1.55f, p.z);
             }
             return new Vector3(transform.position.x - 0.06f, 1.12f, transform.position.z);
         }
@@ -123,7 +106,11 @@ namespace ForgeTax.Workshop
         public void RefreshRackSwords(ForgeEngine engine, SwordCarryLocation carryLocation, ICollection<int> excludedSwordIds)
         {
             CaptureRestTransforms();
-            for (int i = 0; i < _slotSwordIds.Length; i++) _slotSwordIds[i] = -1;
+            for (int i = 0; i < _slotSwordIds.Length; i++)
+            {
+                _slotSwordIds[i] = -1;
+                SetValueLabel(i, null, null);
+            }
 
             if (slotRoots == null || slotRoots.Length == 0) return;
 
@@ -154,6 +141,7 @@ namespace ForgeTax.Workshop
                 {
                     slotRoots[slot].gameObject.SetActive(true);
                     SwapSlotSwordModel(slot, s);
+                    SetValueLabel(slot, engine, s);
                     if (!_deliveryPlaying && _slotRestPos != null && slot < _slotRestPos.Length)
                     {
                         slotRoots[slot].localPosition = _slotRestPos[slot];
@@ -184,16 +172,9 @@ namespace ForgeTax.Workshop
             {
                 Transform slotRoot = slotRoots[slot];
                 Transform staticModel = slotRoot.Find("RackSword3D_" + slot);
-                Vector3 localPos = staticModel != null ? staticModel.localPosition : Vector3.zero;
-                Vector3 localEuler = staticModel != null ? staticModel.localEulerAngles : new Vector3(6f, 90f, -90f);
-                Vector3 localScale = staticModel != null ? staticModel.localScale : Vector3.one * 0.78f;
 
                 GameObject next = SwordModelLibrary.InstantiateSwordModel(formId, slotRoot, out Renderer[] nextRenderers);
                 if (next == null) return;
-                next.transform.localPosition = localPos;
-                next.transform.localEulerAngles = localEuler;
-                next.transform.localScale = localScale;
-
                 if (_slotDynamicModels[slot] != null)
                 {
                     _slotDynamicModels[slot].SetActive(false);
@@ -205,14 +186,25 @@ namespace ForgeTax.Workshop
                 _slotDynamicModels[slot] = next;
                 _slotDynamicRenderers[slot] = nextRenderers;
                 _slotFormIds[slot] = formId;
+                AlignWallSword(slot, next.transform);
             }
 
-            if (_slotDynamicRenderers[slot] != null && _slotDynamicRenderers[slot].Length > 0)
+            // Wall-hung swords keep their own sculpted part materials (white blades, gold trim, dark grips,
+            // green leaves). The tier/heat wash from ApplyForgeState adds a warm emission of up to
+            // ~(0.80, 0.75, 0.44) to every part of a +30 sword, which turns the whole wall sword into a flat
+            // yellow silhouette. The original wall swords (ugc_10: +99 world tree) show no such wash, so the
+            // rack never applies it and clears any block left on a reused instance.
+            ClearSlotForgeState(slot);
+        }
+
+        private void ClearSlotForgeState(int slot)
+        {
+            Renderer[] renderers = _slotDynamicRenderers[slot];
+            if (renderers == null) return;
+            for (int i = 0; i < renderers.Length; i++)
             {
-                if (_swordStateMpb == null) _swordStateMpb = new MaterialPropertyBlock();
-                SwordModelLibrary.ApplyForgeState(
-                    _slotDynamicRenderers[slot], sword, false, false, 0f,
-                    _swordStateMpb, out _, out _);
+                Renderer r = renderers[i];
+                if (r != null && r.HasPropertyBlock()) r.SetPropertyBlock(null);
             }
         }
 
@@ -328,9 +320,9 @@ namespace ForgeTax.Workshop
                 chuteHatchDoor.localEulerAngles = _hatchRestEuler + new Vector3(openAngle * hatchT, 0f, 0f);
             }
 
-            Vector3 startLocal = chuteExitPoint != null
+            Vector3 exitLocal = chuteExitPoint != null
                 ? transform.InverseTransformPoint(chuteExitPoint.position)
-                : new Vector3(0f, 1.92f, 0.08f);
+                : new Vector3(0f, 2.80f, -0.20f);
 
             for (int k = 0; k < _deliverySlots.Length; k++)
             {
@@ -341,30 +333,31 @@ namespace ForgeTax.Workshop
 
                 float startT = 0.08f + k * stagger;
                 float u = (t - startT) / flightDur;
+                Vector3 target = _slotRestPos[i];
+
+                // Fly in front of the wall panel and settle backward onto the assigned wall slot.
+                Vector3 startLocal = new Vector3(exitLocal.x + (k % 3 - 1) * 0.10f, exitLocal.y, -0.95f);
 
                 if (u <= 0f)
                 {
-                    sw.localPosition = startLocal + new Vector3((k - 1) * 0.08f, 0.05f, 0.18f);
+                    sw.localPosition = startLocal;
                     sw.localRotation = _slotRestRot[i] * Quaternion.Euler(0f, 0f, -65f);
                 }
                 else if (u < 1f)
                 {
                     float ease = 1f - Mathf.Pow(1f - u, 2.2f);
-                    Vector3 target = _slotRestPos[i];
                     Vector3 pos = Vector3.Lerp(startLocal, target, ease);
-                    // Parabolic arc out from the wall hatch into the rack slot
-                    float arcOut = Mathf.Sin(u * Mathf.PI) * (_deliveryAngry ? -0.52f : -0.26f);
-                    float arcUp = Mathf.Sin(u * Mathf.PI) * (_deliveryAngry ? 0.34f : 0.14f);
-                    // Small settle bounce at landing
-                    float bounce = u > 0.78f ? Mathf.Abs(Mathf.Sin((u - 0.78f) / 0.22f * Mathf.PI)) * (_deliveryAngry ? 0.10f : 0.035f) : 0f;
-                    pos.z += arcOut;
-                    pos.y += arcUp + bounce;
+                    // Keep the rotating sword away from the panel until it approaches its resting orientation.
+                    float frontZ = -0.95f - (_deliveryAngry ? 0.20f : 0f) * Mathf.Sin(u * Mathf.PI);
+                    float settle = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1f, u));
+                    pos.z = Mathf.Lerp(frontZ, target.z, settle);
+                    pos.y += Mathf.Sin(u * Mathf.PI) * (_deliveryAngry ? 0.18f : 0.08f);
                     sw.localPosition = pos;
 
                     if (_deliveryAngry)
                     {
                         float spin = (1f - ease) * (k % 2 == 0 ? 420f : -380f);
-                        sw.localRotation = _slotRestRot[i] * Quaternion.Euler(spin * 0.35f, spin * 0.25f, spin);
+                        sw.localRotation = _slotRestRot[i] * Quaternion.Euler(0f, 0f, spin);
                     }
                     else
                     {

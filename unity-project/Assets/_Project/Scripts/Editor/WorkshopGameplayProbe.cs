@@ -625,6 +625,8 @@ namespace ForgeTax.Editor
             RunP02MerchantSwordValueProbe();
             RunP1AnvilGeometryProbe();
 
+            SwordRackClipProbe.RunChecks(ctrl, Check, Info);
+
             hudCanvas.renderMode = rm; hudCanvas.worldCamera = wc;
             // Run before the main probe reloads the scene.
             AnvilSwordOrientationProbe.RunChecks(ctrl, Check);
