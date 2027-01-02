@@ -38,11 +38,14 @@ namespace ForgeTax.Workshop
     public sealed class SwordCodexStore : MonoBehaviour, ISwordCodexProvider
     {
         public const string PrefsKey = "forgetax_sword_codex_v1";
+        public const string MerchantValueMigratedKey = "forgetax_sword_codex_merchant_val_v2_migrated";
+        public const int CurrentSchemaVersion = 2;
         private const float SaveDebounceInterval = 0.75f;
 
         [Serializable]
         private sealed class CodexSavePayload
         {
+            public int SchemaVersion = 0;
             public List<SwordCodexRecord> Records = new List<SwordCodexRecord>();
         }
 
@@ -107,19 +110,24 @@ namespace ForgeTax.Workshop
             _records.Clear();
 
             string raw = ReadRawStorage();
+            int loadedSchemaVersion = 0;
             if (!string.IsNullOrEmpty(raw))
             {
                 try
                 {
                     CodexSavePayload payload = JsonUtility.FromJson<CodexSavePayload>(raw);
-                    if (payload != null && payload.Records != null)
+                    if (payload != null)
                     {
-                        for (int i = 0; i < payload.Records.Count; i++)
+                        loadedSchemaVersion = payload.SchemaVersion;
+                        if (payload.Records != null)
                         {
-                            SwordCodexRecord r = payload.Records[i];
-                            if (r != null && !string.IsNullOrEmpty(r.FormId))
+                            for (int i = 0; i < payload.Records.Count; i++)
                             {
-                                _records[r.FormId] = r;
+                                SwordCodexRecord r = payload.Records[i];
+                                if (r != null && !string.IsNullOrEmpty(r.FormId))
+                                {
+                                    _records[r.FormId] = r;
+                                }
                             }
                         }
                     }
@@ -129,6 +137,59 @@ namespace ForgeTax.Workshop
                     Debug.LogWarning("[SwordCodexStore] Failed to parse codex JSON: " + ex.Message);
                 }
             }
+
+            // One-time migration for pre-PR#10 codex entries whose merchant-line BestValue was doubled.
+            // Guarded by both payload SchemaVersion >= 2 and persistent MerchantValueMigratedKey flag
+            // so it never runs twice.
+            bool alreadyMigrated = loadedSchemaVersion >= CurrentSchemaVersion || ReadMigrationFlag();
+            if (!alreadyMigrated)
+            {
+                bool anyHalved = false;
+                foreach (var kv in _records)
+                {
+                    SwordCodexRecord rec = kv.Value;
+                    if (rec != null && rec.BestValue > 0 && IsMerchantFormId(rec.FormId))
+                    {
+                        rec.BestValue = Math.Max(1L, (long)Math.Round(rec.BestValue * 0.5, MidpointRounding.AwayFromZero));
+                        anyHalved = true;
+                    }
+                }
+                WriteMigrationFlag(true);
+                if (anyHalved || _records.Count > 0)
+                {
+                    _dirty = true;
+                    FlushSave();
+                }
+            }
+        }
+
+        private static bool IsMerchantFormId(string formId)
+        {
+            if (string.IsNullOrEmpty(formId)) return false;
+            SwordFormDef[] all = SwordForms.All;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (string.Equals(all[i].Id, formId, StringComparison.Ordinal))
+                    return all[i].Source == SwordSource.Merchant;
+            }
+            return false;
+        }
+
+        private static bool ReadMigrationFlag()
+        {
+#if WEIXINMINIGAME && !UNITY_EDITOR
+            try { return WX.StorageGetIntSync(MerchantValueMigratedKey, 0) != 0; } catch { }
+#endif
+            try { return PlayerPrefs.GetInt(MerchantValueMigratedKey, 0) != 0; } catch { return false; }
+        }
+
+        private static void WriteMigrationFlag(bool migrated)
+        {
+            int val = migrated ? 1 : 0;
+#if WEIXINMINIGAME && !UNITY_EDITOR
+            try { WX.StorageSetIntSync(MerchantValueMigratedKey, val); } catch { }
+#endif
+            try { PlayerPrefs.SetInt(MerchantValueMigratedKey, val); PlayerPrefs.Save(); } catch { }
         }
 
         public SwordFormDef[] GetAllForms()
@@ -277,7 +338,7 @@ namespace ForgeTax.Workshop
             _dirty = false;
             _saveTimer = 0f;
 
-            var payload = new CodexSavePayload();
+            var payload = new CodexSavePayload { SchemaVersion = CurrentSchemaVersion };
             foreach (var kv in _records)
             {
                 if (kv.Value != null && !string.IsNullOrEmpty(kv.Value.FormId))

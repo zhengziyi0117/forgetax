@@ -45,31 +45,6 @@ namespace ForgeTax.Editor
             Debug.Log("[Probe] INFO " + s);
         }
 
-        /// <summary>
-        /// Resolves the output directory for probe logs and screenshots.
-        /// Uses CLI argument "-probeOut &lt;dir&gt;" when provided, otherwise defaults to
-        /// "&lt;project&gt;/Logs/ProbeOutput" (project-relative and gitignored).
-        /// </summary>
-        public static string ResolveProbeOutDir(string subDir = null)
-        {
-            string baseDir = null;
-            string[] args = Environment.GetCommandLineArgs();
-            for (int i = 0; i < args.Length - 1; i++)
-            {
-                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
-                {
-                    baseDir = args[i + 1];
-                    break;
-                }
-            }
-            if (string.IsNullOrWhiteSpace(baseDir))
-            {
-                string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-                baseDir = Path.Combine(projectRoot, "Logs", "ProbeOutput");
-            }
-            return string.IsNullOrWhiteSpace(subDir) ? baseDir : Path.Combine(baseDir, subDir);
-        }
-
         [MenuItem("ForgeTax/Run Track 1 Physical Loop & Anti-Stuck Probe (v20)")]
         public static void RunProbe()
         {
@@ -631,6 +606,7 @@ namespace ForgeTax.Editor
             // Run before the main probe reloads the scene.
             AnvilSwordOrientationProbe.RunChecks(ctrl, Check);
             DragonCageCounterProbe.RunChecks(ctrl, Check);
+            SaveMigrationLeftoversProbe.RunChecks(Check);
             RunP1NoAdAndWxLeakProbe();
             Finish();
         }
@@ -3069,7 +3045,7 @@ namespace ForgeTax.Editor
             {
                 RelicPreviewRig.BindPreviewProvider();
                 Texture2D th = RelicPreviewRig.Instance != null ? RelicPreviewRig.Instance.GetRelicPreview("iron_comb") as Texture2D : null;
-                string v25kDir = ResolveProbeOutDir("v25k"); Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to " + Path.Combine(v25kDir, "preview_thumb.png"));
+                Info("v25k card preview thumbnail " + (th != null ? th.width + "x" + th.height : "null") + " saved to " + Path.Combine(ResolveProbeOutDir("v25k"), "preview_thumb.png"));
                 if (th != null)
                 {
                     var prt = RenderTexture.GetTemporary(th.width, th.height, 0);
@@ -3078,7 +3054,7 @@ namespace ForgeTax.Editor
                     var pt = new Texture2D(th.width, th.height, TextureFormat.RGB24, false);
                     pt.ReadPixels(new Rect(0, 0, th.width, th.height), 0, 0); pt.Apply();
                     RenderTexture.active = pa; RenderTexture.ReleaseTemporary(prt);
-                    Directory.CreateDirectory(v25kDir);
+                    string v25kDir = ResolveProbeOutDir("v25k"); Directory.CreateDirectory(v25kDir);
                     File.WriteAllBytes(Path.Combine(v25kDir, "preview_thumb.png"), pt.EncodeToPNG());
                     UnityEngine.Object.DestroyImmediate(pt);
                 }
@@ -3181,6 +3157,31 @@ namespace ForgeTax.Editor
 
             int matsAfter = Resources.FindObjectsOfTypeAll<Material>().Length;
             Check(matsAfter <= matsBefore + 1, $"v25l iron_comb plain-material checks: no material leak (before={matsBefore}, after={matsAfter}; at most the one shared plain-iron material)");
+        }
+
+        /// <summary>
+        /// Resolves the output directory for probe logs and screenshots.
+        /// Uses CLI argument "-probeOut &lt;dir or file&gt;" when provided, otherwise defaults to
+        /// "&lt;project&gt;/Logs" (project-relative and gitignored).
+        /// </summary>
+        public static string ResolveProbeOutDir(string defaultSubPath = null)
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    string p = args[i + 1];
+                    string baseDir = Path.HasExtension(p) ? Path.GetDirectoryName(p) : p;
+                    if (string.IsNullOrWhiteSpace(baseDir)) baseDir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Logs");
+                    Directory.CreateDirectory(baseDir);
+                    return string.IsNullOrEmpty(defaultSubPath) ? baseDir : Path.Combine(baseDir, defaultSubPath);
+                }
+            }
+            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+            string logsDir = Path.Combine(projectRoot, "Logs");
+            Directory.CreateDirectory(logsDir);
+            return string.IsNullOrEmpty(defaultSubPath) ? logsDir : Path.Combine(logsDir, defaultSubPath);
         }
 
         [MenuItem("ForgeTax/Run P0-1 Save Round-Trip Reflection Probe")]
@@ -3770,9 +3771,23 @@ namespace ForgeTax.Editor
             string summary = $"[Probe] SUMMARY: {_pass} passed, {_fail} failed";
             Log.AppendLine(summary);
             Debug.Log(summary);
-            string outDir = ResolveProbeOutDir();
-            Directory.CreateDirectory(outDir);
-            File.WriteAllText(Path.Combine(outDir, "v20_gameplay_probe.log"), Log.ToString());
+            string probeOutDir = ResolveProbeOutDir(); Directory.CreateDirectory(probeOutDir);
+            string probeLogPath = Path.Combine(probeOutDir, "v20_gameplay_probe.log");
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "-probeOut", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    string p = args[i + 1];
+                    if (Path.HasExtension(p))
+                    {
+                        // A file-style -probeOut names the gameplay log; artifacts stay in its directory.
+                        probeLogPath = Path.Combine(probeOutDir, Path.GetFileName(p));
+                    }
+                    break;
+                }
+            }
+            File.WriteAllText(probeLogPath, Log.ToString());
             if (_fail > 0) throw new Exception(summary);
         }
     }
