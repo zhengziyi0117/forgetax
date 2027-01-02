@@ -1,12 +1,9 @@
+# Sculpted ForgeTax U-12 Bent Iron Coffin Nail materials
 newmtl iron
-Kd 0.300 0.310 0.340
-Ka 0.1 0.1 0.1
-Ks 0.3 0.3 0.3
-Ns 40
-
+Kd 0.240 0.245 0.260
+Ks 0.420 0.440 0.480
+Ns 42.0
 newmtl brass
-Kd 0.850 0.660 0.260
-Ka 0.1 0.1 0.1
-Ks 0.3 0.3 0.3
-Ns 40
-
+Kd 0.300 0.255 0.210
+Ks 0.360 0.330 0.280
+Ns 36.0

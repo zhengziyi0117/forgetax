@@ -604,6 +604,15 @@ namespace ForgeTax.Editor
             RunV23TrackAChecks(ctrl, engine, camRig, anvilVis, rackSt);
             RunV24TrackAChecks(ctrl, engine, camRig, anvilVis);
             RunV24UnifiedContractChecks(ctrl, engine, camRig, hud, anvilVis);
+
+            // U-12 relic shelf visuals (dark charcoal pads, hanging iron chain, reworked chalice & bent nail)
+            var u12Res = U12RelicShelfProbe.RunChecks(ctrl.starterRelicTable, engine);
+            foreach (var u12Line in u12Res.lines)
+            {
+                bool ok = u12Line.StartsWith("[PASS]");
+                string msg = u12Line.Length > 7 ? u12Line.Substring(7) : u12Line;
+                Check(ok, msg);
+            }
             RunV25RelicChecks(ctrl, engine, camRig, hud);
             RunV26UiChecks(ctrl, engine, hud);
             RunV25kCombViewChecks(ctrl, camRig);
