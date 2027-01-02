@@ -41,6 +41,7 @@ namespace ForgeTax.Core
             State = new RunState
             {
                 Day = 1,
+                CalendarStartDate = DateTime.Now.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Phase = GamePhase.Workshop,
                 Gold = 0,
                 DragonRage = 0,
@@ -2393,6 +2394,7 @@ namespace ForgeTax.Core
             sb.Append('{');
             sb.Append("\"saveVersion\":").Append(CurrentSaveVersion);
             sb.Append(",\"day\":").Append(State.Day);
+            sb.Append(",\"calendarStartDate\":"); AppendJsonString(sb, State.CalendarStartDate ?? "");
             sb.Append(",\"phase\":").Append((int)State.Phase);
             sb.Append(",\"gold\":").Append(State.Gold);
             sb.Append(",\"dragonRage\":").Append(State.DragonRage);
@@ -2894,6 +2896,16 @@ namespace ForgeTax.Core
 
                 if (root.TryGetValue("crystalBallSig", out var cbsObj) && cbsObj is string cbs)
                     s.CrystalBallSig = string.IsNullOrEmpty(cbs) ? null : cbs;
+
+                if (root.TryGetValue("calendarStartDate", out var csdObj) && csdObj is string csd && !string.IsNullOrEmpty(csd))
+                {
+                    s.CalendarStartDate = csd;
+                }
+                else
+                {
+                    int offsetDays = Math.Max(0, s.Day - 1);
+                    s.CalendarStartDate = DateTime.Now.Date.AddDays(-offsetDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                }
 
                 if (root.TryGetValue("relics", out var rObj) && rObj is List<object> rList)
                 {

@@ -599,6 +599,7 @@ namespace ForgeTax.Editor
 
             RunP02MerchantSwordValueProbe();
             RunP1AnvilGeometryProbe();
+            Calendar24DayProbe.RunChecks(Check, Info);
 
             SwordRackClipProbe.RunChecks(ctrl, Check, Info);
 
