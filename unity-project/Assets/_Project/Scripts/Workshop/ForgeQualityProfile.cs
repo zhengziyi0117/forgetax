@@ -129,9 +129,9 @@ namespace ForgeTax.Workshop
             {
                 QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
                 QualitySettings.lodBias = 1.5f;
-                QualitySettings.pixelLightCount = 8;
-                QualitySettings.softParticles = true;
-                QualitySettings.antiAliasing = 4;
+                QualitySettings.pixelLightCount = 6;
+                QualitySettings.softParticles = false;
+                QualitySettings.antiAliasing = 2;
             }
             else
             {
@@ -139,6 +139,7 @@ namespace ForgeTax.Workshop
                 QualitySettings.lodBias = 1.0f;
                 QualitySettings.pixelLightCount = 4;
                 QualitySettings.softParticles = false;
+                QualitySettings.antiAliasing = 0;
             }
 
             QualitySettings.vSyncCount = 0;
@@ -151,10 +152,13 @@ namespace ForgeTax.Workshop
             for (int i = 0; i < lights.Length; i++)
             {
                 Light l = lights[i];
-                if (l == null || l.type != LightType.Directional) continue;
-                // Keep directional fill shadowless so the enclosed workshop ceiling never casts the whole room into shadow.
-                l.shadows = LightShadows.None;
-                l.shadowStrength = 0f;
+                if (l == null) continue;
+                // WorkshopLit shader has no shadow caster/receiver pass; keep all lights shadowless to avoid wasted URP shadow setup.
+                if (l.shadows != LightShadows.None)
+                {
+                    l.shadows = LightShadows.None;
+                    l.shadowStrength = 0f;
+                }
             }
 
             SwordModelLibrary.ApplyVisualProfile(isHigh);

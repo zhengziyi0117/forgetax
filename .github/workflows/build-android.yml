@@ -46,6 +46,36 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift || true
           df -h /
 
+      - name: Prepare Android release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASS" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            mkdir -p .ci-signing
+            chmod 700 .ci-signing
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > .ci-signing/forgetax-release.jks
+            chmod 600 .ci-signing/forgetax-release.jks
+            python3 - <<'PY'
+          import json, os
+          cfg = {
+              "keystorePath": ".ci-signing/forgetax-release.jks",
+              "keystorePass": os.environ["ANDROID_KEYSTORE_PASS"],
+              "keyaliasName": os.environ["ANDROID_KEY_ALIAS"],
+              "keyaliasPass": os.environ.get("ANDROID_KEY_PASS") or os.environ["ANDROID_KEYSTORE_PASS"],
+          }
+          with open(".ci-signing/signing.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f)
+          os.chmod(".ci-signing/signing.json", 0o600)
+          print("Prepared ephemeral Android release signing config.")
+          PY
+          else
+            echo "::error::Missing ANDROID_KEYSTORE_* secrets; refusing to produce unsigned/random-debug APK."
+            exit 1
+          fi
+
       - name: Build Android APK via Unity Builder
         uses: game-ci/unity-builder@v4
         env:
@@ -60,6 +90,67 @@ jobs:
           buildsPath: builds
           buildName: ForgeTax_${{ matrix.profile }}
           customParameters: -forgeProfile ${{ matrix.profile }} -buildFormat apk
+
+      - name: Clean up ephemeral Android release keystore
+        if: always()
+        run: rm -rf .ci-signing
+
+      - name: Verify APK release signing certificate
+        run: |
+          python3 - <<'PY'
+          import glob, hashlib, struct, sys
+
+          EXPECTED_SHA256 = "dda83f82545ca4eab66ca98150c41ecd7ba1d1f191a2f25bc448fb510815f80f"
+
+          def extract_v2_v3_certs(apk_path):
+              with open(apk_path, "rb") as f:
+                  data = f.read()
+              eocd_idx = data.rfind(b"PK\x05\x06")
+              assert eocd_idx >= 0, "No EOCD in APK"
+              cd_offset = struct.unpack_from("<I", data, eocd_idx + 16)[0]
+              magic_pos = cd_offset - 16
+              assert data[magic_pos:cd_offset] == b"APK Sig Block 42", "No APK Signing Block v2/v3 found!"
+              block_size_footer = struct.unpack_from("<Q", data, magic_pos - 8)[0]
+              block_start = cd_offset - block_size_footer - 8
+              pos = block_start + 8
+              end = magic_pos - 8
+              certs = []
+              while pos < end:
+                  pair_len = struct.unpack_from("<Q", data, pos)[0]; pos += 8
+                  pair_id = struct.unpack_from("<I", data, pos)[0]
+                  val = data[pos + 4:pos + pair_len]
+                  pos += pair_len
+                  # 0x7109871a = APK Signature Scheme v2, 0xf05368c0 = v3
+                  if pair_id in (0x7109871a, 0xf05368c0):
+                      s_len = struct.unpack_from("<I", val, 0)[0]
+                      sp = 4
+                      while sp < 4 + s_len:
+                          signer_len = struct.unpack_from("<I", val, sp)[0]; sp += 4
+                          signer = val[sp:sp + signer_len]; sp += signer_len
+                          sd_len = struct.unpack_from("<I", signer, 0)[0]
+                          sd = signer[4:4 + sd_len]
+                          # signed_data: digests(len-prefixed), certificates(len-prefixed)
+                          d_len = struct.unpack_from("<I", sd, 0)[0]
+                          cp = 4 + d_len
+                          certs_len = struct.unpack_from("<I", sd, cp)[0]; cp += 4
+                          c_end = cp + certs_len
+                          while cp < c_end:
+                              c_len = struct.unpack_from("<I", sd, cp)[0]; cp += 4
+                              certs.append(sd[cp:cp + c_len]); cp += c_len
+              return certs
+
+          apks = sorted(glob.glob("builds/Android/*.apk"))
+          assert apks, "No APK found"
+          for apk in apks:
+              certs = extract_v2_v3_certs(apk)
+              assert certs, f"No v2/v3 signing certificate found in {apk}"
+              hashes = sorted(set(hashlib.sha256(c).hexdigest() for c in certs))
+              print(f"{apk} :: cert SHA-256 = {hashes}")
+              if EXPECTED_SHA256 not in hashes:
+                  print(f"ERROR: {apk} not signed with expected fixed release cert {EXPECTED_SHA256}!", file=sys.stderr)
+                  sys.exit(1)
+          print("APK fixed release signing certificate verified!")
+          PY
 
       - name: Verify 16 KB ELF alignment
         run: |

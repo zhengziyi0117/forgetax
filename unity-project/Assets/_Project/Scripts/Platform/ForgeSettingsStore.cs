@@ -32,7 +32,9 @@ namespace ForgeTax.Platform
         public const float DefaultBgmVolume = 1.0f;
         public const float DefaultSfxVolume = 1.0f;
         public const bool DefaultAutoUpdate = true;
-        public const string DefaultCoopServerUrl = "ws://127.0.0.1:8787/ws";
+        public const string LegacyLocalCoopServerUrl = "ws://127.0.0.1:8787/ws";
+        public const string DefaultCoopWebUrl = "https://forgetax-coop.cloud.run";
+        public const string DefaultCoopServerUrl = "wss://forgetax-coop.cloud.run/ws";
 
         private static bool _loaded;
         private static float _lookSensitivity = DefaultLookSensitivity;
@@ -81,7 +83,17 @@ namespace ForgeTax.Platform
                 _autoCheckUpdate = SaveService.GetInt(AutoUpdateKey, DefaultAutoUpdate ? 1 : 0) != 0;
 
                 string savedUrl = SaveService.GetString(CoopServerUrlKey, DefaultCoopServerUrl);
-                _coopServerUrl = string.IsNullOrWhiteSpace(savedUrl) ? DefaultCoopServerUrl : savedUrl.Trim();
+                string trimmedUrl = string.IsNullOrWhiteSpace(savedUrl) ? "" : savedUrl.Trim();
+                if (string.IsNullOrEmpty(trimmedUrl)
+                    || string.Equals(trimmedUrl, LegacyLocalCoopServerUrl, StringComparison.OrdinalIgnoreCase))
+                {
+                    _coopServerUrl = DefaultCoopServerUrl;
+                    try { SaveService.SetString(CoopServerUrlKey, _coopServerUrl); } catch { }
+                }
+                else
+                {
+                    _coopServerUrl = trimmedUrl;
+                }
 
                 string savedId = SaveService.GetString(LocalPlayerIdKey, "");
                 if (string.IsNullOrWhiteSpace(savedId))

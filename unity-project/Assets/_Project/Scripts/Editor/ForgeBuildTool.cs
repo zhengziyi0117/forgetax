@@ -241,8 +241,8 @@ namespace ForgeTax.Editor
             PlayerSettings.companyName = "ForgeTax";
             PlayerSettings.productName = "铁匠造剑铺";
             PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, AndroidPackageId);
-            PlayerSettings.bundleVersion = "0.37.0";
-            PlayerSettings.Android.bundleVersionCode = 17;
+            PlayerSettings.bundleVersion = "0.38.0";
+            PlayerSettings.Android.bundleVersionCode = 18;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
@@ -254,12 +254,17 @@ namespace ForgeTax.Editor
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetIl2CppCompilerConfiguration(BuildTargetGroup.Android, Il2CppCompilerConfiguration.Master);
+            PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.Android, Il2CppCodeGeneration.OptimizeSpeed);
+            PlayerSettings.gcIncremental = true;
+            PlayerSettings.bakeCollisionMeshes = true;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.SetAdditionalIl2CppArgs("--linker-flags=\"-Wl,-z,max-page-size=16384\"");
             PlayerSettings.stripEngineCode = true;
             PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Low);
 
+            ApplyAndroidKeystoreIfConfigured();
             EnsureUrpRendererAndPipelines(highProfile);
 
             Texture2D icon = AssetDatabase.LoadAssetAtPath<Texture2D>(AppIconPath);
@@ -275,6 +280,67 @@ namespace ForgeTax.Editor
             }
 
             AssetDatabase.SaveAssets();
+        }
+
+        [Serializable]
+        private sealed class CiSigningConfig
+        {
+            public string keystorePath;
+            public string keystorePass;
+            public string keyaliasName;
+            public string keyaliasPass;
+        }
+
+        private static void ApplyAndroidKeystoreIfConfigured()
+        {
+            string ksPath = Environment.GetEnvironmentVariable("ANDROID_KEYSTORE_PATH");
+            string ksPass = Environment.GetEnvironmentVariable("ANDROID_KEYSTORE_PASS");
+            string aliasName = Environment.GetEnvironmentVariable("ANDROID_KEY_ALIAS");
+            string aliasPass = Environment.GetEnvironmentVariable("ANDROID_KEY_PASS");
+
+            // In GitHub Actions (game-ci/unity-builder Docker container), read ephemeral .ci-signing/signing.json
+            // located in repo root (one level above unity-project).
+            if (string.IsNullOrEmpty(ksPath) || !File.Exists(ksPath))
+            {
+                string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+                string cfgPath = Path.Combine(repoRoot, ".ci-signing", "signing.json");
+                if (File.Exists(cfgPath))
+                {
+                    try
+                    {
+                        var cfg = JsonUtility.FromJson<CiSigningConfig>(File.ReadAllText(cfgPath));
+                        if (cfg != null && !string.IsNullOrEmpty(cfg.keystorePath))
+                        {
+                            ksPath = Path.IsPathRooted(cfg.keystorePath)
+                                ? cfg.keystorePath
+                                : Path.GetFullPath(Path.Combine(repoRoot, cfg.keystorePath));
+                            ksPass = cfg.keystorePass;
+                            aliasName = cfg.keyaliasName;
+                            aliasPass = cfg.keyaliasPass;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogError("[ForgeBuildTool] Failed to read .ci-signing/signing.json: " + ex.Message);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(ksPath) && File.Exists(ksPath)
+                && !string.IsNullOrEmpty(ksPass) && !string.IsNullOrEmpty(aliasName))
+            {
+                PlayerSettings.Android.useCustomKeystore = true;
+                PlayerSettings.Android.keystoreName = ksPath;
+                PlayerSettings.Android.keystorePass = ksPass;
+                PlayerSettings.Android.keyaliasName = aliasName;
+                PlayerSettings.Android.keyaliasPass = string.IsNullOrEmpty(aliasPass) ? ksPass : aliasPass;
+                Debug.Log($"[ForgeBuildTool] Using fixed release Android keystore (alias={aliasName})");
+            }
+            else
+            {
+                PlayerSettings.Android.useCustomKeystore = false;
+                Debug.LogWarning("[ForgeBuildTool] No custom Android keystore configured; using Unity debug keystore.");
+            }
         }
 
         public static void SyncUrpAssetsForRepoCli()

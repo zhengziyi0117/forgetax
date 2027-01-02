@@ -203,13 +203,27 @@ namespace ForgeTax.Multiplayer
 #endif
         }
 
+        private static bool IsDomainWithoutPort(string host)
+        {
+            if (string.IsNullOrEmpty(host) || host.Contains(":") || host.Contains("/")) return false;
+            if (!host.Contains(".")) return false;
+            for (int i = 0; i < host.Length; i++)
+            {
+                char c = host[i];
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
+            }
+            return false;
+        }
+
         /// <summary>
-        /// Normalizes IPv4, raw IPv6, bracketed IPv6, ws://, or wss:// inputs into a valid WebSocket URL.
+        /// Normalizes IPv4, raw IPv6, bracketed IPv6, cloud domains, https://, ws://, or wss:// inputs into a valid WebSocket URL.
         /// Examples:
-        ///   "240e:390::1"          -> "ws://[240e:390::1]:8787/ws"
-        ///   "[240e:390::1]:8787"   -> "ws://[240e:390::1]:8787/ws"
-        ///   "192.168.1.8"          -> "ws://192.168.1.8:8787/ws"
-        ///   "wss://my.domain/ws"   -> "wss://my.domain/ws"
+        ///   "240e:390::1"                    -> "ws://[240e:390::1]:8787/ws"
+        ///   "[240e:390::1]:8787"             -> "ws://[240e:390::1]:8787/ws"
+        ///   "192.168.1.8"                    -> "ws://192.168.1.8:8787/ws"
+        ///   "forgetax-coop.cloud.run"        -> "wss://forgetax-coop.cloud.run/ws"
+        ///   "https://my.run.app/?room=ABC"   -> "wss://my.run.app/ws"
+        ///   "wss://my.domain/ws"             -> "wss://my.domain/ws"
         /// </summary>
         public static string NormalizeServerUrl(string raw, int defaultPort = 8787)
         {
@@ -218,6 +232,24 @@ namespace ForgeTax.Multiplayer
                 || s.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
             {
                 return s;
+            }
+            if (s.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                string rest = s.Substring(8);
+                int q = rest.IndexOf('?');
+                if (q >= 0) rest = rest.Substring(0, q);
+                int slash = rest.IndexOf('/');
+                string hostPart = slash >= 0 ? rest.Substring(0, slash) : rest;
+                return $"wss://{hostPart}/ws";
+            }
+            if (s.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                string rest = s.Substring(7);
+                int q = rest.IndexOf('?');
+                if (q >= 0) rest = rest.Substring(0, q);
+                int slash = rest.IndexOf('/');
+                string hostPart = slash >= 0 ? rest.Substring(0, slash) : rest;
+                return $"ws://{hostPart}/ws";
             }
             if (s.StartsWith("ft://", StringComparison.OrdinalIgnoreCase))
             {
@@ -251,9 +283,16 @@ namespace ForgeTax.Multiplayer
                 return $"ws://[{addr}]:{defaultPort}/ws";
             }
 
+            if (IsDomainWithoutPort(s))
+            {
+                return $"wss://{s}/ws";
+            }
+
             if (s.Contains("/"))
             {
-                return "ws://" + s;
+                int slash = s.IndexOf('/');
+                string hostPart = s.Substring(0, slash);
+                return IsDomainWithoutPort(hostPart) ? "wss://" + s : "ws://" + s;
             }
             if (firstColon >= 0)
             {
@@ -263,7 +302,11 @@ namespace ForgeTax.Multiplayer
         }
 
         /// <summary>
-        /// Parses invite codes like "ft://192.168.1.8:8787/HTRM59" or "ft://[240e:...]:8787/HTRM59".
+        /// Parses invite codes like:
+        /// - "https://forgetax-coop.run.app/?room=HTRM59"
+        /// - "ft://forgetax-coop.run.app/HTRM59"
+        /// - "ft://192.168.1.8:8787/HTRM59"
+        /// - "ft://[240e:...]:8787/HTRM59"
         /// </summary>
         public static bool TryParseInviteLink(string input, out string wsUrl, out string roomCode)
         {
@@ -271,6 +314,37 @@ namespace ForgeTax.Multiplayer
             roomCode = "";
             string s = (input ?? "").Trim();
             if (string.IsNullOrEmpty(s)) return false;
+
+            if (s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                || s.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                int qIdx = s.IndexOf("room=", StringComparison.OrdinalIgnoreCase);
+                if (qIdx >= 0)
+                {
+                    string tail = s.Substring(qIdx + 5);
+                    int amp = tail.IndexOf('&');
+                    if (amp >= 0) tail = tail.Substring(0, amp);
+                    string code = tail.Trim().ToUpperInvariant();
+                    if (code.Length == 6)
+                    {
+                        wsUrl = NormalizeServerUrl(s, 8787);
+                        roomCode = code;
+                        return true;
+                    }
+                }
+                int slash = s.LastIndexOf('/');
+                if (slash > 8 && slash < s.Length - 1)
+                {
+                    string tail = s.Substring(slash + 1).Split('?')[0].Trim().ToUpperInvariant();
+                    if (tail.Length == 6)
+                    {
+                        wsUrl = NormalizeServerUrl(s, 8787);
+                        roomCode = tail;
+                        return true;
+                    }
+                }
+                return false;
+            }
 
             if (s.StartsWith("ft://", StringComparison.OrdinalIgnoreCase))
             {
@@ -320,6 +394,32 @@ namespace ForgeTax.Multiplayer
             return false;
         }
 
+        public bool IsUsingCloudRelay =>
+            !string.IsNullOrEmpty(ServerUrl)
+            && ServerUrl.StartsWith("wss://", StringComparison.OrdinalIgnoreCase)
+            && (EmbeddedCoopHostServer.Instance == null || !EmbeddedCoopHostServer.Instance.IsRunning);
+
+        public string BuildCloudInviteUrl()
+        {
+            if (string.IsNullOrEmpty(RoomCode)) return "";
+            string url = string.IsNullOrEmpty(ServerUrl) ? ForgeSettingsStore.DefaultCoopServerUrl : ServerUrl;
+            if (url.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
+            {
+                string rest = url.Substring(6);
+                int slash = rest.IndexOf('/');
+                string host = slash >= 0 ? rest.Substring(0, slash) : rest;
+                return $"https://{host}/?room={RoomCode}";
+            }
+            if (url.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
+            {
+                string rest = url.Substring(5);
+                int slash = rest.IndexOf('/');
+                string host = slash >= 0 ? rest.Substring(0, slash) : rest;
+                return $"ft://{host}/{RoomCode}";
+            }
+            return RoomCode;
+        }
+
         public void ConnectAndJoinInvite(string input, string nickname = null)
         {
             if (!string.IsNullOrWhiteSpace(nickname)) ForgeSettingsStore.SetPlayerNickname(nickname);
@@ -332,6 +432,30 @@ namespace ForgeTax.Multiplayer
                 return;
             }
             JoinRoom(s, nickname);
+        }
+
+        public void CreateCloudRoom(string nickname = null)
+        {
+            if (!string.IsNullOrWhiteSpace(nickname)) ForgeSettingsStore.SetPlayerNickname(nickname);
+            if (EmbeddedCoopHostServer.Instance != null && EmbeddedCoopHostServer.Instance.IsRunning)
+            {
+                EmbeddedCoopHostServer.Instance.StopServer();
+            }
+            string target = ForgeSettingsStore.CoopServerUrl;
+            if (string.IsNullOrWhiteSpace(target)
+                || target.StartsWith("ws://127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                || target.StartsWith("ws://localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                target = ForgeSettingsStore.DefaultCoopServerUrl;
+                ForgeSettingsStore.SetCoopServerUrl(target);
+            }
+            if (IsConnected && string.Equals(ServerUrl, NormalizeServerUrl(target), StringComparison.OrdinalIgnoreCase))
+            {
+                CreateRoom(nickname);
+                return;
+            }
+            _pendingActionAfterConnect = "create";
+            Connect(target, persistUrl: true);
         }
 
         public void HostLocallyAndCreateRoom(string nickname = null, int port = 8787)

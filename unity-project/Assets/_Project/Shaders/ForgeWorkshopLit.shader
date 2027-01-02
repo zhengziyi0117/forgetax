@@ -32,7 +32,6 @@ Shader "ForgeTax/WorkshopLit"
             #pragma fragment frag
             // WebGL2 / WeChat Mini Game safe additional-light path (pixel lights for moody spot pools)
             #pragma multi_compile _ _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -92,7 +91,7 @@ Shader "ForgeTax/WorkshopLit"
             }
 
             // Lightweight procedural forge-studio hemisphere reflection so metallic blades & gold accents gleam crisply
-            half3 EvalMetalEnv(half3 N, half3 V, half3 albedo, half metallic, half smoothness)
+            half3 EvalMetalEnv(half3 N, half3 V, half3 albedo, half metallic, half smoothness, half fresnel)
             {
                 half3 R = reflect(-V, N);
                 half up = saturate(R.y * 0.5h + 0.5h);
@@ -102,51 +101,49 @@ Shader "ForgeTax/WorkshopLit"
                 half3 envCol = up < 0.5h
                     ? lerp(floorCol, horizonCol, up * 2.0h)
                     : lerp(horizonCol, overheadCol, (up - 0.5h) * 2.0h);
-                half upperBand = pow(saturate(R.y), 4.0h);
+                half ry = saturate(R.y);
+                half ry2 = ry * ry;
+                half upperBand = ry2 * ry2;
                 envCol += half3(0.75h, 0.66h, 0.52h) * upperBand * smoothness;
 
-                half fresnel = pow(max(1.0h - saturate(dot(N, V)), 1e-4h), 3.0h);
                 half envStrength = lerp(0.06h, 0.68h, metallic) * lerp(0.35h, 1.0h, smoothness);
                 half3 envTint = lerp(half3(1.0h, 1.0h, 1.0h), albedo, metallic);
                 return envCol * envTint * envStrength * lerp(0.55h, 1.15h, fresnel);
             }
 
-            // Moody forge lighting: diffuse + controlled metallic specular, with full URP attenuation
-            // (distance + spot cone) so overhead / station lights form rich pools while corners fall off.
-            half3 EvalLight(Light l, half3 N, half3 V, half3 albedo, half metallic, half smoothness)
+            // Moody forge lighting: diffuse + controlled metallic specular, with full URP attenuation.
+            // Material invariants (specPow, specScale, diffuseCol, specCol) are hoisted per-pixel outside the light loop.
+            half3 EvalLight(Light l, half3 N, half3 V, half3 diffuseCol, half3 specCol, half specPow, half specScale)
             {
+                half atten = l.distanceAttenuation * l.shadowAttenuation;
+                if (atten <= 0.0001h) return half3(0.0h, 0.0h, 0.0h);
+
                 half3 L = normalize(l.direction);
-                half ndl = saturate(dot(N, L));
+                half ndl = dot(N, L);
+                if (ndl <= 0.0h) return half3(0.0h, 0.0h, 0.0h);
+
                 half3 H = normalize(L + V);
                 half ndh = saturate(dot(N, H));
-                half atten = l.distanceAttenuation * l.shadowAttenuation;
-
-                // Broader medieval metallic sheen so sword bevels catch readable highlights
-                half specPow = exp2(1.5h + smoothness * 7.5h);
-                half normFactor = (specPow + 2.0h) * 0.125h;
-                half smoothWeight = smoothness * smoothness * 0.32h;
-                half fresnel = pow(max(1.0h - saturate(dot(N, V)), 1e-4h), 3.0h);
-                half spec = (ndl > 0.0h) ? min(pow(max(ndh, 1e-4h), specPow) * normFactor * smoothWeight * _SpecContrast, 2.2h) : 0.0h;
-                spec *= lerp(1.0h, 1.0h + fresnel * 0.65h, metallic);
-
-                half3 diffuseCol = albedo * (1.0h - metallic * 0.62h);
-                half3 specCol = lerp(half3(0.025h, 0.025h, 0.025h), albedo, metallic);
-                return (diffuseCol * ndl + specCol * spec * ndl) * l.color * atten;
+                half spec = min(pow(max(ndh, 1e-4h), specPow) * specScale, 2.2h);
+                return (diffuseCol + specCol * spec) * (l.color * (atten * ndl));
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
                 half3 N = normalize(IN.normalWS);
-                half tangentLenSq = dot(IN.tangentWS.xyz, IN.tangentWS.xyz);
-                // Guard against meshes without tangents (T == 0) BEFORE normalizing to avoid NaN on WebGL2
-                if (tangentLenSq > 0.0001h)
+                if (_BumpScale > 0.001h)
                 {
-                    half3 T = IN.tangentWS.xyz * rsqrt(tangentLenSq);
-                    half3 B = normalize(IN.tangentWS.w * cross(N, T));
-                    half3x3 tbn = half3x3(T, B, N);
-                    half4 nSample = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, IN.uv);
-                    half3 normalTS = UnpackNormalScale(nSample, _BumpScale);
-                    N = normalize(mul(normalTS, tbn));
+                    half tangentLenSq = dot(IN.tangentWS.xyz, IN.tangentWS.xyz);
+                    // Guard against meshes without tangents (T == 0) BEFORE normalizing to avoid NaN on WebGL2
+                    if (tangentLenSq > 0.0001h)
+                    {
+                        half3 T = IN.tangentWS.xyz * rsqrt(tangentLenSq);
+                        half3 B = normalize(IN.tangentWS.w * cross(N, T));
+                        half3x3 tbn = half3x3(T, B, N);
+                        half4 nSample = SAMPLE_TEXTURE2D(_BumpMap, sampler_BumpMap, IN.uv);
+                        half3 normalTS = UnpackNormalScale(nSample, _BumpScale);
+                        N = normalize(mul(normalTS, tbn));
+                    }
                 }
 
                 half3 V = normalize(GetWorldSpaceViewDir(IN.positionWS));
@@ -164,21 +161,31 @@ Shader "ForgeTax/WorkshopLit"
                     smoothness = lerp(_Smoothness, mappedSmooth, _RoughnessMapStrength);
                 }
 
+                // Compute view/material invariants ONCE per pixel (reused by metal env + main light + all additional lights)
+                half oneMinusNdv = max(1.0h - saturate(dot(N, V)), 1e-4h);
+                half fresnel = oneMinusNdv * oneMinusNdv * oneMinusNdv;
+                half specPow = exp2(1.5h + smoothness * 7.5h);
+                half normFactor = (specPow + 2.0h) * 0.125h;
+                half smoothWeight = smoothness * smoothness * 0.32h;
+                half specScale = normFactor * smoothWeight * _SpecContrast * lerp(1.0h, 1.0h + fresnel * 0.65h, _Metallic);
+                half3 diffuseCol = albedo * (1.0h - _Metallic * 0.62h);
+                half3 specCol = lerp(half3(0.025h, 0.025h, 0.025h), albedo, _Metallic);
+
                 // Readable ambient floor + procedural metallic studio reflection
                 half3 ambientSky = unity_AmbientSky.rgb;
                 half floorVal = max(_AmbientFloor, 0.055h);
                 half3 ambientEq = max(ambientSky, half3(floorVal, floorVal * 0.90h, floorVal * 0.82h));
                 half3 color = albedo * ambientEq * (1.0h - _Metallic * 0.35h);
-                color += EvalMetalEnv(N, V, albedo, _Metallic, smoothness);
+                color += EvalMetalEnv(N, V, albedo, _Metallic, smoothness, fresnel);
 
                 Light mainLight = GetMainLight();
-                color += EvalLight(mainLight, N, V, albedo, _Metallic, smoothness);
+                color += EvalLight(mainLight, N, V, diffuseCol, specCol, specPow, specScale);
 
                 #if defined(_ADDITIONAL_LIGHTS)
                 uint pixelLightCount = GetAdditionalLightsCount();
                 LIGHT_LOOP_BEGIN(pixelLightCount)
                     Light addLight = GetAdditionalLight(lightIndex, IN.positionWS);
-                    color += EvalLight(addLight, N, V, albedo, _Metallic, smoothness);
+                    color += EvalLight(addLight, N, V, diffuseCol, specCol, specPow, specScale);
                 LIGHT_LOOP_END
                 #endif
 

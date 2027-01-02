@@ -45,8 +45,12 @@ namespace ForgeTax.UI
         private Text _hostInfoText;
         private Button _hostPrimaryBtn;
         private Text _hostPrimaryLabel;
+        private Button _hostLocalBtn;
+        private Text _hostLocalLabel;
         private Button _copyLanBtn;
+        private Text _copyLanLabel;
         private Button _copyV6Btn;
+        private Text _copyV6Label;
         private Transform _lanListContainer;
         private Text _statusFooterText;
         private Transform _rosterContainer;
@@ -220,19 +224,35 @@ namespace ForgeTax.UI
             // Row 2: Two-column primary flow (256px)
             GameObject cols = CreateHRow("PanelsRow", stack.transform, 256f, 16f);
 
-            // Left Card: Local Host (LAN + Dual-Stack IPv6) OR Cloud Create
+            // Left Card: Cloud Relay Room (443 WSS, works without IPv6) + Local Direct Host (LAN / IPv6)
             GameObject hostCard = CreatePanelCard("HostCard", cols.transform);
             bool canHostLocal = EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform;
             AddFlowText(hostCard.transform, "CHead",
-                canHostLocal ? "本机直接开服（局域网 / IPv6）" : "创建共锻房间（最多 4 人）",
-                19, FontStyle.Bold, Ember, 28f);
+                canHostLocal ? "创建共锻工坊（云端免 IPv6 / 本机直连）" : "创建共锻房间（最多 4 人）",
+                18, FontStyle.Bold, Ember, 28f);
 
-            _hostPrimaryBtn = CreateButton(hostCard.transform, "HostPrimaryBtn",
-                canHostLocal ? "本机开服并建房" : "创建房间", PrimaryFill, Ember, Color.white, 19);
-            LayoutElement hpLe = _hostPrimaryBtn.gameObject.AddComponent<LayoutElement>();
-            hpLe.preferredHeight = 48f; hpLe.minHeight = 48f;
-            _hostPrimaryLabel = _hostPrimaryBtn.GetComponentInChildren<Text>(true);
-            _hostPrimaryBtn.onClick.AddListener(OnHostPrimaryClicked);
+            if (canHostLocal)
+            {
+                GameObject hostBtnRow = CreateHRow("HostBtnRow", hostCard.transform, 48f, 8f);
+                _hostPrimaryBtn = CreateButton(hostBtnRow.transform, "HostPrimaryBtn",
+                    "云端建房（免 IPv6）", PrimaryFill, Ember, Color.white, 16);
+                _hostPrimaryLabel = _hostPrimaryBtn.GetComponentInChildren<Text>(true);
+                _hostPrimaryBtn.onClick.AddListener(OnHostPrimaryClicked);
+
+                _hostLocalBtn = CreateButton(hostBtnRow.transform, "HostLocalBtn",
+                    "本机直连开服", CardBg, Brass, Parchment, 15);
+                _hostLocalLabel = _hostLocalBtn.GetComponentInChildren<Text>(true);
+                _hostLocalBtn.onClick.AddListener(OnHostLocalClicked);
+            }
+            else
+            {
+                _hostPrimaryBtn = CreateButton(hostCard.transform, "HostPrimaryBtn",
+                    "创建房间", PrimaryFill, Ember, Color.white, 19);
+                LayoutElement hpLe = _hostPrimaryBtn.gameObject.AddComponent<LayoutElement>();
+                hpLe.preferredHeight = 48f; hpLe.minHeight = 48f;
+                _hostPrimaryLabel = _hostPrimaryBtn.GetComponentInChildren<Text>(true);
+                _hostPrimaryBtn.onClick.AddListener(OnHostPrimaryClicked);
+            }
 
             // Detected addresses box
             GameObject infoBox = new GameObject("HostInfoBox", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(LayoutElement));
@@ -252,9 +272,11 @@ namespace ForgeTax.UI
 
             // One-tap invite copy + network refresh buttons
             GameObject copyRow = CreateHRow("CopyInviteRow", hostCard.transform, 42f, 8f);
-            _copyLanBtn = CreateButton(copyRow.transform, "CopyLanBtn", "复制局域网", CardBg, Brass, Parchment, 14);
+            _copyLanBtn = CreateButton(copyRow.transform, "CopyLanBtn", "复制邀请链接", CardBg, Brass, Parchment, 14);
+            _copyLanLabel = _copyLanBtn.GetComponentInChildren<Text>(true);
             _copyLanBtn.onClick.AddListener(OnCopyLanInvite);
-            _copyV6Btn = CreateButton(copyRow.transform, "CopyV6Btn", "复制 IPv6", CardBg, Brass, Ember, 14);
+            _copyV6Btn = CreateButton(copyRow.transform, "CopyV6Btn", "复制房号", CardBg, Brass, Ember, 14);
+            _copyV6Label = _copyV6Btn.GetComponentInChildren<Text>(true);
             _copyV6Btn.onClick.AddListener(OnCopyIpv6Invite);
             if (canHostLocal)
             {
@@ -265,7 +287,7 @@ namespace ForgeTax.UI
                     h.RefreshLocalAddresses();
                     RefreshUi();
                     string tip = string.IsNullOrEmpty(h.PublicIpv6)
-                        ? $"已刷新 · 局域网：{(string.IsNullOrEmpty(h.LanIpv4) ? "无" : h.LanIpv4)} · 未检测到公网 IPv6"
+                        ? $"已刷新 · 局域网：{(string.IsNullOrEmpty(h.LanIpv4) ? "无" : h.LanIpv4)} · 无公网 IPv6（建议直接点云端建房）"
                         : $"已刷新 · 已发现公网 IPv6：{h.PublicIpv6}";
                     MinimalHudController.Instance?.ShowToast(tip);
                 });
@@ -273,7 +295,7 @@ namespace ForgeTax.UI
 
             // Right Card: Join Friend (LAN Auto-Discovery + Paste Invite / Room Code)
             GameObject joinCard = CreatePanelCard("JoinCard", cols.transform);
-            AddFlowText(joinCard.transform, "JHead", "加入好友工坊（免部署直连）", 19, FontStyle.Bold, Ember, 28f);
+            AddFlowText(joinCard.transform, "JHead", "加入好友工坊（云端房号 / 局域网）", 18, FontStyle.Bold, Ember, 28f);
 
             // LAN Auto-Discovery box
             GameObject lanBox = new GameObject("LanDiscoveryBox", typeof(RectTransform), typeof(Image), typeof(Outline), typeof(VerticalLayoutGroup), typeof(LayoutElement));
@@ -295,8 +317,8 @@ namespace ForgeTax.UI
 
             // Invite / Room code input row + Paste button
             GameObject inviteRow = CreateHRow("InviteInputRow", joinCard.transform, 44f, 8f);
-            _joinInput = CreateInputField(inviteRow.transform, "JoinInput", "粘贴 ft:// 口令或 6 位房号", "", 0f, true);
-            _joinInput.characterLimit = 128;
+            _joinInput = CreateInputField(inviteRow.transform, "JoinInput", "输入 6 位房号或粘贴邀请链接", "", 0f, true);
+            _joinInput.characterLimit = 160;
             Button pasteBtn = CreateButton(inviteRow.transform, "PasteBtn", "粘贴", CardBg, Brass, Parchment, 15);
             LayoutElement pbLe = pasteBtn.gameObject.AddComponent<LayoutElement>();
             pbLe.preferredWidth = 74f; pbLe.minWidth = 68f;
@@ -306,7 +328,7 @@ namespace ForgeTax.UI
                 if (!string.IsNullOrEmpty(clip) && _joinInput != null) _joinInput.text = clip;
             });
 
-            Button joinBtn = CreateButton(joinCard.transform, "JoinRoomBtn", "一键直连加入", PrimaryFill, Ember, Color.white, 19);
+            Button joinBtn = CreateButton(joinCard.transform, "JoinRoomBtn", "一键加入工坊", PrimaryFill, Ember, Color.white, 19);
             LayoutElement jrLe = joinBtn.gameObject.AddComponent<LayoutElement>();
             jrLe.preferredHeight = 46f; jrLe.minHeight = 46f;
             joinBtn.onClick.AddListener(() =>
@@ -325,7 +347,7 @@ namespace ForgeTax.UI
 
             // Row 4: Footer status + actions (46px)
             GameObject footRow = CreateHRow("FooterRow", stack.transform, 46f, 12f);
-            _statusFooterText = AddText(footRow.transform, "StatusText", "零部署推荐：Android 直接点「本机开服」，同 Wi-Fi 自动发现，异地发 IPv6 口令", _font, 13, TextAnchor.MiddleLeft, Muted);
+            _statusFooterText = AddText(footRow.transform, "StatusText", "无 IPv6 推荐点「云端建房」发 6 位房号；同 Wi-Fi 可用「本机直连」自动发现", _font, 13, TextAnchor.MiddleLeft, Muted);
             _statusFooterText.resizeTextForBestFit = true;
             _statusFooterText.resizeTextMinSize = 11;
             _statusFooterText.resizeTextMaxSize = 13;
@@ -373,26 +395,29 @@ namespace ForgeTax.UI
         {
             SaveInputs();
             var s = CoopSessionManager.Ensure();
-            if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
+            var host = EmbeddedCoopHostServer.Instance;
+            bool localRunning = host != null && host.IsRunning;
+            if (s.IsInRoom && !localRunning)
             {
-                var host = EmbeddedCoopHostServer.Instance;
-                bool localRunning = host != null && host.IsRunning;
-                if (localRunning && s.IsInRoom)
-                {
-                    s.StopLocalHost();
-                }
-                else if (s.IsConnected && !localRunning && !s.IsInRoom)
-                {
-                    s.CreateRoom(_nickInput.text);
-                }
-                else
-                {
-                    s.HostLocallyAndCreateRoom(_nickInput.text, 8787);
-                }
+                s.LeaveRoom();
+                return;
+            }
+            s.CreateCloudRoom(_nickInput.text);
+        }
+
+        private void OnHostLocalClicked()
+        {
+            SaveInputs();
+            var s = CoopSessionManager.Ensure();
+            var host = EmbeddedCoopHostServer.Instance;
+            bool localRunning = host != null && host.IsRunning;
+            if (localRunning)
+            {
+                s.StopLocalHost();
             }
             else
             {
-                s.CreateRoom(_nickInput.text);
+                s.HostLocallyAndCreateRoom(_nickInput.text, 8787);
             }
         }
 
@@ -401,14 +426,23 @@ namespace ForgeTax.UI
             var s = CoopSessionManager.Instance;
             if (s == null || !s.IsInRoom)
             {
-                MinimalHudController.Instance?.ShowToast("请先开服建房后再复制口令");
+                MinimalHudController.Instance?.ShowToast("请先建房后再复制口令");
                 return;
             }
             var host = EmbeddedCoopHostServer.Instance;
-            string code = (host != null && host.IsRunning) ? host.BuildLanInvite(s.RoomCode) : s.RoomCode;
-            if (string.IsNullOrEmpty(code)) code = s.RoomCode;
-            GUIUtility.systemCopyBuffer = code;
-            MinimalHudController.Instance?.ShowToast($"已复制局域网口令：{code}");
+            if (host != null && host.IsRunning)
+            {
+                string code = host.BuildLanInvite(s.RoomCode);
+                if (string.IsNullOrEmpty(code)) code = s.RoomCode;
+                GUIUtility.systemCopyBuffer = code;
+                MinimalHudController.Instance?.ShowToast($"已复制局域网口令：{code}");
+            }
+            else
+            {
+                string url = s.BuildCloudInviteUrl();
+                GUIUtility.systemCopyBuffer = url;
+                MinimalHudController.Instance?.ShowToast($"已复制邀请链接：{url}");
+            }
         }
 
         private void OnCopyIpv6Invite()
@@ -416,18 +450,26 @@ namespace ForgeTax.UI
             var s = CoopSessionManager.Instance;
             if (s == null || !s.IsInRoom)
             {
-                MinimalHudController.Instance?.ShowToast("请先开服建房后再复制口令");
+                MinimalHudController.Instance?.ShowToast("请先建房后再复制口令");
                 return;
             }
             var host = EmbeddedCoopHostServer.Instance;
-            if (host == null || !host.IsRunning || string.IsNullOrEmpty(host.PublicIpv6))
+            if (host != null && host.IsRunning)
             {
-                MinimalHudController.Instance?.ShowToast("当前网络未检测到公网 IPv6（2000::/3），可使用局域网或自建服");
-                return;
+                if (string.IsNullOrEmpty(host.PublicIpv6))
+                {
+                    MinimalHudController.Instance?.ShowToast("当前网络无公网 IPv6，建议改点「云端建房」稳定联机");
+                    return;
+                }
+                string invite = host.BuildIpv6Invite(s.RoomCode);
+                GUIUtility.systemCopyBuffer = invite;
+                MinimalHudController.Instance?.ShowToast($"已复制 IPv6 口令：{invite}");
             }
-            string invite = host.BuildIpv6Invite(s.RoomCode);
-            GUIUtility.systemCopyBuffer = invite;
-            MinimalHudController.Instance?.ShowToast($"已复制 IPv6 口令：{invite}");
+            else
+            {
+                GUIUtility.systemCopyBuffer = s.RoomCode;
+                MinimalHudController.Instance?.ShowToast($"已复制 6 位房间码：{s.RoomCode}");
+            }
         }
 
         private void RefreshLanList()
@@ -479,7 +521,14 @@ namespace ForgeTax.UI
             {
                 if (localRunning && s.IsInRoom)
                 {
-                    _statusPillText.text = $"本机开服中 · {s.RoomCode}";
+                    _statusPillText.text = $"本机直连 · {s.RoomCode}";
+                    _statusPillText.color = OkGreen;
+                }
+                else if (s.IsInRoom && s.IsUsingCloudRelay)
+                {
+                    _statusPillText.text = s.HasPing
+                        ? $"云端房间 · {s.RoomCode} ({Mathf.RoundToInt(s.PingMs)}ms)"
+                        : $"云端房间 · {s.RoomCode}";
                     _statusPillText.color = OkGreen;
                 }
                 else if (s.IsConnected)
@@ -509,33 +558,47 @@ namespace ForgeTax.UI
 
             if (_hostPrimaryLabel != null)
             {
-                if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform)
-                {
-                    if (localRunning && s.IsInRoom) _hostPrimaryLabel.text = "停止本机开服";
-                    else if (s.IsConnected && !localRunning && !s.IsInRoom) _hostPrimaryLabel.text = "在当前服务器建房";
-                    else _hostPrimaryLabel.text = "本机开服并建房";
-                }
-                else
-                    _hostPrimaryLabel.text = s.IsInRoom ? $"房间码：{s.RoomCode}" : "创建房间";
+                if (s.IsInRoom && !localRunning) _hostPrimaryLabel.text = $"离开云端房 ({s.RoomCode})";
+                else _hostPrimaryLabel.text = EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform ? "云端建房（免 IPv6）" : "创建房间";
+            }
+
+            if (_hostLocalLabel != null)
+            {
+                _hostLocalLabel.text = localRunning ? "停止本机开服" : "本机直连开服";
+            }
+
+            if (_copyLanLabel != null)
+            {
+                _copyLanLabel.text = localRunning ? "复制局域网" : "复制邀请链接";
+            }
+
+            if (_copyV6Label != null)
+            {
+                _copyV6Label.text = localRunning ? "复制 IPv6" : "复制 6 位房号";
             }
 
             if (_hostInfoText != null)
             {
-                string codeLine = s.IsInRoom
-                    ? $"当前房间码：{s.RoomCode}\n"
-                    : (host != null && !host.IsRunning && !string.IsNullOrEmpty(host.LastError)
-                        ? $"开服失败：{host.LastError}\n"
-                        : "点击上方按钮免部署一键建房\n");
+                string codeLine;
+                if (s.IsInRoom && !localRunning)
+                    codeLine = $"云端房间码：{s.RoomCode}（443 WSS 稳连，好友输房号即进）\n";
+                else if (s.IsInRoom)
+                    codeLine = $"本机直连房间码：{s.RoomCode}\n";
+                else if (host != null && !host.IsRunning && !string.IsNullOrEmpty(host.LastError))
+                    codeLine = $"本机开服失败：{host.LastError}（可改用云端建房）\n";
+                else
+                    codeLine = "无 IPv6 推荐点「云端建房」，同 Wi-Fi 可选「本机直连」\n";
+
                 if (EmbeddedCoopHostServer.IsSupportedOnCurrentPlatform && host != null)
                 {
                     string lanLine = string.IsNullOrEmpty(host.LanIpv4) ? "局域网：未连接 Wi-Fi/热点" : $"局域网：{host.LanIpv4}:{host.Port}";
                     string v6Line;
                     if (!string.IsNullOrEmpty(host.PublicIpv6))
-                        v6Line = $"公网 IPv6（需未拦截入站）：[{host.PublicIpv6}]:{host.Port}";
+                        v6Line = $"公网 IPv6：[{host.PublicIpv6}]:{host.Port}";
                     else if (host.IsProbingIpv6)
                         v6Line = "IPv6：正在探测公网 IPv6 地址...";
                     else
-                        v6Line = "IPv6：未检测到公网 IPv6（同 Wi-Fi 或用 wss 中继服）";
+                        v6Line = "IPv6：未检测到公网 IPv6（已默认接入 Cloud Run 稳连站点）";
                     _hostInfoText.text = codeLine + lanLine + "\n" + v6Line;
                 }
                 else
@@ -545,7 +608,8 @@ namespace ForgeTax.UI
             }
 
             if (_copyLanBtn != null) _copyLanBtn.interactable = s.IsInRoom;
-            if (_copyV6Btn != null) _copyV6Btn.interactable = s.IsInRoom && host != null && host.IsRunning && !string.IsNullOrEmpty(host.PublicIpv6);
+            if (_copyV6Btn != null)
+                _copyV6Btn.interactable = s.IsInRoom && (!localRunning || (host != null && !string.IsNullOrEmpty(host.PublicIpv6)));
 
             if (_statusFooterText != null && !string.IsNullOrEmpty(s.StatusMessage))
             {
