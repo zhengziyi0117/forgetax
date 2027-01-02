@@ -1740,6 +1740,10 @@ namespace ForgeTax.Editor
                     stockedBaysWith3D++;
             }
             Check(stockedBaysWith3D == 3, $"v25 Vending 3 physical bays render 3D relic models ({stockedBaysWith3D}/3)");
+            {
+                var (_, _, u15Lines) = U15VendingMachineProbe.RunChecks(vending, engine);
+                foreach (var ul in u15Lines) Check(ul.StartsWith("[PASS]"), ul.Length > 7 ? ul.Substring(7) : ul);
+            }
 
             ctrl.OnBuyRelicClicked(0);
             GameObject boughtBay0 = vending != null ? vending.GetBayModelRoot(0) : null;
