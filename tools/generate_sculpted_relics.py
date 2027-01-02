@@ -406,41 +406,6 @@ def build_ghost_stardust():
     return mb
 
 
-def build_ghost_merchant_dagger():
-    mb = MeshBuilder("ghost_merchant_dagger")
-    # Curved ritual blade with central fuller & sharp taper
-    secs = []
-    n = 14
-    for i in range(n):
-        t = i / (n - 1)
-        y = 0.04 + t * 0.26
-        curve_x = math.sin(t * math.pi * 0.85) * 0.018
-        w = 0.032 * (1.0 - t**1.45) + 0.002
-        th = 0.0095 * (1.0 - t * 0.72)
-        secs.append([
-            (curve_x - w, y, 0.0), (curve_x - w*0.35, y, th),
-            (curve_x + w*0.35, y, th), (curve_x + w, y, 0.0),
-            (curve_x + w*0.35, y, -th), (curve_x - w*0.35, y, -th),
-        ])
-    mb.add_loft("RitualBlade", "blade", secs)
-    # Swept ornate crossguard
-    mb.add_box("GuardCenter", "guard", (0.0, 0.032, 0.0), (0.065, 0.024, 0.028), bevel=0.006)
-    for side in (-1, 1):
-        pts = [(side*0.025, 0.032, 0.0), (side*0.065, 0.040, 0.0), (side*0.095, 0.058, 0.0)]
-        mb.add_tube(f"Quillon_{side}", "guard", pts, [0.012, 0.009, 0.005], segs=8)
-        mb.add_sphere(f"QuillonOrb_{side}", "guard", pts[-1], 0.011, 0.011, 0.011, lat=6, lon=8)
-    # Contoured wrapped grip
-    mb.add_lathe("GripCore", "grip", [(0.015, -0.11), (0.019, -0.06), (0.017, -0.01), (0.021, 0.022)], segs=12, scale_xz=(1.1, 0.75))
-    for i in range(5):
-        y = -0.095 + i * 0.024
-        mb.add_torus(f"GripBand_{i}", "guard", 0.019, 0.0035, maj_segs=14, min_segs=6, center=(0, y, 0), rx=0.12 if i%2 else -0.12)
-    # Faceted pommel + collar
-    mb.add_lathe("Pommel", "guard", [(0.004, -0.155), (0.024, -0.138), (0.022, -0.118), (0.014, -0.106)], segs=10)
-    mb.add_sphere("PommelGem", "blade", (0.0, -0.136, 0.0), 0.012, 0.014, 0.012, lat=6, lon=8)
-    mb.fit_bbox((-0.09, -0.16, -0.015), (0.09, 0.30, 0.015))
-    return mb
-
-
 def build_ghost_dragon_scale():
     mb = MeshBuilder("ghost_dragon_scale")
     # Pointed armored dragon scale (wider rounded base tapering to sharp tip with layered bevel)
@@ -1024,7 +989,7 @@ def main():
 
     jobs = [
         (os.path.join(GHOST_DIR, "ghost_stardust.obj"), build_ghost_stardust),
-        (os.path.join(GHOST_DIR, "ghost_merchant_dagger.obj"), build_ghost_merchant_dagger),
+        (os.path.join(GHOST_DIR, "ghost_merchant_dagger.obj"), None),
         (os.path.join(GHOST_DIR, "ghost_dragon_scale.obj"), build_ghost_dragon_scale),
         (os.path.join(GHOST_DIR, "ghost_ticket.obj"), build_ghost_ticket),
         (os.path.join(GHOST_DIR, "ghost_regret_clock.obj"), build_ghost_regret_clock),
@@ -1057,6 +1022,17 @@ def main():
     total_bytes = 0
     for obj_path, builder in jobs:
         mtl_path = os.path.splitext(obj_path)[0] + ".mtl"
+        if builder is None:
+            # Keep bulk regeneration consistent with the standalone dark dagger generator.
+            import generate_ghost_merchant_dagger as dagger
+            from pathlib import Path
+            dagger.OUT = Path(GHOST_DIR)
+            dagger.parts.clear()
+            dagger.build()
+            dagger.write()
+            write_obj_meta_if_missing(obj_path, used_guids)
+            total_bytes += os.path.getsize(obj_path)
+            continue
         mb = builder()
         tris, sz = mb.write(obj_path, mtl_path)
         write_obj_meta_if_missing(obj_path, used_guids)

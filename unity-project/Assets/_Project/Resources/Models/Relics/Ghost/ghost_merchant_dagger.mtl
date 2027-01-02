@@ -1,22 +1,36 @@
-# ForgeTax Sculpted Materials
+# ForgeTax dark metal materials: ghost merchant dagger
 
-newmtl blade
-Kd 0.740 0.820 0.900
-Ka 0.05 0.05 0.05
-Ks 0.45 0.45 0.45
-Ns 48.0
+newmtl merchant_knife_blade
+Kd 0.110 0.190 0.155
+Ka 0.03 0.03 0.03
+Ks 0.32 0.32 0.32
+Ns 24.0
 illum 2
 
-newmtl guard
-Kd 0.860 0.680 0.300
-Ka 0.05 0.05 0.05
-Ks 0.45 0.45 0.45
-Ns 48.0
+newmtl merchant_knife_edge
+Kd 0.180 0.255 0.260
+Ka 0.03 0.03 0.03
+Ks 0.32 0.32 0.32
+Ns 24.0
 illum 2
 
-newmtl grip
-Kd 0.320 0.220 0.180
-Ka 0.05 0.05 0.05
-Ks 0.45 0.45 0.45
-Ns 48.0
+newmtl merchant_knife_guard
+Kd 0.100 0.150 0.130
+Ka 0.03 0.03 0.03
+Ks 0.32 0.32 0.32
+Ns 24.0
+illum 2
+
+newmtl merchant_knife_grip
+Kd 0.065 0.060 0.052
+Ka 0.03 0.03 0.03
+Ks 0.08 0.08 0.08
+Ns 24.0
+illum 2
+
+newmtl merchant_knife_wrap
+Kd 0.105 0.140 0.115
+Ka 0.03 0.03 0.03
+Ks 0.32 0.32 0.32
+Ns 24.0
 illum 2

@@ -1883,6 +1883,7 @@ namespace ForgeTax.Editor
             ctrl.RefreshAll();
             Check(ctrl.GhostPresence.ActiveFloatingOfferCount == 4,
                 $"v25 Sold-out ghost offer hides its 3D floating good immediately (active={ctrl.GhostPresence.ActiveFloatingOfferCount})");
+            GhostMerchantDaggerProbe.RunChecks(ctrl, Check);
 
             // ---- v25 review 34c3627 fixes ----
             {
@@ -1993,26 +1994,45 @@ namespace ForgeTax.Editor
                 var partNames = new List<string>();
                 int dgVerts = 0;
                 if (dg != null) foreach (MeshFilter mf in dg.GetComponentsInChildren<MeshFilter>(true)) { partNames.Add(mf.gameObject.name); if (mf.sharedMesh != null) dgVerts += mf.sharedMesh.vertexCount; }
-                // v27 (5ab8a9f) remodeled ghost_merchant_dagger.obj with sculpted GuardCenter/Quillon objects using material 'guard'
-                // (imported by Unity as a multi-submesh 'default' MeshFilter with blade/guard/grip sharedMaterials).
-                bool hasGuard = partNames.Exists(n => n.ToLowerInvariant().Contains("guard"));
-                var matList = new List<string>();
+                // Inspect actual submeshes because Unity merges the OBJ objects into one renderer.
+                bool hasGuard = false, hasBlade = false, hasGrip = false;
+                bool darkBlade = true;
+                int bladeCount = 0;
                 if (dg != null)
                 {
-                    foreach (MeshRenderer mr in dg.GetComponentsInChildren<MeshRenderer>(true))
+                    foreach (MeshFilter mf in dg.GetComponentsInChildren<MeshFilter>(true))
                     {
-                        foreach (Material m in mr.sharedMaterials)
+                        Renderer dr = mf.GetComponent<Renderer>();
+                        if (mf.sharedMesh == null || dr == null) continue;
+                        Material[] mats = dr.sharedMaterials;
+                        for (int si = 0; si < mf.sharedMesh.subMeshCount && si < mats.Length; si++)
                         {
-                            if (m == null) continue;
-                            matList.Add(m.name);
-                            if (m.name.ToLowerInvariant().Contains("guard")) hasGuard = true;
+                            Material dm = mats[si];
+                            if (dm == null || mf.sharedMesh.GetIndexCount(si) == 0) continue;
+                            if (dm.name == "Mat_RelicLib_MerchantKnife_guard") hasGuard = true;
+                            if (dm.name == "Mat_RelicLib_MerchantKnife_grip") hasGrip = true;
+                            if (dm.name == "Mat_RelicLib_MerchantKnife_blade" || dm.name == "Mat_RelicLib_MerchantKnife_edge")
+                            {
+                                if (dm.name == "Mat_RelicLib_MerchantKnife_blade") hasBlade = true;
+                                bladeCount++;
+                                if (dm.shader == null || dm.shader.name != "ForgeTax/WorkshopLit" || !dm.HasProperty("_BaseColor"))
+                                { darkBlade = false; continue; }
+                                Color dc = dm.GetColor("_BaseColor");
+                                float dl = 0.2126f*dc.r + 0.7152f*dc.g + 0.0722f*dc.b;
+                                float upper = dm.name == "Mat_RelicLib_MerchantKnife_edge" ? 0.42f : 0.36f;
+                                // ref_05: cyan-grey metal, rendered main blade ~0.24..0.28 and edge up to ~0.36.
+                                if (dl < 0.12f || dl > upper || dc.g < dc.r * 1.15f || dc.b < dc.r * 1.05f
+                                    || !dm.HasProperty("_Metallic") || dm.GetFloat("_Metallic") <= 0f) darkBlade = false;
+                            }
                         }
                     }
                 }
+                darkBlade &= bladeCount > 0;
+                bool daggerParts = hasGuard && hasBlade && hasGrip;
                 bool swordUsed = dg != null && (dg.name.StartsWith("GhostSword_") || partNames.Exists(n => n.ToLowerInvariant().Contains("sword")));
                 float tilt = dg != null ? Mathf.Abs(Mathf.DeltaAngle(0f, dg.transform.localEulerAngles.z)) : 0f;
-                Check(mk == "Ghost/ghost_merchant_dagger" && hasGuard && dgVerts > 100 && !swordUsed && tilt > 15f && tilt < 75f,
-                    $"v25i ghost merchant_sword uses sculpted dagger mesh with guard, diagonal (key={mk}, guard={hasGuard}, verts={dgVerts}, swordUsed={swordUsed}, tiltZ={tilt:0.#}, parts={string.Join(",", partNames)}, mats={string.Join(",", matList)})");
+                Check(mk == "Ghost/ghost_merchant_dagger" && daggerParts && darkBlade && dgVerts > 100 && !swordUsed && tilt > 15f && tilt < 75f,
+                    $"v25i ghost merchant_sword uses dagger mesh, diagonal (key={mk}, guard={hasGuard}, darkBlade={darkBlade}, swordUsed={swordUsed}, tiltZ={tilt:0.#}, parts={string.Join(",", partNames)})");
                 UnityEngine.Object.DestroyImmediate(dgHost);
 
                 // 3. lottery sheet: symbols per row == printed number, numbers visible
