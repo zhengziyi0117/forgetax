@@ -152,7 +152,11 @@ jobs:
           errors = []
           for apk in apks:
               with zipfile.ZipFile(apk) as z:
-                  lvl = z.read("assets/bin/Data/level0")
+                  lvl_splits = sorted(
+                      [n for n in z.namelist() if n.startswith("assets/bin/Data/level0.split")],
+                      key=lambda s: int(s.rsplit(".split", 1)[1]),
+                  )
+                  lvl = b"".join(z.read(s) for s in lvl_splits) if lvl_splits else z.read("assets/bin/Data/level0")
                   ggm_splits = sorted(
                       [n for n in z.namelist() if n.startswith("assets/bin/Data/globalgamemanagers.assets.split")],
                       key=lambda s: int(s.rsplit(".split", 1)[1]),
