@@ -1,0 +1,51 @@
+name: Publish Android Release
+
+permissions:
+  contents: write
+  actions: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.37.0)"
+        required: true
+        type: string
+      run_id:
+        description: "Build Android APK workflow run ID"
+        required: true
+        type: string
+      artifact_name:
+        description: "Artifact name to attach"
+        required: false
+        default: "ForgeTax-AppHigh-Android-APK"
+        type: string
+
+jobs:
+  publish-release:
+    name: Attach APK and publish ${{ github.event.inputs.tag }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified APK artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.inputs.run_id }}
+          ARTIFACT_NAME: ${{ github.event.inputs.artifact_name }}
+        run: |
+          mkdir -p release_assets
+          gh run download "$RUN_ID" -R "$REPO" -n "$ARTIFACT_NAME" -D release_assets
+          ls -la release_assets
+          sha256sum release_assets/*.apk
+
+      - name: Upload APK and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          APK_PATH="$(ls release_assets/*.apk | head -n 1)"
+          APK_NAME="$(basename "$APK_PATH")"
+          gh release upload "$TAG" "${APK_PATH}#${APK_NAME}" -R "$REPO" --clobber
+          gh release edit "$TAG" -R "$REPO" --draft=false --latest
+          gh release view "$TAG" -R "$REPO" --json tagName,url,assets
