@@ -339,8 +339,9 @@ namespace ForgeTax.Multiplayer
             public string PlayerId;
             public string Nickname = "无名铁匠";
             public string RoomCode;
-            public string WorkshopOwnerId;
+            public int Slot;
             public bool BellReady;
+            public bool DoorOpen;
             public int Day = 1;
             public int SwordCount = 3;
             public string WorkshopSnapshot = "";
@@ -380,7 +381,6 @@ namespace ForgeTax.Multiplayer
         {
             public string Code;
             public string HostId;
-            public string CachedSnapshot = "";
             public readonly Dictionary<string, HostMember> Players = new Dictionary<string, HostMember>();
             public readonly List<string> Order = new List<string>();
         }
@@ -726,22 +726,25 @@ namespace ForgeTax.Multiplayer
                         member.Nickname = SanitizeNick(msg.nickname);
                         string code = GenerateRoomCodeLocked();
                         var room = new HostRoom { Code = code, HostId = member.PlayerId };
+                        member.Slot = 0;
+                        member.BellReady = false;
+                        member.DoorOpen = false;
+                        member.Day = 1;
+                        member.SwordCount = 3;
+                        member.WorkshopSnapshot = "";
                         room.Players[member.PlayerId] = member;
                         room.Order.Add(member.PlayerId);
                         _rooms[code] = room;
                         member.RoomCode = code;
-                        member.WorkshopOwnerId = member.PlayerId;
-                        member.BellReady = false;
 
                         member.SendJson(JsonUtility.ToJson(new CoopEnvelope
                         {
                             type = "room_joined",
                             roomCode = code,
                             playerId = member.PlayerId,
-                            isHost = true,
+                            slot = member.Slot,
                             hostId = room.HostId,
-                            players = BuildPlayerDtos(room),
-                            cachedSnapshot = ""
+                            players = BuildPlayerDtos(room)
                         }));
                         break;
                     }
@@ -771,7 +774,19 @@ namespace ForgeTax.Multiplayer
                             {
                                 type = "error",
                                 code = "room_full",
-                                message = "房间已满（最多4人）"
+                                message = "铁匠街已满（最多 4 人）"
+                            }));
+                            return;
+                        }
+
+                        int slot = exists ? oldMember.Slot : AllocateSlotLocked(room);
+                        if (slot < 0)
+                        {
+                            member.SendJson(JsonUtility.ToJson(new CoopEnvelope
+                            {
+                                type = "error",
+                                code = "room_full",
+                                message = "铁匠街已满（最多 4 人）"
                             }));
                             return;
                         }
@@ -779,8 +794,13 @@ namespace ForgeTax.Multiplayer
                         member.PlayerId = pid;
                         member.Nickname = SanitizeNick(msg.nickname);
                         member.RoomCode = code;
-                        member.WorkshopOwnerId = pid;
-                        member.BellReady = false;
+                        member.Slot = slot;
+                        member.BellReady = exists && oldMember.BellReady;
+                        member.DoorOpen = exists && oldMember.DoorOpen;
+                        member.Day = exists ? oldMember.Day : 1;
+                        member.SwordCount = exists ? oldMember.SwordCount : 3;
+                        member.WorkshopSnapshot = exists ? oldMember.WorkshopSnapshot : "";
+
                         if (exists && oldMember != member)
                         {
                             oldMember.RoomCode = null;
@@ -789,26 +809,33 @@ namespace ForgeTax.Multiplayer
                         room.Players[pid] = member;
                         if (!room.Order.Contains(pid)) room.Order.Add(pid);
 
-                        bool isHost = room.HostId == pid;
                         member.SendJson(JsonUtility.ToJson(new CoopEnvelope
                         {
                             type = "room_joined",
                             roomCode = code,
                             playerId = pid,
-                            isHost = isHost,
+                            slot = member.Slot,
                             hostId = room.HostId,
-                            players = BuildPlayerDtos(room),
-                            cachedSnapshot = room.CachedSnapshot ?? ""
+                            players = BuildPlayerDtos(room)
                         }));
                         BroadcastRoomStateLocked(room);
-                        if (!isHost && room.Players.TryGetValue(room.HostId, out HostMember host))
+
+                        foreach (var kv in room.Players)
                         {
-                            host.SendJson(JsonUtility.ToJson(new CoopEnvelope
+                            if (kv.Key == pid) continue;
+                            if (!string.IsNullOrEmpty(kv.Value.WorkshopSnapshot))
                             {
-                                type = "request_snapshot",
-                                forPlayerId = pid,
-                                forName = member.Nickname
-                            }));
+                                member.SendJson(JsonUtility.ToJson(new CoopEnvelope
+                                {
+                                    type = "workshop_snapshot",
+                                    ownerPlayerId = kv.Value.PlayerId,
+                                    slot = kv.Value.Slot,
+                                    snapshot = kv.Value.WorkshopSnapshot,
+                                    day = kv.Value.Day,
+                                    swordCount = kv.Value.SwordCount
+                                }));
+                            }
+                            kv.Value.SendJson(JsonUtility.ToJson(new CoopEnvelope { type = "request_workshop_snapshot" }));
                         }
                         break;
                     }
@@ -825,7 +852,6 @@ namespace ForgeTax.Multiplayer
                         {
                             type = "pose",
                             playerId = member.PlayerId,
-                            workshopOwnerId = string.IsNullOrEmpty(member.WorkshopOwnerId) ? member.PlayerId : member.WorkshopOwnerId,
                             x = msg.x, y = msg.y, z = msg.z,
                             yaw = msg.yaw, pitch = msg.pitch,
                             holding = msg.holding,
@@ -852,61 +878,31 @@ namespace ForgeTax.Multiplayer
                         {
                             type = "workshop_snapshot",
                             ownerPlayerId = member.PlayerId,
-                            ownerName = member.Nickname,
-                            snapshot = msg.snapshot
+                            slot = member.Slot,
+                            snapshot = msg.snapshot,
+                            day = member.Day,
+                            swordCount = member.SwordCount
                         });
-                        foreach (var kv in room.Players)
-                        {
-                            if (kv.Key == member.PlayerId) continue;
-                            if (kv.Value.WorkshopOwnerId == member.PlayerId) kv.Value.SendJson(fwd);
-                        }
+                        BroadcastLocked(room, fwd, member.PlayerId);
                         if (metaChanged) BroadcastRoomStateLocked(room);
                         break;
                     }
 
-                    case "visit_workshop":
+                    case "door_state":
                     {
                         if (string.IsNullOrEmpty(member.RoomCode) || !_rooms.TryGetValue(member.RoomCode, out HostRoom room)) return;
-                        string reqTarget = string.IsNullOrEmpty(msg.targetPlayerId) ? member.PlayerId : msg.targetPlayerId;
-                        if (!room.Players.TryGetValue(reqTarget, out HostMember target)) target = member;
-                        string prevOwner = member.WorkshopOwnerId;
-                        member.WorkshopOwnerId = target.PlayerId;
+                        string ownerId = !string.IsNullOrEmpty(msg.ownerPlayerId) ? msg.ownerPlayerId : member.PlayerId;
+                        if (!room.Players.TryGetValue(ownerId, out HostMember owner)) return;
+                        owner.DoorOpen = msg.open;
+                        BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope
+                        {
+                            type = "door_state",
+                            ownerPlayerId = owner.PlayerId,
+                            open = owner.DoorOpen,
+                            fromPlayerId = member.PlayerId,
+                            fromName = member.Nickname
+                        }), null);
                         BroadcastRoomStateLocked(room);
-                        if (target.PlayerId != member.PlayerId)
-                        {
-                            if (!string.IsNullOrEmpty(target.WorkshopSnapshot))
-                            {
-                                member.SendJson(JsonUtility.ToJson(new CoopEnvelope
-                                {
-                                    type = "workshop_snapshot",
-                                    ownerPlayerId = target.PlayerId,
-                                    ownerName = target.Nickname,
-                                    snapshot = target.WorkshopSnapshot
-                                }));
-                            }
-                            target.SendJson(JsonUtility.ToJson(new CoopEnvelope
-                            {
-                                type = "request_workshop_snapshot",
-                                forPlayerId = member.PlayerId,
-                                forName = member.Nickname
-                            }));
-                            if (prevOwner != target.PlayerId)
-                            {
-                                BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope
-                                {
-                                    type = "coop_notice",
-                                    message = $"{member.Nickname} 推门串门，进入了 {target.Nickname} 的工坊！"
-                                }), null);
-                            }
-                        }
-                        else if (!string.IsNullOrEmpty(prevOwner) && prevOwner != member.PlayerId)
-                        {
-                            BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope
-                            {
-                                type = "coop_notice",
-                                message = $"{member.Nickname} 推门回到了自己的工坊"
-                            }), null);
-                        }
                         break;
                     }
 
@@ -923,7 +919,7 @@ namespace ForgeTax.Multiplayer
                             {
                                 type = "coop_notice",
                                 message = member.BellReady
-                                    ? $"{member.Nickname} 已敲钟等待进入下一天（{readyCount}/{room.Players.Count}）"
+                                    ? $"{member.Nickname} 已敲响金钟等待进入下一天（{readyCount}/{room.Players.Count}）"
                                     : $"{member.Nickname} 取消了敲钟等待（{readyCount}/{room.Players.Count}）"
                             }), null);
                         }
@@ -936,7 +932,7 @@ namespace ForgeTax.Multiplayer
                         if (string.IsNullOrEmpty(member.RoomCode) || !_rooms.TryGetValue(member.RoomCode, out HostRoom room)) return;
                         if (string.IsNullOrEmpty(msg.targetPlayerId) || !room.Players.TryGetValue(msg.targetPlayerId, out HostMember target) || target == member)
                         {
-                            member.SendJson(JsonUtility.ToJson(new CoopEnvelope { type = "sword_transfer_result", ok = false, message = "目标工坊已离线" }));
+                            member.SendJson(JsonUtility.ToJson(new CoopEnvelope { type = "sword_transfer_result", ok = false, message = "对方工坊已离线" }));
                             return;
                         }
                         target.SendJson(JsonUtility.ToJson(new CoopEnvelope
@@ -959,8 +955,8 @@ namespace ForgeTax.Multiplayer
                             {
                                 type = "sword_transfer_result",
                                 ok = msg.ok,
-                                fromPlayerId = member.PlayerId,
-                                fromName = member.Nickname,
+                                ownerPlayerId = member.PlayerId,
+                                ownerName = member.Nickname,
                                 swordJson = msg.swordJson,
                                 swordName = msg.swordName,
                                 swordLevel = msg.swordLevel,
@@ -968,12 +964,9 @@ namespace ForgeTax.Multiplayer
                                 message = msg.message
                             }));
                         }
-                        if (msg.ok)
+                        if (msg.ok && !string.IsNullOrEmpty(msg.message))
                         {
-                            string notice = !string.IsNullOrEmpty(msg.message)
-                                ? msg.message
-                                : $"{(thief != null ? thief.Nickname : "队友")} 顺走了 {member.Nickname} 的 +{msg.swordLevel} {msg.swordName}！";
-                            BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope { type = "coop_notice", message = notice }), null);
+                            BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope { type = "coop_notice", message = msg.message }), thief != null ? thief.PlayerId : null);
                         }
                         break;
                     }
@@ -998,7 +991,7 @@ namespace ForgeTax.Multiplayer
                         BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope
                         {
                             type = "coop_notice",
-                            message = $"{member.Nickname} 把 +{msg.swordLevel} {msg.swordName} 留在了 {target.Nickname} 工坊地上！"
+                            message = $"{member.Nickname} 把 +{msg.swordLevel} {msg.swordName} 留在了 {target.Nickname} 工坊地上"
                         }), null);
                         break;
                     }
@@ -1011,59 +1004,12 @@ namespace ForgeTax.Multiplayer
                             type = "showcase_sword",
                             fromPlayerId = member.PlayerId,
                             fromName = member.Nickname,
-                            workshopOwnerId = string.IsNullOrEmpty(member.WorkshopOwnerId) ? member.PlayerId : member.WorkshopOwnerId,
                             swordName = msg.swordName,
                             swordLevel = msg.swordLevel,
                             swordValue = msg.swordValue,
                             swordForm = msg.swordForm,
                             forgedBy = string.IsNullOrEmpty(msg.forgedBy) ? member.Nickname : msg.forgedBy
                         }), null);
-                        break;
-                    }
-
-                    case "coop_action":
-                    {
-                        if (string.IsNullOrEmpty(member.RoomCode) || !_rooms.TryGetValue(member.RoomCode, out HostRoom room)) return;
-                        if (room.Players.TryGetValue(room.HostId, out HostMember host))
-                        {
-                            host.SendJson(JsonUtility.ToJson(new CoopEnvelope
-                            {
-                                type = "coop_action",
-                                fromPlayerId = member.PlayerId,
-                                fromName = member.Nickname,
-                                action = msg.action,
-                                intArg = msg.intArg,
-                                strArg = msg.strArg,
-                                clientRttMs = msg.clientRttMs
-                            }));
-                        }
-                        break;
-                    }
-
-                    case "room_snapshot":
-                    {
-                        if (string.IsNullOrEmpty(member.RoomCode) || !_rooms.TryGetValue(member.RoomCode, out HostRoom room)) return;
-                        if (room.HostId != member.PlayerId || string.IsNullOrEmpty(msg.snapshot)) return;
-                        room.CachedSnapshot = msg.snapshot;
-                        BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope { type = "room_snapshot", snapshot = msg.snapshot }), member.PlayerId);
-                        break;
-                    }
-
-                    case "fx_event":
-                    {
-                        if (string.IsNullOrEmpty(member.RoomCode) || !_rooms.TryGetValue(member.RoomCode, out HostRoom room)) return;
-                        if (room.HostId != member.PlayerId) return;
-                        BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope
-                        {
-                            type = "fx_event",
-                            kind = msg.kind,
-                            actorPlayerId = string.IsNullOrEmpty(msg.actorPlayerId) ? member.PlayerId : msg.actorPlayerId,
-                            actorName = string.IsNullOrEmpty(msg.actorName) ? member.Nickname : msg.actorName,
-                            outcome = msg.outcome,
-                            syncCombo = msg.syncCombo,
-                            message = msg.message,
-                            x = msg.x, y = msg.y, z = msg.z
-                        }), member.PlayerId);
                         break;
                     }
 
@@ -1084,6 +1030,17 @@ namespace ForgeTax.Multiplayer
             }
         }
 
+        private static int AllocateSlotLocked(HostRoom room)
+        {
+            var used = new HashSet<int>();
+            foreach (var kv in room.Players) used.Add(kv.Value.Slot);
+            for (int s = 0; s < MaxPlayers; s++)
+            {
+                if (!used.Contains(s)) return s;
+            }
+            return -1;
+        }
+
         private static void CheckAndTriggerAllBellAdvanceLocked(HostRoom room)
         {
             if (room == null || room.Players.Count == 0) return;
@@ -1095,13 +1052,13 @@ namespace ForgeTax.Multiplayer
             {
                 kv.Value.BellReady = false;
             }
+            BroadcastRoomStateLocked(room);
             BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope
             {
                 type = "advance_day",
                 roomCode = room.Code,
-                message = "全员已敲钟！所有工坊同步进入下一天！"
+                message = "全员已敲响纳贡金钟，同步结算进入下一天！"
             }), null);
-            BroadcastRoomStateLocked(room);
         }
 
         private void RemoveMemberLocked(HostMember member)
@@ -1111,7 +1068,7 @@ namespace ForgeTax.Multiplayer
             string pid = member.PlayerId;
             member.RoomCode = null;
             member.BellReady = false;
-            member.WorkshopOwnerId = pid;
+            member.DoorOpen = false;
             if (!_rooms.TryGetValue(code, out HostRoom room)) return;
             if (!room.Players.TryGetValue(pid, out HostMember cur) || cur != member) return;
 
@@ -1122,29 +1079,9 @@ namespace ForgeTax.Multiplayer
                 _rooms.Remove(code);
                 return;
             }
-            foreach (var kv in room.Players)
-            {
-                if (kv.Value.WorkshopOwnerId == pid)
-                {
-                    kv.Value.WorkshopOwnerId = kv.Value.PlayerId;
-                    kv.Value.SendJson(JsonUtility.ToJson(new CoopEnvelope
-                    {
-                        type = "force_return_home",
-                        message = $"{member.Nickname} 离开了房间，已自动回到你的工坊"
-                    }));
-                }
-            }
             if (room.HostId == pid)
             {
                 room.HostId = room.Order[0];
-                string nextName = room.Players.TryGetValue(room.HostId, out HostMember nh) ? nh.Nickname : "";
-                BroadcastLocked(room, JsonUtility.ToJson(new CoopEnvelope
-                {
-                    type = "host_changed",
-                    roomCode = code,
-                    hostId = room.HostId,
-                    hostName = nextName
-                }), null);
             }
             BroadcastRoomStateLocked(room);
             CheckAndTriggerAllBellAdvanceLocked(room);
@@ -1152,18 +1089,20 @@ namespace ForgeTax.Multiplayer
 
         private static CoopPlayerDto[] BuildPlayerDtos(HostRoom room)
         {
-            var list = new CoopPlayerDto[room.Order.Count];
-            for (int i = 0; i < room.Order.Count; i++)
+            var members = new List<HostMember>(room.Players.Values);
+            members.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+            var list = new CoopPlayerDto[members.Count];
+            for (int i = 0; i < members.Count; i++)
             {
-                if (!room.Players.TryGetValue(room.Order[i], out HostMember m)) continue;
+                HostMember m = members[i];
                 list[i] = new CoopPlayerDto
                 {
                     playerId = m.PlayerId,
                     nickname = m.Nickname,
-                    slot = i,
+                    slot = m.Slot,
                     isHost = m.PlayerId == room.HostId,
-                    workshopOwnerId = string.IsNullOrEmpty(m.WorkshopOwnerId) ? m.PlayerId : m.WorkshopOwnerId,
                     bellReady = m.BellReady,
+                    doorOpen = m.DoorOpen,
                     day = m.Day,
                     swordCount = m.SwordCount
                 };

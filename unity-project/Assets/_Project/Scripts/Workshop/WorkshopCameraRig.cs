@@ -548,8 +548,14 @@ namespace ForgeTax.Workshop
 
         private Vector3 ClampToWorkshop(Vector3 pos)
         {
+            var street = ForgeTax.Multiplayer.WorkshopStreetManager.Instance;
+            if (street != null && street.IsStreetActive)
+            {
+                return street.ClampWalkableWorldPosition(pos, transform.position);
+            }
+
             pos.x = Mathf.Clamp(pos.x, _minX, _maxX);
-            pos.z = Mathf.Clamp(pos.z, _minZ, _maxZ);
+            pos.z = Mathf.Clamp(pos.z, _minZ, Mathf.Max(_maxZ, 2.75f));
 
             // Soft push-out from Anvil footprint on North Wall (-0.74, 2.48)
             pos = PushOutFromBox(pos, new Vector2(-0.74f, 2.48f), new Vector2(0.95f, 0.72f));

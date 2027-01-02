@@ -19,14 +19,15 @@ namespace ForgeTax.Multiplayer
         public string nickname;
         public int slot;
         public bool isHost;
-        public string workshopOwnerId;
         public bool bellReady;
+        public bool doorOpen;
         public int day;
         public int swordCount;
     }
 
     /// <summary>
-    /// Flat JsonUtility-friendly envelope matching server/cloudrun/index.js, server/node/index.js &amp; EmbeddedCoopHostServer.cs JSON v1.
+    /// Flat JsonUtility-friendly envelope for the Seamless Blacksmith Street protocol
+    /// (shared across server/cloudrun/index.js, server/node/index.js &amp; EmbeddedCoopHostServer.cs).
     /// </summary>
     [Serializable]
     public sealed class CoopEnvelope
@@ -40,20 +41,16 @@ namespace ForgeTax.Multiplayer
         public long t;
         public long serverNow;
 
-        // Room state
+        // Room & Street Slot State
         public string roomCode;
         public string playerId;
         public string nickname;
-        public bool isHost;
+        public int slot;
         public string hostId;
         public string hostName;
         public CoopPlayerDto[] players;
-        public string cachedSnapshot;
-        public string forPlayerId;
-        public string forName;
 
-        // Pose
-        public string workshopOwnerId;
+        // Canonical Street-World Pose
         public float x;
         public float y;
         public float z;
@@ -65,34 +62,24 @@ namespace ForgeTax.Multiplayer
         public string forgedBy;
         public bool swinging;
 
-        // Action -> Host (legacy) & Independent Workshop Visit / Bell / Transfer / Showcase
+        // Workshop Snapshot, Door Swing, Bell Sync, Steal/Gift Transfer & Showcase
         public string fromPlayerId;
         public string fromName;
         public string targetPlayerId;
         public string toPlayerId;
         public string ownerPlayerId;
         public string ownerName;
-        public string action;
-        public int intArg;
-        public string strArg;
-        public float clientRttMs;
         public bool ready;
+        public bool open;
         public int day;
         public int swordCount;
         public int swordId;
         public string swordJson;
         public string swordName;
         public long swordValue;
-
-        // Snapshot & FX
         public string snapshot;
-        public string kind;
-        public string actorPlayerId;
-        public string actorName;
-        public string outcome;
-        public int syncCombo;
 
-        // Quick Emote (preset integer ID only — zero free-text chat for WeChat compliance)
+        // Quick Preset Emote
         public int emoteId;
     }
 
@@ -103,27 +90,21 @@ namespace ForgeTax.Multiplayer
         public int swordLocation;
         public int selectedSwordId;
         public string floorSwordsData;
-        public int syncCombo;
-        public string lastStrikerId;
-        public string lastStrikerName;
-        public float resonanceLeftSec;
     }
 
     public static class CoopConstants
     {
         public const int MaxPlayers = 4;
-        public const float ResonanceBaseWindowSec = 1.80f;
-        public const float MaxRttCompensationSec = 0.35f;
 
-        /// <summary>Preset workshop signals (WeChat MiniGame compliant — no free-text chat).</summary>
+        /// <summary>Preset workshop signals (zero free-text chat).</summary>
         public static readonly string[] QuickEmotes =
         {
-            "来串门！",
-            "看我神剑！",
-            "别偷我剑！",
-            "快去敲钟！",
+            "推门来串门！",
+            "看我刚打的神剑！",
+            "别顺我的剑！",
+            "快回自家敲钟！",
             "大成功！",
-            "我好了！"
+            "我敲完钟啦！"
         };
 
         /// <summary>Distinct slot accent colors for up to 4 blacksmith teammates.</summary>

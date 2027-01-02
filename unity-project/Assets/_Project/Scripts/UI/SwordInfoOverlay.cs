@@ -117,9 +117,9 @@ namespace ForgeTax.UI
                 return;
             }
 
-            // On the Anvil at home, the diegetic 3D WallProbBoard already displays all stats;
-            // when visiting a teammate, show the card so visitors can inspect ForgedBy & value before stealing.
-            if (aimed != null && aimed.kind == InteractableKind.Anvil && !_controller.IsVisitingTeammate)
+            // On the local Anvil, the diegetic 3D WallProbBoard already displays all stats;
+            // on a neighbor's Anvil, show the aimed sword card so players can inspect ForgedBy & value.
+            if (aimed != null && aimed.kind == InteractableKind.Anvil && !aimed.IsRemoteOwned)
             {
                 BeginAimedFadeOut();
             }
@@ -373,12 +373,6 @@ namespace ForgeTax.UI
         public static SwordOverlayInfo? ResolveHeld(ForgeGameController controller)
         {
             if (controller == null || controller.Engine == null) return null;
-            if (controller.IsVisitingTeammate)
-            {
-                Sword carried = controller.CoopBridge != null ? controller.CoopBridge.CarriedVisitingSword : null;
-                if (carried == null) return null;
-                return BuildSwordInfo(controller.Engine, carried, ForgeUiText.LocInHand);
-            }
             if (controller.SwordLocation != SwordCarryLocation.InPlayerHand) return null;
             Sword sw = controller.Engine.GetSelectedSword();
             if (sw == null || sw.OnAltar) return null;

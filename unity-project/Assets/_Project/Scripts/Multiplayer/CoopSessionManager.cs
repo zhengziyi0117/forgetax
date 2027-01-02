@@ -58,47 +58,20 @@ namespace ForgeTax.Multiplayer
         public bool HasPing { get; private set; }
 
         public List<CoopPlayerDto> Players { get; } = new List<CoopPlayerDto>(4);
-
-        // Latency-compensated Sync Resonance state
-        public int SyncComboCount { get; private set; }
-        public string LastStrikerId { get; private set; } = "";
-        public string LastStrikerName { get; private set; } = "";
-        public float ResonanceExpiresAt { get; private set; }
-
-        public bool IsResonanceActiveForLocalPlayer =>
-            IsInRoom
-            && !string.IsNullOrEmpty(LastStrikerId)
-            && LastStrikerId != LocalPlayerId
-            && Time.unscaledTime < ResonanceExpiresAt;
-
-        public float ResonanceRemainingNormalized
-        {
-            get
-            {
-                float left = ResonanceExpiresAt - Time.unscaledTime;
-                if (left <= 0f) return 0f;
-                return Mathf.Clamp01(left / CoopConstants.ResonanceBaseWindowSec);
-            }
-        }
-
-        public float ResonanceRemainingSec => Mathf.Max(0f, ResonanceExpiresAt - Time.unscaledTime);
+        public int LocalSlot { get; private set; }
 
         public event Action OnStateChanged;
         public event Action<CoopEnvelope> OnPoseReceived;
-        public event Action<CoopEnvelope> OnActionReceived;
-        public event Action<string> OnSnapshotReceived;
-        public event Action<CoopEnvelope> OnRequestSnapshot;
-        public event Action<CoopEnvelope> OnFxEventReceived;
         public event Action<CoopEnvelope> OnQuickEmoteReceived;
         public event Action<CoopEnvelope> OnWorkshopSnapshotReceived;
         public event Action<CoopEnvelope> OnRequestWorkshopSnapshot;
+        public event Action<CoopEnvelope> OnDoorStateReceived;
         public event Action<CoopEnvelope> OnAdvanceDayReceived;
         public event Action<CoopEnvelope> OnStealSwordRequest;
         public event Action<CoopEnvelope> OnSwordTransferResult;
         public event Action<CoopEnvelope> OnGiftSwordReceived;
         public event Action<CoopEnvelope> OnShowcaseSwordReceived;
         public event Action<string> OnCoopNoticeReceived;
-        public event Action<string> OnForceReturnHomeReceived;
         public event Action<string> OnErrorReceived;
 
         private readonly ConcurrentQueue<string> _incomingQueue = new ConcurrentQueue<string>();
@@ -605,13 +578,14 @@ namespace ForgeTax.Multiplayer
             });
         }
 
-        public void SendVisitWorkshop(string targetPlayerId)
+        public void SendDoorState(string ownerPlayerId, bool open)
         {
             if (!IsConnected || !IsInRoom) return;
             SendJson(new CoopEnvelope
             {
-                type = "visit_workshop",
-                targetPlayerId = string.IsNullOrEmpty(targetPlayerId) ? LocalPlayerId : targetPlayerId
+                type = "door_state",
+                ownerPlayerId = string.IsNullOrEmpty(ownerPlayerId) ? LocalPlayerId : ownerPlayerId,
+                open = open
             });
         }
 
@@ -714,47 +688,6 @@ namespace ForgeTax.Multiplayer
             }
         }
 
-        public void SendCoopAction(string action, int intArg = 0, string strArg = "")
-        {
-            if (!IsConnected || !IsInRoom || IsHost) return;
-            SendJson(new CoopEnvelope
-            {
-                type = "coop_action",
-                action = action,
-                intArg = intArg,
-                strArg = strArg ?? "",
-                clientRttMs = HasPing ? PingMs : 0f
-            });
-        }
-
-        public void SendRoomSnapshot(string snapshotJson)
-        {
-            if (!IsConnected || !IsInRoom || !IsHost || string.IsNullOrEmpty(snapshotJson)) return;
-            SendJson(new CoopEnvelope
-            {
-                type = "room_snapshot",
-                snapshot = snapshotJson
-            });
-        }
-
-        public void SendFxEvent(string kind, string actorPlayerId, string actorName, string outcome, int syncCombo, string message, Vector3 pos)
-        {
-            if (!IsConnected || !IsInRoom || !IsHost) return;
-            SendJson(new CoopEnvelope
-            {
-                type = "fx_event",
-                kind = kind,
-                actorPlayerId = actorPlayerId,
-                actorName = actorName,
-                outcome = outcome ?? "",
-                syncCombo = syncCombo,
-                message = message ?? "",
-                x = pos.x,
-                y = pos.y,
-                z = pos.z
-            });
-        }
-
         public void SendQuickEmote(int emoteId)
         {
             if (!IsConnected || !IsInRoom) return;
@@ -766,46 +699,11 @@ namespace ForgeTax.Multiplayer
             });
         }
 
-        /// <summary>
-        /// Latency-compensated Sync Resonance evaluation (runs on Host).
-        /// Alternating teammates striking within 1.8s (+ up to 0.35s RTT grace) trigger 双锤合鸣!
-        /// </summary>
-        public bool RegisterAnvilStrike(string strikerPlayerId, string strikerName, float remoteRttMs)
-        {
-            float now = Time.unscaledTime;
-            float grace = Mathf.Clamp(remoteRttMs * 0.0005f, 0f, CoopConstants.MaxRttCompensationSec);
-            bool triggered = !string.IsNullOrEmpty(LastStrikerId)
-                && LastStrikerId != strikerPlayerId
-                && now <= ResonanceExpiresAt + grace;
-
-            if (triggered)
-            {
-                SyncComboCount++;
-            }
-            else if (string.IsNullOrEmpty(LastStrikerId) || now > ResonanceExpiresAt + grace)
-            {
-                SyncComboCount = 0;
-            }
-
-            LastStrikerId = strikerPlayerId ?? LocalPlayerId;
-            LastStrikerName = string.IsNullOrEmpty(strikerName) ? "队友" : strikerName;
-            ResonanceExpiresAt = now + CoopConstants.ResonanceBaseWindowSec;
-            return triggered;
-        }
-
-        public void ApplyResonanceFromSnapshot(int syncCombo, string lastStrikerId, string lastStrikerName, float resonanceLeftSec)
-        {
-            SyncComboCount = Mathf.Max(0, syncCombo);
-            LastStrikerId = lastStrikerId ?? "";
-            LastStrikerName = lastStrikerName ?? "";
-            ResonanceExpiresAt = resonanceLeftSec > 0f ? Time.unscaledTime + resonanceLeftSec : 0f;
-        }
-
         public int GetPlayerSlot(string playerId)
         {
             for (int i = 0; i < Players.Count; i++)
             {
-                if (Players[i].playerId == playerId) return Players[i].slot;
+                if (Players[i] != null && Players[i].playerId == playerId) return Players[i].slot;
             }
             return 0;
         }
@@ -941,13 +839,10 @@ namespace ForgeTax.Multiplayer
                     RoomCode = env.roomCode ?? "";
                     _lastRoomCodeForReconnect = RoomCode;
                     HostId = env.hostId ?? "";
+                    LocalSlot = env.slot;
                     UpdatePlayers(env.players);
-                    StatusMessage = IsHost ? $"房间 {RoomCode} 已创建（房主）" : $"已加入房间 {RoomCode}";
+                    StatusMessage = IsHost ? $"铁匠街 {RoomCode} 已开启（房主）" : $"已加入铁匠街 {RoomCode}";
                     OnStateChanged?.Invoke();
-                    if (!string.IsNullOrEmpty(env.cachedSnapshot) && !IsHost)
-                    {
-                        OnSnapshotReceived?.Invoke(env.cachedSnapshot);
-                    }
                     break;
 
                 case "room_state":
@@ -956,36 +851,13 @@ namespace ForgeTax.Multiplayer
                     OnStateChanged?.Invoke();
                     break;
 
-                case "host_changed":
-                    HostId = env.hostId ?? HostId;
-                    StatusMessage = IsHost ? "原房主离开，你已成为新房主" : $"房主变更为 {env.hostName}";
-                    OnStateChanged?.Invoke();
-                    break;
-
                 case "left_room":
                     ClearRoomData();
                     OnStateChanged?.Invoke();
                     break;
 
-                case "request_snapshot":
-                    OnRequestSnapshot?.Invoke(env);
-                    break;
-
                 case "pose":
                     OnPoseReceived?.Invoke(env);
-                    break;
-
-                case "coop_action":
-                    OnActionReceived?.Invoke(env);
-                    break;
-
-                case "room_snapshot":
-                    if (!string.IsNullOrEmpty(env.snapshot))
-                        OnSnapshotReceived?.Invoke(env.snapshot);
-                    break;
-
-                case "fx_event":
-                    OnFxEventReceived?.Invoke(env);
                     break;
 
                 case "quick_emote":
@@ -998,6 +870,10 @@ namespace ForgeTax.Multiplayer
 
                 case "request_workshop_snapshot":
                     OnRequestWorkshopSnapshot?.Invoke(env);
+                    break;
+
+                case "door_state":
+                    OnDoorStateReceived?.Invoke(env);
                     break;
 
                 case "advance_day":
@@ -1025,10 +901,6 @@ namespace ForgeTax.Multiplayer
                         OnCoopNoticeReceived?.Invoke(env.message);
                     break;
 
-                case "force_return_home":
-                    OnForceReturnHomeReceived?.Invoke(env.message ?? "对方已离开，已回到你的工坊");
-                    break;
-
                 case "error":
                     StatusMessage = string.IsNullOrEmpty(env.message) ? env.code : env.message;
                     OnErrorReceived?.Invoke(StatusMessage);
@@ -1043,7 +915,11 @@ namespace ForgeTax.Multiplayer
             if (arr == null) return;
             for (int i = 0; i < arr.Length; i++)
             {
-                if (arr[i] != null) Players.Add(arr[i]);
+                if (arr[i] != null)
+                {
+                    Players.Add(arr[i]);
+                    if (arr[i].playerId == LocalPlayerId) LocalSlot = arr[i].slot;
+                }
             }
         }
 
@@ -1051,11 +927,8 @@ namespace ForgeTax.Multiplayer
         {
             RoomCode = "";
             HostId = "";
+            LocalSlot = 0;
             Players.Clear();
-            SyncComboCount = 0;
-            LastStrikerId = "";
-            LastStrikerName = "";
-            ResonanceExpiresAt = 0f;
         }
 
         private void SetState(CoopConnectionState st, string msg)

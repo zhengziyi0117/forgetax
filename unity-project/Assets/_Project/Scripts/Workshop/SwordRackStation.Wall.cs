@@ -68,8 +68,8 @@ namespace ForgeTax.Workshop
 
         private void ApplyWallLayout()
         {
-            transform.position = new Vector3(WestWallX, 0f, WallCenterZ);
-            transform.rotation = Quaternion.Euler(0f, -90f, 0f);
+            transform.localPosition = new Vector3(WestWallX, 0f, WallCenterZ);
+            transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
             transform.localScale = Vector3.one;
 
             Material wood = null;
@@ -108,24 +108,28 @@ namespace ForgeTax.Workshop
             Transform lightT = transform.Find("SwordRack_WarmKeyLight");
             if (lightT != null)
             {
-                lightT.position = new Vector3(-2.45f, 2.15f, WallCenterZ);
+                Vector3 roomLightPos = new Vector3(-2.45f, 2.15f, WallCenterZ);
+                lightT.position = transform.parent != null ? transform.parent.TransformPoint(roomLightPos) : roomLightPos;
                 Light light = lightT.GetComponent<Light>();
                 if (light != null) light.range = Mathf.Max(light.range, 8.5f);
             }
 
-            // Make room on the same wall while keeping the relic shelf to the north of the swords.
-            GameObject shelf = GameObject.Find("Station_StarterRelicTable");
-            if (shelf != null)
+            // Make room on the same wall while keeping the relic shelf to the north of the swords (local workshop only).
+            if (transform.parent == null)
             {
-                const float originalShelfZ = 1.35f;
-                float targetZ = originalShelfZ + RelicShelfShift;
-                if (Mathf.Abs(shelf.transform.position.z - originalShelfZ) < 0.01f)
+                GameObject shelf = GameObject.Find("Station_StarterRelicTable");
+                if (shelf != null)
                 {
-                    Vector3 delta = new Vector3(0f, 0f, targetZ - shelf.transform.position.z);
-                    shelf.transform.position += delta;
-                    GameObject relicLight = GameObject.Find("RelicShelf_WarmKeyLight");
-                    if (relicLight != null && !relicLight.transform.IsChildOf(shelf.transform))
-                        relicLight.transform.position += delta;
+                    const float originalShelfZ = 1.35f;
+                    float targetZ = originalShelfZ + RelicShelfShift;
+                    if (Mathf.Abs(shelf.transform.position.z - originalShelfZ) < 0.01f)
+                    {
+                        Vector3 delta = new Vector3(0f, 0f, targetZ - shelf.transform.position.z);
+                        shelf.transform.position += delta;
+                        GameObject relicLight = GameObject.Find("RelicShelf_WarmKeyLight");
+                        if (relicLight != null && !relicLight.transform.IsChildOf(shelf.transform))
+                            relicLight.transform.position += delta;
+                    }
                 }
             }
 

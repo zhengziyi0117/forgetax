@@ -53,14 +53,12 @@ namespace ForgeTax.Multiplayer
         private float _swingTimer;
         private float _showcaseTimer;
         private bool _holdingSword;
-        public string WorkshopOwnerId { get; set; } = "";
 
         public void Initialize(string playerId, string nickname, int slot, Vector3 startPos)
         {
             PlayerId = playerId;
             Nickname = string.IsNullOrEmpty(nickname) ? "队友" : nickname;
             Slot = slot;
-            WorkshopOwnerId = playerId;
             _targetPos = new Vector3(startPos.x, 0f, startPos.z);
             transform.position = _targetPos;
             _lastPoseTime = Time.unscaledTime;

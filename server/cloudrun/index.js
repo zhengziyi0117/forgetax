@@ -35,12 +35,6 @@ function sanitizeRoomCode(raw) {
   return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 }
 
-function sanitizeEndpoint(raw) {
-  const s = String(raw || '').trim().slice(0, 128);
-  if (/^wss?:\/\/[a-zA-Z0-9.\[\]:_-]+(\/[a-zA-Z0-9._~/-]*)?$/.test(s)) return s;
-  return '';
-}
-
 function encodeWsFrame(opcode, payloadBuf) {
   const len = payloadBuf.length;
   let header;
@@ -62,42 +56,46 @@ function encodeWsFrame(opcode, payloadBuf) {
   return Buffer.concat([header, payloadBuf]);
 }
 
-function attachWsClient(socket, onMessage, onClose) {
-  let buffer = Buffer.alloc(0);
-  let fragOpcode = 0;
-  let fragParts = [];
+function attachWsHandlers(socket, onMessage, onClose) {
+  let buf = Buffer.alloc(0);
   let closed = false;
-
-  const sendRaw = (opcode, buf) => {
-    if (closed || socket.destroyed || !socket.writable) return;
-    try {
-      socket.write(encodeWsFrame(opcode, buf));
-    } catch (_) {
-      closeNow();
-    }
-  };
-
-  const sendJson = (obj) => {
-    sendRaw(0x01, Buffer.from(JSON.stringify(obj), 'utf8'));
-  };
-
-  const sendPingFrame = () => {
-    sendRaw(0x09, Buffer.alloc(0));
-  };
+  let fragOpcode = 0;
+  let fragChunks = [];
+  let fragTotal = 0;
 
   const closeNow = () => {
     if (closed) return;
     closed = true;
-    try { socket.end(); } catch (_) {}
+    clearInterval(keepalive);
     try { socket.destroy(); } catch (_) {}
     onClose();
   };
 
+  const sendFrame = (opcode, payloadBuf) => {
+    if (closed || socket.destroyed || !socket.writable) return false;
+    try {
+      socket.write(encodeWsFrame(opcode, payloadBuf));
+      return true;
+    } catch (_) {
+      closeNow();
+      return false;
+    }
+  };
+
+  const keepalive = setInterval(() => {
+    if (closed || socket.destroyed) { clearInterval(keepalive); return; }
+    sendFrame(0x9, Buffer.alloc(0));
+  }, WS_KEEPALIVE_MS);
+  if (keepalive.unref) keepalive.unref();
+
   socket.on('data', (chunk) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    while (buffer.length >= 2) {
-      const b0 = buffer[0];
-      const b1 = buffer[1];
+    if (closed) return;
+    buf = Buffer.concat([buf, chunk]);
+    if (buf.length > MAX_PAYLOAD_BYTES * 2) { closeNow(); return; }
+
+    while (buf.length >= 2) {
+      const b0 = buf[0];
+      const b1 = buf[1];
       const fin = (b0 & 0x80) !== 0;
       const opcode = b0 & 0x0f;
       const masked = (b1 & 0x80) !== 0;
@@ -105,247 +103,157 @@ function attachWsClient(socket, onMessage, onClose) {
       let offset = 2;
 
       if (payloadLen === 126) {
-        if (buffer.length < 4) return;
-        payloadLen = buffer.readUInt16BE(2);
+        if (buf.length < 4) return;
+        payloadLen = buf.readUInt16BE(2);
         offset = 4;
       } else if (payloadLen === 127) {
-        if (buffer.length < 10) return;
-        const bigLen = buffer.readBigUInt64BE(2);
-        if (bigLen > BigInt(MAX_PAYLOAD_BYTES)) {
-          sendRaw(0x08, Buffer.alloc(0));
-          closeNow();
-          return;
-        }
+        if (buf.length < 10) return;
+        const bigLen = buf.readBigUInt64BE(2);
+        if (bigLen > BigInt(MAX_PAYLOAD_BYTES)) { closeNow(); return; }
         payloadLen = Number(bigLen);
         offset = 10;
       }
 
-      if (payloadLen > MAX_PAYLOAD_BYTES) {
-        sendRaw(0x08, Buffer.alloc(0));
-        closeNow();
-        return;
-      }
+      if (payloadLen > MAX_PAYLOAD_BYTES) { closeNow(); return; }
+      const maskSize = masked ? 4 : 0;
+      const totalFrame = offset + maskSize + payloadLen;
+      if (buf.length < totalFrame) return;
 
-      const maskLen = masked ? 4 : 0;
-      if (buffer.length < offset + maskLen + payloadLen) return;
-
-      let maskKey = null;
+      const payload = Buffer.allocUnsafe(payloadLen);
       if (masked) {
-        maskKey = buffer.subarray(offset, offset + 4);
-        offset += 4;
-      }
-
-      const payload = Buffer.from(buffer.subarray(offset, offset + payloadLen));
-      buffer = buffer.subarray(offset + payloadLen);
-
-      if (masked && maskKey) {
-        for (let i = 0; i < payload.length; i++) {
-          payload[i] ^= maskKey[i & 3];
+        const mask = buf.subarray(offset, offset + 4);
+        const dataStart = offset + 4;
+        for (let i = 0; i < payloadLen; i++) {
+          payload[i] = buf[dataStart + i] ^ mask[i & 3];
         }
+      } else {
+        buf.copy(payload, 0, offset, offset + payloadLen);
       }
+      buf = buf.subarray(totalFrame);
 
-      if (opcode === 0x08) {
-        sendRaw(0x08, Buffer.alloc(0));
+      if (opcode === 0x8) {
+        sendFrame(0x8, Buffer.alloc(0));
         closeNow();
         return;
       }
-      if (opcode === 0x09) {
-        sendRaw(0x0a, payload);
+      if (opcode === 0x9) {
+        sendFrame(0xa, payload);
         continue;
       }
-      if (opcode === 0x0a) {
-        continue;
-      }
+      if (opcode === 0xa) continue;
 
-      if (opcode === 0x01 || opcode === 0x02) {
+      if (opcode === 0x1 || opcode === 0x2) {
         if (fin) {
-          onMessage(payload.toString('utf8'));
+          if (opcode === 0x1) onMessage(payload.toString('utf8'));
         } else {
           fragOpcode = opcode;
-          fragParts = [payload];
+          fragChunks = [payload];
+          fragTotal = payload.length;
         }
-      } else if (opcode === 0x00 && fragOpcode !== 0) {
-        fragParts.push(payload);
-        let total = 0;
-        for (const p of fragParts) total += p.length;
-        if (total > MAX_PAYLOAD_BYTES) {
-          sendRaw(0x08, Buffer.alloc(0));
-          closeNow();
-          return;
-        }
+      } else if (opcode === 0x0 && fragOpcode !== 0) {
+        fragTotal += payload.length;
+        if (fragTotal > MAX_PAYLOAD_BYTES) { closeNow(); return; }
+        fragChunks.push(payload);
         if (fin) {
-          const full = Buffer.concat(fragParts);
+          const full = Buffer.concat(fragChunks);
+          const op = fragOpcode;
           fragOpcode = 0;
-          fragParts = [];
-          onMessage(full.toString('utf8'));
+          fragChunks = [];
+          fragTotal = 0;
+          if (op === 0x1) onMessage(full.toString('utf8'));
         }
       }
     }
   });
 
-  socket.on('error', () => closeNow());
-  socket.on('close', () => closeNow());
-  socket.on('end', () => closeNow());
+  socket.on('close', closeNow);
+  socket.on('end', closeNow);
+  socket.on('error', closeNow);
 
   return {
-    sendJson,
-    sendPingFrame,
-    close: () => {
-      sendRaw(0x08, Buffer.alloc(0));
+    sendJson(obj) {
+      return sendFrame(0x1, Buffer.from(JSON.stringify(obj), 'utf8'));
+    },
+    close() {
+      sendFrame(0x8, Buffer.alloc(0));
       closeNow();
     },
-    isClosed: () => closed,
+    isOpen() {
+      return !closed && !socket.destroyed;
+    },
   };
 }
 
-function escapeHtml(s) {
-  return String(s || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+function renderStatusHtml(req, rooms) {
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'forgetax-coop.cloud.run';
+  const proto = req.headers['x-forwarded-proto'] || 'https';
+  const wsProto = proto === 'https' ? 'wss' : 'ws';
+  const wsUrl = `${wsProto}://${host}/ws`;
+  let totalPlayers = 0;
+  for (const r of rooms.values()) totalPlayers += r.players.size;
 
-function renderLandingHtml({ host, roomsCount, playersCount, uptimeSec, inviteRoom }) {
-  const safeHost = escapeHtml(host || 'localhost');
-  const safeRoom = sanitizeRoomCode(inviteRoom);
-  const wsUrl = `wss://${safeHost}/ws`;
-  const ftInvite = safeRoom ? `ft://${safeHost}/${safeRoom}` : '';
-  return `<!DOCTYPE html>
+  return `<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>ForgeTax 铁匠造剑铺 · 云端联机站</title>
-  <style>
-    :root {
-      --bg:#120f0d; --card:#1c1714; --brass:#c4994a; --ember:#e8b861;
-      --crimson:#b91c1c; --text:#f5e8d6; --muted:#b3a38f; --ok:#52d68a;
-    }
-    * { box-sizing:border-box; }
-    body {
-      margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
-      background:radial-gradient(circle at 50% 20%, #2a1d14 0%, var(--bg) 68%);
-      color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-      padding:20px;
-    }
-    .card {
-      width:100%; max-width:560px; background:var(--card);
-      border:1.5px solid var(--brass); border-top:4px solid var(--crimson);
-      border-radius:12px; padding:24px; box-shadow:0 20px 50px rgba(0,0,0,0.6);
-    }
-    h1 { margin:0 0 6px; font-size:24px; color:var(--ember); letter-spacing:0.5px; }
-    .sub { margin:0 0 18px; font-size:14px; color:var(--muted); }
-    .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:18px; }
-    .stat { background:#14100e; border:1px solid rgba(196,153,74,0.35); border-radius:8px; padding:10px; text-align:center; }
-    .stat b { display:block; font-size:20px; color:var(--ok); }
-    .stat span { font-size:12px; color:var(--muted); }
-    .box { background:#14100e; border:1px solid rgba(196,153,74,0.45); border-radius:8px; padding:14px; margin-bottom:14px; }
-    .label { font-size:12px; color:var(--muted); margin-bottom:6px; }
-    .code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:14px; color:var(--text); word-break:break-all; }
-    .room-big { font-size:32px; font-weight:800; letter-spacing:6px; color:var(--ember); margin:4px 0 8px; }
-    .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
-    button {
-      flex:1; min-width:130px; cursor:pointer; border-radius:8px; padding:10px 14px;
-      font-size:14px; font-weight:600; border:1px solid var(--brass);
-      background:#261e19; color:var(--text); transition:opacity .15s;
-    }
-    button.primary { background:#b87a28; border-color:var(--ember); color:#fff; }
-    button:active { opacity:0.8; }
-    #msg { font-size:13px; color:var(--ok); min-height:20px; margin-top:8px; }
-    .hint { font-size:12px; color:var(--muted); line-height:1.6; margin-top:12px; }
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ForgeTax 铁匠街联机站点</title>
+<style>
+  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#120f0d; color:#f5e8d6; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; box-sizing:border-box; }
+  .card { max-width:560px; width:100%; background:#1b1613; border:1.5px solid #c49a4a; border-top:4px solid #b91c1c; border-radius:12px; padding:28px; box-shadow:0 18px 48px rgba(0,0,0,0.55); }
+  h1 { margin:0 0 8px; font-size:24px; color:#e8b860; }
+  p { margin:0 0 14px; color:#b3a38f; line-height:1.6; font-size:14px; }
+  .pill { display:inline-block; background:#1e8449; color:#fff; font-weight:700; font-size:12px; padding:4px 10px; border-radius:999px; margin-bottom:14px; }
+  .box { background:#110e0d; border:1px solid #4a3014; border-radius:8px; padding:12px 14px; font-family: ui-monospace, monospace; font-size:13px; color:#f5e8d6; word-break:break-all; margin-bottom:16px; }
+  .stats { display:flex; gap:16px; font-size:13px; color:#e8b860; }
+</style>
 </head>
 <body>
-  <main class="card">
-    <h1>铁匠造剑铺 · 多人共锻联机站</h1>
-    <p class="sub">无 IPv6 / 跨 NAT 稳定 443 端口 WSS 穿透 · 兼容局域网与 IPv6 混合联机</p>
+  <div class="card">
+    <div class="pill">ONLINE · 铁匠街无缝联机</div>
+    <h1>ForgeTax 铁匠街联机中继站</h1>
+    <p>每人独立 3D 工坊，推开北墙木门直接走上铁匠街串门、顺剑、亮剑炫耀、全员敲钟同步进下一天。</p>
+    <div class="box">${wsUrl}</div>
     <div class="stats">
-      <div class="stat"><b>${roomsCount}</b><span>在线房间</span></div>
-      <div class="stat"><b>${playersCount}</b><span>在线铁匠</span></div>
-      <div class="stat"><b id="rtt">--</b><span>实时延迟</span></div>
+      <span>活跃街道：${rooms.size}</span>
+      <span>在线铁匠：${totalPlayers}</span>
     </div>
-    ${safeRoom ? `
-    <div class="box">
-      <div class="label">好友邀请房间码（复制到游戏内「多人共锻 → 加入好友工坊」）</div>
-      <div class="room-big">${safeRoom}</div>
-      <div class="code">${ftInvite}</div>
-      <div class="row">
-        <button class="primary" onclick="copyText('${ftInvite}','已复制口令 ${ftInvite}')">复制一键加入口令</button>
-        <button onclick="copyText('${safeRoom}','已复制房间码 ${safeRoom}')">仅复制 6 位房号</button>
-      </div>
-    </div>` : ''}
-    <div class="box">
-      <div class="label">联机服 WebSocket 地址（游戏新版已默认内置）</div>
-      <div class="code" id="wsUrl">${wsUrl}</div>
-      <div class="row">
-        <button class="primary" onclick="copyText('${wsUrl}','已复制服务器地址')">复制 WSS 地址</button>
-        <button onclick="testPing()">测试 WSS 延迟</button>
-      </div>
-    </div>
-    <div id="msg">服务已运行 ${uptimeSec}s · 就绪</div>
-    <div class="hint">
-      使用方式：打开《铁匠造剑铺》→ 点击「多人共锻」→ 直接点「云端建房（免 IPv6）」或输入 6 位房间码加入；同一 Wi-Fi 下也可使用本机直连零延迟开服。
-    </div>
-  </main>
-  <script>
-    function copyText(t, okMsg) {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(t).then(() => { document.getElementById('msg').textContent = okMsg; });
-      } else {
-        prompt('请手动复制：', t);
-      }
-    }
-    function testPing() {
-      const el = document.getElementById('rtt');
-      const msg = document.getElementById('msg');
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(proto + '//' + location.host + '/ws');
-      const t0 = performance.now();
-      msg.textContent = '正在握手测速...';
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'ping', t: Date.now() }));
-      ws.onmessage = () => {
-        const ms = Math.round(performance.now() - t0);
-        el.textContent = ms + 'ms';
-        msg.textContent = 'WSS 连通正常，往返延迟 ' + ms + ' ms';
-        ws.close();
-      };
-      ws.onerror = () => { el.textContent = '失败'; msg.textContent = 'WSS 连接失败'; };
-    }
-    testPing();
-  </script>
+  </div>
 </body>
 </html>`;
 }
 
-function createServer() {
-  const startedAt = Date.now();
+function createCoopServer() {
   const rooms = new Map();
-  const clients = new Set();
+
+  function allocateSlot(room) {
+    const used = new Set();
+    for (const m of room.players.values()) used.add(m.slot);
+    for (let s = 0; s < MAX_PLAYERS_PER_ROOM; s++) {
+      if (!used.has(s)) return s;
+    }
+    return -1;
+  }
 
   function buildPlayerList(room) {
-    const list = [];
-    for (let i = 0; i < room.order.length; i++) {
-      const m = room.players.get(room.order[i]);
-      if (!m) continue;
-      list.push({
+    return Array.from(room.players.values())
+      .sort((a, b) => a.slot - b.slot)
+      .map((m) => ({
         playerId: m.playerId,
         nickname: m.nickname,
-        slot: i,
+        slot: m.slot,
         isHost: m.playerId === room.hostId,
-        workshopOwnerId: m.workshopOwnerId || m.playerId,
-        bellReady: Boolean(m.bellReady),
+        bellReady: !!m.bellReady,
+        doorOpen: !!m.doorOpen,
         day: m.day || 1,
         swordCount: m.swordCount || 0,
-      });
-    }
-    return list;
+      }));
   }
 
   function broadcast(room, msg, excludePlayerId = null) {
-    for (const [pid, m] of room.players.entries()) {
-      if (excludePlayerId && pid === excludePlayerId) continue;
-      m.ws.sendJson(msg);
+    for (const m of room.players.values()) {
+      if (excludePlayerId && m.playerId === excludePlayerId) continue;
+      if (m.ws && m.ws.isOpen()) m.ws.sendJson(msg);
     }
   }
 
@@ -355,76 +263,347 @@ function createServer() {
       roomCode: room.code,
       hostId: room.hostId,
       players: buildPlayerList(room),
-      directEndpoints: room.directEndpoints || [],
     });
   }
 
   function checkAndTriggerAllBellAdvance(room) {
     if (!room || room.players.size === 0) return;
+    let readyCount = 0;
     for (const m of room.players.values()) {
-      if (!m.bellReady) return;
+      if (m.bellReady) readyCount++;
     }
-    for (const m of room.players.values()) {
-      m.bellReady = false;
+    if (readyCount === room.players.size) {
+      for (const m of room.players.values()) m.bellReady = false;
+      broadcastRoomState(room);
+      broadcast(room, {
+        type: 'advance_day',
+        message: '全员已敲响纳贡金钟，同步结算进入下一天！',
+      });
     }
-    broadcast(room, {
-      type: 'advance_day',
-      roomCode: room.code,
-      message: '全员已敲钟！所有工坊同步进入下一天！',
-    });
-    broadcastRoomState(room);
   }
 
-  function removeMember(member) {
+  function removeMemberFromRoom(member) {
     if (!member.roomCode) return;
     const room = rooms.get(member.roomCode);
-    const oldPid = member.playerId;
     member.roomCode = null;
     member.bellReady = false;
-    member.workshopOwnerId = oldPid;
+    member.doorOpen = false;
     if (!room) return;
 
-    const current = room.players.get(oldPid);
-    if (current !== member) return;
-
-    room.players.delete(oldPid);
-    room.order = room.order.filter((id) => id !== oldPid);
-
+    const pid = member.playerId;
+    if (room.players.get(pid) === member) {
+      room.players.delete(pid);
+    }
     if (room.players.size === 0) {
       rooms.delete(room.code);
       return;
     }
-
-    // Any visitor inside the leaving player's workshop returns home
-    for (const m of room.players.values()) {
-      if (m.workshopOwnerId === oldPid) {
-        m.workshopOwnerId = m.playerId;
-        m.ws.sendJson({
-          type: 'force_return_home',
-          message: `${member.nickname} 离开了房间，已自动回到你的工坊`,
-        });
-      }
-    }
-
-    if (room.hostId === oldPid) {
-      room.hostId = room.order[0];
-      room.directEndpoints = [];
-      const nextHost = room.players.get(room.hostId);
-      broadcast(room, {
-        type: 'host_changed',
-        roomCode: room.code,
-        hostId: room.hostId,
-        hostName: nextHost ? nextHost.nickname : '',
-      });
+    if (room.hostId === pid) {
+      const next = Array.from(room.players.values()).sort((a, b) => a.slot - b.slot)[0];
+      room.hostId = next ? next.playerId : '';
     }
     broadcastRoomState(room);
     checkAndTriggerAllBellAdvance(room);
   }
 
-  function countPlayers() {
-    let total = 0;
-    for (const r of rooms.values()) total += r.players.size;
-    return total;
+  function handleMessage(member, raw) {
+    let msg;
+    try { msg = JSON.parse(raw); } catch (_) { return; }
+    if (!msg || typeof msg.type !== 'string') return;
+
+    switch (msg.type) {
+      case 'ping':
+        member.ws.sendJson({ type: 'pong', t: Number(msg.t) || 0, serverNow: Date.now() });
+        break;
+
+      case 'create_room': {
+        removeMemberFromRoom(member);
+        if (typeof msg.playerId === 'string' && msg.playerId.trim()) {
+          member.playerId = msg.playerId.trim().slice(0, 32);
+        }
+        member.nickname = sanitizeNickname(msg.nickname);
+        member.slot = 0;
+        member.bellReady = false;
+        member.doorOpen = false;
+        member.day = 1;
+        member.swordCount = 3;
+        member.workshopSnapshot = '';
+
+        const code = genRoomCode(rooms);
+        const room = { code, hostId: member.playerId, players: new Map([[member.playerId, member]]) };
+        rooms.set(code, room);
+        member.roomCode = code;
+
+        member.ws.sendJson({
+          type: 'room_joined',
+          roomCode: code,
+          playerId: member.playerId,
+          slot: member.slot,
+          hostId: room.hostId,
+          players: buildPlayerList(room),
+        });
+        break;
+      }
+
+      case 'join_room': {
+        const code = sanitizeRoomCode(msg.roomCode);
+        const room = rooms.get(code);
+        if (!room) {
+          member.ws.sendJson({ type: 'error', code: 'room_not_found', message: '未找到该房间码，请确认后重试' });
+          return;
+        }
+        if (member.roomCode && member.roomCode !== code) removeMemberFromRoom(member);
+
+        const pid = (typeof msg.playerId === 'string' && msg.playerId.trim())
+          ? msg.playerId.trim().slice(0, 32)
+          : member.playerId;
+        const existing = room.players.get(pid);
+        if (!existing && room.players.size >= MAX_PLAYERS_PER_ROOM) {
+          member.ws.sendJson({ type: 'error', code: 'room_full', message: '铁匠街已满（最多 4 人）' });
+          return;
+        }
+
+        const slot = existing ? existing.slot : allocateSlot(room);
+        if (slot < 0) {
+          member.ws.sendJson({ type: 'error', code: 'room_full', message: '铁匠街已满（最多 4 人）' });
+          return;
+        }
+
+        member.playerId = pid;
+        member.nickname = sanitizeNickname(msg.nickname);
+        member.roomCode = code;
+        member.slot = slot;
+        member.bellReady = existing ? existing.bellReady : false;
+        member.doorOpen = existing ? existing.doorOpen : false;
+        member.day = existing ? existing.day : 1;
+        member.swordCount = existing ? existing.swordCount : 3;
+        member.workshopSnapshot = existing ? existing.workshopSnapshot : '';
+
+        if (existing && existing !== member) {
+          existing.roomCode = null;
+          try { existing.ws.close(); } catch (_) {}
+        }
+        room.players.set(pid, member);
+
+        member.ws.sendJson({
+          type: 'room_joined',
+          roomCode: code,
+          playerId: pid,
+          slot: member.slot,
+          hostId: room.hostId,
+          players: buildPlayerList(room),
+        });
+        broadcastRoomState(room);
+
+        // Immediately hydrate every neighbor's 3D workshop for the newcomer & ask everyone to push fresh snapshots
+        for (const other of room.players.values()) {
+          if (other.playerId === pid) continue;
+          if (other.workshopSnapshot) {
+            member.ws.sendJson({
+              type: 'workshop_snapshot',
+              ownerPlayerId: other.playerId,
+              slot: other.slot,
+              snapshot: other.workshopSnapshot,
+              day: other.day,
+              swordCount: other.swordCount,
+            });
+          }
+          if (other.ws && other.ws.isOpen()) {
+            other.ws.sendJson({ type: 'request_workshop_snapshot' });
+          }
+        }
+        break;
+      }
+
+      case 'leave_room':
+        removeMemberFromRoom(member);
+        member.ws.sendJson({ type: 'left_room' });
+        break;
+
+      case 'pose': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        broadcast(room, {
+          type: 'pose',
+          playerId: member.playerId,
+          x: Number(msg.x) || 0,
+          y: Number(msg.y) || 0,
+          z: Number(msg.z) || 0,
+          yaw: Number(msg.yaw) || 0,
+          pitch: Number(msg.pitch) || 0,
+          holding: !!msg.holding,
+          swordLevel: Number(msg.swordLevel) || 0,
+          swordForm: typeof msg.swordForm === 'string' ? msg.swordForm.slice(0, 32) : 'worn_sword',
+          forgedBy: typeof msg.forgedBy === 'string' ? msg.forgedBy.slice(0, 20) : '',
+          swinging: !!msg.swinging,
+        }, member.playerId);
+        break;
+      }
+
+      case 'workshop_snapshot': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room || typeof msg.snapshot !== 'string') return;
+        member.workshopSnapshot = msg.snapshot;
+        const prevDay = member.day;
+        const prevCount = member.swordCount;
+        if (Number.isFinite(Number(msg.day)) && Number(msg.day) > 0) member.day = Math.floor(Number(msg.day));
+        if (Number.isFinite(Number(msg.swordCount)) && Number(msg.swordCount) >= 0) member.swordCount = Math.floor(Number(msg.swordCount));
+
+        broadcast(room, {
+          type: 'workshop_snapshot',
+          ownerPlayerId: member.playerId,
+          slot: member.slot,
+          snapshot: member.workshopSnapshot,
+          day: member.day,
+          swordCount: member.swordCount,
+        }, member.playerId);
+
+        if (member.day !== prevDay || member.swordCount !== prevCount) {
+          broadcastRoomState(room);
+        }
+        break;
+      }
+
+      case 'door_state': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const ownerId = (typeof msg.ownerPlayerId === 'string' && msg.ownerPlayerId.trim())
+          ? msg.ownerPlayerId.trim()
+          : member.playerId;
+        const owner = room.players.get(ownerId);
+        if (!owner) return;
+        owner.doorOpen = !!msg.open;
+        broadcast(room, {
+          type: 'door_state',
+          ownerPlayerId: owner.playerId,
+          open: owner.doorOpen,
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+        });
+        broadcastRoomState(room);
+        break;
+      }
+
+      case 'bell_ready': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        member.bellReady = !!msg.ready;
+        broadcastRoomState(room);
+        let readyCount = 0;
+        for (const m of room.players.values()) if (m.bellReady) readyCount++;
+        if (readyCount < room.players.size) {
+          broadcast(room, {
+            type: 'coop_notice',
+            message: member.bellReady
+              ? `${member.nickname} 已敲响金钟等待进入下一天（${readyCount}/${room.players.size}）`
+              : `${member.nickname} 取消了敲钟等待（${readyCount}/${room.players.size}）`,
+          });
+        }
+        checkAndTriggerAllBellAdvance(room);
+        break;
+      }
+
+      case 'steal_sword': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const target = room.players.get(String(msg.targetPlayerId || ''));
+        if (!target || target.playerId === member.playerId) {
+          member.ws.sendJson({ type: 'sword_transfer_result', ok: false, message: '对方工坊已离线' });
+          return;
+        }
+        target.ws.sendJson({
+          type: 'steal_sword_request',
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+          swordId: Number(msg.swordId) || 0,
+        });
+        break;
+      }
+
+      case 'sword_transfer_result': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const thief = room.players.get(String(msg.toPlayerId || ''));
+        if (thief && thief.ws && thief.ws.isOpen()) {
+          thief.ws.sendJson({
+            type: 'sword_transfer_result',
+            ok: !!msg.ok,
+            ownerPlayerId: member.playerId,
+            ownerName: member.nickname,
+            swordJson: typeof msg.swordJson === 'string' ? msg.swordJson : '',
+            swordName: typeof msg.swordName === 'string' ? msg.swordName.slice(0, 32) : '',
+            swordLevel: Number(msg.swordLevel) || 0,
+            forgedBy: typeof msg.forgedBy === 'string' ? msg.forgedBy.slice(0, 20) : '',
+            message: typeof msg.message === 'string' ? msg.message.slice(0, 120) : '',
+          });
+        }
+        if (msg.ok && typeof msg.message === 'string' && msg.message) {
+          broadcast(room, { type: 'coop_notice', message: msg.message.slice(0, 120) }, thief ? thief.playerId : null);
+        }
+        break;
+      }
+
+      case 'gift_sword': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const target = room.players.get(String(msg.targetPlayerId || ''));
+        if (!target || target.playerId === member.playerId) return;
+        target.ws.sendJson({
+          type: 'gift_sword_receive',
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+          swordJson: typeof msg.swordJson === 'string' ? msg.swordJson : '',
+          swordName: typeof msg.swordName === 'string' ? msg.swordName.slice(0, 32) : '',
+          swordLevel: Number(msg.swordLevel) || 0,
+          forgedBy: typeof msg.forgedBy === 'string' ? msg.forgedBy.slice(0, 20) : '',
+          x: Number(msg.x) || 0,
+          z: Number(msg.z) || 0,
+        });
+        broadcast(room, {
+          type: 'coop_notice',
+          message: `${member.nickname} 把 +${Number(msg.swordLevel) || 0} ${String(msg.swordName || '宝剑').slice(0, 20)} 留在了 ${target.nickname} 工坊地上`,
+        });
+        break;
+      }
+
+      case 'showcase_sword': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        broadcast(room, {
+          type: 'showcase_sword',
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+          swordName: typeof msg.swordName === 'string' ? msg.swordName.slice(0, 32) : '宝剑',
+          swordLevel: Number(msg.swordLevel) || 0,
+          swordValue: Number(msg.swordValue) || 0,
+          swordForm: typeof msg.swordForm === 'string' ? msg.swordForm.slice(0, 32) : 'worn_sword',
+          forgedBy: typeof msg.forgedBy === 'string' ? msg.forgedBy.slice(0, 20) : member.nickname,
+        });
+        break;
+      }
+
+      case 'quick_emote': {
+        if (!member.roomCode) return;
+        const room = rooms.get(member.roomCode);
+        if (!room) return;
+        const emoteId = Math.max(0, Math.min(MAX_EMOTE_ID, Math.floor(Number(msg.emoteId) || 0)));
+        broadcast(room, {
+          type: 'quick_emote',
+          fromPlayerId: member.playerId,
+          fromName: member.nickname,
+          emoteId,
+        });
+        break;
+      }
+    }
   }
 
   const server = http.createServer((req, res) => {
@@ -433,37 +612,25 @@ function createServer() {
     const accept = String(req.headers.accept || '');
 
     if (urlPath === '/health' || (urlPath === '/' && !accept.includes('text/html'))) {
+      let totalPlayers = 0;
+      for (const r of rooms.values()) totalPlayers += r.players.size;
       res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'no-store',
       });
       res.end(JSON.stringify({
         ok: true,
-        service: 'forgetax-coop-server',
-        mode: 'cloudrun-wss-relay',
-        protocol: 'v1',
+        service: 'forgetax-coop-street',
         rooms: rooms.size,
-        players: countPlayers(),
-        uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+        players: totalPlayers,
+        uptimeSec: Math.floor(process.uptime()),
       }));
       return;
     }
 
     if (urlPath === '/' || urlPath === '/join') {
-      const inviteRoom = parsed.searchParams.get('room') || '';
-      const html = renderLandingHtml({
-        host: req.headers['x-forwarded-host'] || req.headers.host || 'localhost',
-        roomsCount: rooms.size,
-        playersCount: countPlayers(),
-        uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
-        inviteRoom,
-      });
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      res.end(html);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(renderStatusHtml(req, rooms));
       return;
     }
 
@@ -501,461 +668,31 @@ function createServer() {
       playerId: pid,
       nickname: '无名铁匠',
       roomCode: null,
-      workshopOwnerId: pid,
+      slot: 0,
       bellReady: false,
+      doorOpen: false,
       day: 1,
       swordCount: 3,
       workshopSnapshot: '',
     };
 
-    const ws = attachWsClient(
+    member.ws = attachWsHandlers(
       socket,
-      (rawText) => handleMessage(member, rawText),
-      () => {
-        clients.delete(member);
-        removeMember(member);
-      }
+      (raw) => handleMessage(member, raw),
+      () => removeMemberFromRoom(member)
     );
-    member.ws = ws;
-    clients.add(member);
   });
 
-  const keepaliveTimer = setInterval(() => {
-    for (const m of clients) {
-      if (m.ws && !m.ws.isClosed()) {
-        m.ws.sendPingFrame();
-      }
-    }
-  }, WS_KEEPALIVE_MS);
-  if (keepaliveTimer.unref) keepaliveTimer.unref();
-
-  server.on('close', () => clearInterval(keepaliveTimer));
-
-  function handleMessage(member, rawText) {
-    let msg;
-    try {
-      msg = JSON.parse(rawText);
-    } catch (_) {
-      member.ws.sendJson({ type: 'error', code: 'bad_json', message: 'Invalid JSON payload' });
-      return;
-    }
-    if (!msg || typeof msg.type !== 'string') return;
-
-    switch (msg.type) {
-      case 'ping': {
-        member.ws.sendJson({
-          type: 'pong',
-          t: msg.t || 0,
-          serverNow: Date.now(),
-        });
-        break;
-      }
-
-      case 'create_room': {
-        removeMember(member);
-        if (typeof msg.playerId === 'string' && msg.playerId.trim().length > 0) {
-          member.playerId = msg.playerId.trim().slice(0, 32);
-        }
-        member.nickname = sanitizeNickname(msg.nickname);
-        member.workshopOwnerId = member.playerId;
-        member.bellReady = false;
-        const code = genRoomCode(rooms);
-        const directEndpoints = Array.isArray(msg.directEndpoints)
-          ? msg.directEndpoints.map(sanitizeEndpoint).filter(Boolean).slice(0, 4)
-          : [];
-        const room = {
-          code,
-          hostId: member.playerId,
-          cachedSnapshot: '',
-          directEndpoints,
-          players: new Map([[member.playerId, member]]),
-          order: [member.playerId],
-        };
-        rooms.set(code, room);
-        member.roomCode = code;
-        member.ws.sendJson({
-          type: 'room_joined',
-          roomCode: code,
-          playerId: member.playerId,
-          isHost: true,
-          hostId: room.hostId,
-          players: buildPlayerList(room),
-          cachedSnapshot: '',
-          directEndpoints: room.directEndpoints,
-        });
-        break;
-      }
-
-      case 'register_direct_endpoints': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room || room.hostId !== member.playerId) return;
-        room.directEndpoints = Array.isArray(msg.directEndpoints)
-          ? msg.directEndpoints.map(sanitizeEndpoint).filter(Boolean).slice(0, 4)
-          : [];
-        broadcastRoomState(room);
-        break;
-      }
-
-      case 'join_room': {
-        const code = sanitizeRoomCode(msg.roomCode);
-        const room = rooms.get(code);
-        if (!room) {
-          member.ws.sendJson({ type: 'error', code: 'room_not_found', message: '未找到该房间码，请确认后重试' });
-          return;
-        }
-        if (member.roomCode && member.roomCode !== code) {
-          removeMember(member);
-        }
-
-        const requestedPid = (typeof msg.playerId === 'string' && msg.playerId.trim().length > 0)
-          ? msg.playerId.trim().slice(0, 32)
-          : member.playerId;
-
-        const existingSlot = room.players.get(requestedPid);
-        if (!existingSlot && room.players.size >= MAX_PLAYERS_PER_ROOM) {
-          member.ws.sendJson({ type: 'error', code: 'room_full', message: '房间已满（最多4人）' });
-          return;
-        }
-
-        member.playerId = requestedPid;
-        member.nickname = sanitizeNickname(msg.nickname);
-        member.roomCode = code;
-        member.workshopOwnerId = member.playerId;
-        member.bellReady = existingSlot ? Boolean(existingSlot.bellReady) : false;
-        if (existingSlot && existingSlot.workshopSnapshot) {
-          member.workshopSnapshot = existingSlot.workshopSnapshot;
-        }
-
-        if (existingSlot && existingSlot !== member) {
-          existingSlot.roomCode = null;
-          existingSlot.ws.close();
-        }
-        room.players.set(member.playerId, member);
-        if (!room.order.includes(member.playerId)) {
-          room.order.push(member.playerId);
-        }
-
-        const isHost = room.hostId === member.playerId;
-        member.ws.sendJson({
-          type: 'room_joined',
-          roomCode: code,
-          playerId: member.playerId,
-          isHost,
-          hostId: room.hostId,
-          players: buildPlayerList(room),
-          cachedSnapshot: room.cachedSnapshot || '',
-          directEndpoints: room.directEndpoints || [],
-        });
-        broadcastRoomState(room);
-
-        if (!isHost) {
-          const host = room.players.get(room.hostId);
-          if (host) {
-            host.ws.sendJson({
-              type: 'request_snapshot',
-              forPlayerId: member.playerId,
-              forName: member.nickname,
-            });
-          }
-        }
-        break;
-      }
-
-      case 'leave_room': {
-        removeMember(member);
-        member.ws.sendJson({ type: 'left_room' });
-        break;
-      }
-
-      case 'pose': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        broadcast(room, {
-          type: 'pose',
-          playerId: member.playerId,
-          workshopOwnerId: member.workshopOwnerId || member.playerId,
-          x: Number(msg.x) || 0,
-          y: Number(msg.y) || 0,
-          z: Number(msg.z) || 0,
-          yaw: Number(msg.yaw) || 0,
-          pitch: Number(msg.pitch) || 0,
-          holding: Boolean(msg.holding),
-          swordLevel: Math.max(0, Math.min(99, Number(msg.swordLevel) || 0)),
-          swordForm: String(msg.swordForm || 'worn_sword').slice(0, 32),
-          forgedBy: String(msg.forgedBy || '').slice(0, 24),
-          swinging: Boolean(msg.swinging),
-        }, member.playerId);
-        break;
-      }
-
-      case 'workshop_snapshot': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        const payload = typeof msg.snapshot === 'string' ? msg.snapshot : '';
-        if (!payload || payload.length > MAX_PAYLOAD_BYTES - 1024) return;
-        member.workshopSnapshot = payload;
-        const newDay = Math.max(1, Math.floor(Number(msg.day) || member.day || 1));
-        const newCount = Math.max(0, Math.floor(Number(msg.swordCount) || 0));
-        const metaChanged = newDay !== member.day || newCount !== member.swordCount;
-        member.day = newDay;
-        member.swordCount = newCount;
-
-        for (const [pid, m] of room.players.entries()) {
-          if (pid === member.playerId) continue;
-          if (m.workshopOwnerId === member.playerId) {
-            m.ws.sendJson({
-              type: 'workshop_snapshot',
-              ownerPlayerId: member.playerId,
-              ownerName: member.nickname,
-              snapshot: payload,
-            });
-          }
-        }
-        if (metaChanged) broadcastRoomState(room);
-        break;
-      }
-
-      case 'visit_workshop': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        const reqTarget = String(msg.targetPlayerId || member.playerId).trim();
-        const target = room.players.get(reqTarget) || member;
-        const prevOwner = member.workshopOwnerId;
-        member.workshopOwnerId = target.playerId;
-        broadcastRoomState(room);
-
-        if (target.playerId !== member.playerId) {
-          if (target.workshopSnapshot) {
-            member.ws.sendJson({
-              type: 'workshop_snapshot',
-              ownerPlayerId: target.playerId,
-              ownerName: target.nickname,
-              snapshot: target.workshopSnapshot,
-            });
-          }
-          target.ws.sendJson({
-            type: 'request_workshop_snapshot',
-            forPlayerId: member.playerId,
-            forName: member.nickname,
-          });
-          if (prevOwner !== target.playerId) {
-            broadcast(room, {
-              type: 'coop_notice',
-              message: `${member.nickname} 推门串门，进入了 ${target.nickname} 的工坊！`,
-            });
-          }
-        } else if (prevOwner && prevOwner !== member.playerId) {
-          broadcast(room, {
-            type: 'coop_notice',
-            message: `${member.nickname} 推门回到了自己的工坊`,
-          });
-        }
-        break;
-      }
-
-      case 'bell_ready': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        member.bellReady = Boolean(msg.ready);
-        let readyCount = 0;
-        for (const m of room.players.values()) {
-          if (m.bellReady) readyCount++;
-        }
-        broadcastRoomState(room);
-        if (readyCount < room.players.size) {
-          broadcast(room, {
-            type: 'coop_notice',
-            message: member.bellReady
-              ? `${member.nickname} 已敲钟等待进入下一天（${readyCount}/${room.players.size}）`
-              : `${member.nickname} 取消了敲钟等待（${readyCount}/${room.players.size}）`,
-          });
-        }
-        checkAndTriggerAllBellAdvance(room);
-        break;
-      }
-
-      case 'steal_sword': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        const target = room.players.get(String(msg.targetPlayerId || ''));
-        if (!target || target.playerId === member.playerId) {
-          member.ws.sendJson({ type: 'sword_transfer_result', ok: false, message: '目标工坊已离线' });
-          return;
-        }
-        target.ws.sendJson({
-          type: 'steal_sword_request',
-          fromPlayerId: member.playerId,
-          fromName: member.nickname,
-          swordId: Math.floor(Number(msg.swordId) || -1),
-        });
-        break;
-      }
-
-      case 'sword_transfer_result': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        const thief = room.players.get(String(msg.toPlayerId || ''));
-        const ok = Boolean(msg.ok);
-        const swordJson = typeof msg.swordJson === 'string' ? msg.swordJson.slice(0, 16384) : '';
-        const swordName = String(msg.swordName || '剑').slice(0, 32);
-        const swordLevel = Math.max(0, Math.min(99, Math.floor(Number(msg.swordLevel) || 0)));
-        const forgedBy = String(msg.forgedBy || member.nickname).slice(0, 24);
-        const textMsg = String(msg.message || '').slice(0, 120);
-        if (thief) {
-          thief.ws.sendJson({
-            type: 'sword_transfer_result',
-            ok,
-            fromPlayerId: member.playerId,
-            fromName: member.nickname,
-            swordJson,
-            swordName,
-            swordLevel,
-            forgedBy,
-            message: textMsg,
-          });
-        }
-        if (ok) {
-          const notice = textMsg || `${thief ? thief.nickname : '队友'} 顺走了 ${member.nickname} 的 +${swordLevel} ${swordName}！`;
-          broadcast(room, { type: 'coop_notice', message: notice });
-        }
-        break;
-      }
-
-      case 'gift_sword': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        const target = room.players.get(String(msg.targetPlayerId || ''));
-        if (!target || target.playerId === member.playerId) return;
-        const swordJson = typeof msg.swordJson === 'string' ? msg.swordJson.slice(0, 16384) : '';
-        if (!swordJson) return;
-        const swordName = String(msg.swordName || '剑').slice(0, 32);
-        const swordLevel = Math.max(0, Math.min(99, Math.floor(Number(msg.swordLevel) || 0)));
-        const forgedBy = String(msg.forgedBy || member.nickname).slice(0, 24);
-        target.ws.sendJson({
-          type: 'gift_sword_receive',
-          fromPlayerId: member.playerId,
-          fromName: member.nickname,
-          swordJson,
-          swordName,
-          swordLevel,
-          forgedBy,
-          x: Number(msg.x) || 0,
-          z: Number(msg.z) || 0,
-        });
-        broadcast(room, {
-          type: 'coop_notice',
-          message: `${member.nickname} 把 +${swordLevel} ${swordName} 留在了 ${target.nickname} 工坊地上！`,
-        });
-        break;
-      }
-
-      case 'showcase_sword': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        broadcast(room, {
-          type: 'showcase_sword',
-          fromPlayerId: member.playerId,
-          fromName: member.nickname,
-          workshopOwnerId: member.workshopOwnerId || member.playerId,
-          swordName: String(msg.swordName || '宝剑').slice(0, 32),
-          swordLevel: Math.max(0, Math.min(99, Math.floor(Number(msg.swordLevel) || 0))),
-          swordValue: Math.max(0, Math.floor(Number(msg.swordValue) || 0)),
-          swordForm: String(msg.swordForm || 'worn_sword').slice(0, 32),
-          forgedBy: String(msg.forgedBy || member.nickname).slice(0, 24),
-        });
-        break;
-      }
-
-      case 'coop_action': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        const host = room.players.get(room.hostId);
-        if (!host) return;
-        host.ws.sendJson({
-          type: 'coop_action',
-          fromPlayerId: member.playerId,
-          fromName: member.nickname,
-          action: String(msg.action || '').slice(0, 32),
-          intArg: Number(msg.intArg) || 0,
-          strArg: String(msg.strArg || '').slice(0, 128),
-          clientRttMs: Math.max(0, Math.min(2000, Number(msg.clientRttMs) || 0)),
-        });
-        break;
-      }
-
-      case 'room_snapshot': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room || room.hostId !== member.playerId) return;
-        const payload = typeof msg.snapshot === 'string' ? msg.snapshot : '';
-        if (!payload || payload.length > MAX_PAYLOAD_BYTES - 1024) return;
-        room.cachedSnapshot = payload;
-        broadcast(room, {
-          type: 'room_snapshot',
-          snapshot: payload,
-        }, member.playerId);
-        break;
-      }
-
-      case 'fx_event': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room || room.hostId !== member.playerId) return;
-        broadcast(room, {
-          type: 'fx_event',
-          kind: String(msg.kind || '').slice(0, 32),
-          actorPlayerId: String(msg.actorPlayerId || member.playerId).slice(0, 32),
-          actorName: sanitizeNickname(msg.actorName || member.nickname),
-          outcome: String(msg.outcome || '').slice(0, 24),
-          syncCombo: Math.max(0, Number(msg.syncCombo) || 0),
-          message: String(msg.message || '').slice(0, 120),
-          x: Number(msg.x) || 0,
-          y: Number(msg.y) || 0,
-          z: Number(msg.z) || 0,
-        }, member.playerId);
-        break;
-      }
-
-      case 'quick_emote': {
-        if (!member.roomCode) return;
-        const room = rooms.get(member.roomCode);
-        if (!room) return;
-        const emoteId = Math.floor(Number(msg.emoteId));
-        if (!Number.isFinite(emoteId) || emoteId < 0 || emoteId > MAX_EMOTE_ID) return;
-        broadcast(room, {
-          type: 'quick_emote',
-          fromPlayerId: member.playerId,
-          fromName: member.nickname,
-          emoteId,
-        });
-        break;
-      }
-
-      default:
-        break;
-    }
-  }
-
-  return server;
+  return { server, rooms };
 }
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 8080);
   const host = process.env.HOST || '0.0.0.0';
-  const server = createServer();
+  const { server } = createCoopServer();
   server.listen(port, host, () => {
-    console.log(`[forgetax-coop-cloudrun] listening on ${host}:${port}`);
+    console.log(`[forgetax-coop-street] listening on ${host}:${port}`);
   });
 }
 
-module.exports = { createServer };
+module.exports = { createCoopServer };

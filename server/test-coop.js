@@ -2,276 +2,154 @@
 
 const assert = require('assert');
 const http = require('http');
-const crypto = require('crypto');
-const { createServer } = require('./node/index.js');
+const { createCoopServer } = require('./node/index.js');
 
-class TestWsClient {
-  constructor(url) {
-    this.url = new URL(url);
-    this.socket = null;
-    this.buffer = Buffer.alloc(0);
-    this.queue = [];
-    this.waiters = [];
-  }
-
-  connect() {
-    return new Promise((resolve, reject) => {
-      const key = crypto.randomBytes(16).toString('base64');
-      const req = http.request({
-        hostname: this.url.hostname.replace(/^\[|\]$/g, ''),
-        port: this.url.port,
-        path: this.url.pathname || '/ws',
-        headers: {
-          Connection: 'Upgrade',
-          Upgrade: 'websocket',
-          'Sec-WebSocket-Key': key,
-          'Sec-WebSocket-Version': '13',
-        },
-      });
-      req.on('upgrade', (res, socket) => {
-        this.socket = socket;
-        socket.on('data', (chunk) => this._onData(chunk));
-        socket.on('error', () => {});
-        resolve();
-      });
-      req.on('error', reject);
-      req.end();
-    });
-  }
-
-  _onData(chunk) {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    while (this.buffer.length >= 2) {
-      const opcode = this.buffer[0] & 0x0f;
-      let len = this.buffer[1] & 0x7f;
-      let offset = 2;
-      if (len === 126) {
-        if (this.buffer.length < 4) return;
-        len = this.buffer.readUInt16BE(2);
-        offset = 4;
-      } else if (len === 127) {
-        if (this.buffer.length < 10) return;
-        len = Number(this.buffer.readBigUInt64BE(2));
-        offset = 10;
+function connectWs(url) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const queue = [];
+    const waiters = [];
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      const idx = waiters.findIndex((w) => w.pred(msg));
+      if (idx >= 0) {
+        const w = waiters.splice(idx, 1)[0];
+        clearTimeout(w.t);
+        w.resolve(msg);
+      } else {
+        queue.push(msg);
       }
-      if (this.buffer.length < offset + len) return;
-      const payload = this.buffer.subarray(offset, offset + len);
-      this.buffer = this.buffer.subarray(offset + len);
-      if (opcode === 0x01) {
-        const msg = JSON.parse(payload.toString('utf8'));
-        const idx = this.waiters.findIndex((w) => w.pred(msg));
-        if (idx >= 0) {
-          const w = this.waiters.splice(idx, 1)[0];
-          clearTimeout(w.timer);
-          w.resolve(msg);
-        } else {
-          this.queue.push(msg);
-        }
-      }
-    }
-  }
-
-  send(obj) {
-    const payload = Buffer.from(JSON.stringify(obj), 'utf8');
-    const mask = crypto.randomBytes(4);
-    let header;
-    if (payload.length < 126) {
-      header = Buffer.allocUnsafe(2);
-      header[0] = 0x81;
-      header[1] = 0x80 | payload.length;
-    } else if (payload.length < 65536) {
-      header = Buffer.allocUnsafe(4);
-      header[0] = 0x81;
-      header[1] = 0x80 | 126;
-      header.writeUInt16BE(payload.length, 2);
-    } else {
-      header = Buffer.allocUnsafe(10);
-      header[0] = 0x81;
-      header[1] = 0x80 | 127;
-      header.writeBigUInt64BE(BigInt(payload.length), 2);
-    }
-    const masked = Buffer.allocUnsafe(payload.length);
-    for (let i = 0; i < payload.length; i++) masked[i] = payload[i] ^ mask[i & 3];
-    this.socket.write(Buffer.concat([header, mask, masked]));
-  }
-
-  waitFor(pred, label = 'msg', timeoutMs = 3000) {
-    const qIdx = this.queue.findIndex(pred);
-    if (qIdx >= 0) return Promise.resolve(this.queue.splice(qIdx, 1)[0]);
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const i = this.waiters.findIndex((w) => w.resolve === resolve);
-        if (i >= 0) this.waiters.splice(i, 1);
-        reject(new Error(`Timeout waiting for ${label}`));
-      }, timeoutMs);
-      this.waiters.push({ pred, resolve, timer });
+    };
+    ws.onopen = () => resolve({
+      ws,
+      send: (obj) => ws.send(JSON.stringify(obj)),
+      next: (pred, label = 'msg', ms = 3000) => new Promise((res, rej) => {
+        const qi = queue.findIndex(pred);
+        if (qi >= 0) return res(queue.splice(qi, 1)[0]);
+        const t = setTimeout(() => rej(new Error(`Timeout waiting for ${label}`)), ms);
+        waiters.push({ pred, resolve: res, t });
+      }),
+      close: () => { try { ws.close(); } catch (_) {} },
     });
-  }
-
-  close() {
-    if (this.socket) {
-      this.socket.end();
-      this.socket.destroy();
-    }
-  }
+    ws.onerror = (e) => reject(e.error || new Error('WebSocket error'));
+  });
 }
 
-function getJson(url) {
+function httpGetJson(url) {
   return new Promise((resolve, reject) => {
     http.get(url, (res) => {
-      let body = '';
-      res.on('data', (c) => (body += c));
-      res.on('end', () => resolve(JSON.parse(body)));
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => resolve(JSON.parse(data)));
     }).on('error', reject);
   });
 }
 
 async function main() {
-  const server = createServer();
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { server } = createCoopServer();
+  await new Promise((resolve) => server.listen(0, '::', resolve));
   const port = server.address().port;
-  const wsUrl = `ws://127.0.0.1:${port}/ws`;
-  const healthUrl = `http://127.0.0.1:${port}/health`;
-
-  const host = new TestWsClient(wsUrl);
-  const guest = new TestWsClient(wsUrl);
-  const guestReconnect = new TestWsClient(wsUrl);
 
   try {
     // 1. Health endpoint
-    const h0 = await getJson(healthUrl);
-    assert.strictEqual(h0.ok, true);
-    assert.strictEqual(h0.rooms, 0);
-    console.log('✓ GET /health ok');
+    const h = await httpGetJson(`http://127.0.0.1:${port}/health`);
+    assert.strictEqual(h.ok, true);
+    assert.strictEqual(h.service, 'forgetax-coop-street');
+    console.log('✓ 1. GET /health ok');
 
-    await host.connect();
-    await guest.connect();
-
-    // 2. Ping/Pong RTT
-    host.send({ type: 'ping', t: 12345 });
-    const pong = await host.waitFor((m) => m.type === 'pong', 'pong');
+    // 2. Strict RFC 6455 WS connect & ping/pong
+    const a = await connectWs(`ws://127.0.0.1:${port}/ws`);
+    a.send({ type: 'ping', t: 12345 });
+    const pong = await a.next((m) => m.type === 'pong', 'pong');
     assert.strictEqual(pong.t, 12345);
-    assert.ok(pong.serverNow > 0);
-    console.log('✓ ping/pong ok');
+    console.log('✓ 2. Strict RFC 6455 handshake & ping/pong ok');
 
-    // 3. Create room
-    host.send({ type: 'create_room', nickname: '老张铁匠', playerId: 'p_host' });
-    const created = await host.waitFor((m) => m.type === 'room_joined', 'host room_joined');
-    assert.strictEqual(created.isHost, true);
-    assert.strictEqual(created.roomCode.length, 6);
-    const roomCode = created.roomCode;
-    console.log(`✓ create_room ok (${roomCode})`);
+    // 3. Create room & join room with deterministic street slots (0, 1)
+    a.send({ type: 'create_room', playerId: 'pA', nickname: '阿铁' });
+    const jA = await a.next((m) => m.type === 'room_joined', 'jA');
+    assert.strictEqual(jA.slot, 0);
+    const code = jA.roomCode;
 
-    // 4. Join room
-    guest.send({ type: 'join_room', roomCode, nickname: '小李学徒', playerId: 'p_guest' });
-    const joined = await guest.waitFor((m) => m.type === 'room_joined', 'guest room_joined');
-    assert.strictEqual(joined.isHost, false);
-    assert.strictEqual(joined.players.length, 2);
-    const reqSnap = await host.waitFor((m) => m.type === 'request_snapshot', 'request_snapshot');
-    assert.strictEqual(reqSnap.forPlayerId, 'p_guest');
-    console.log('✓ join_room & request_snapshot ok');
+    a.send({ type: 'workshop_snapshot', snapshot: '{"engineJson":"SNAP_A"}', day: 2, swordCount: 5 });
 
-    // 5. Pose relay
-    guest.send({ type: 'pose', x: 1.25, y: 0, z: -0.5, yaw: 90, pitch: 5, holding: true, swordLevel: 7, swordForm: 'iron_blade', swinging: true });
-    const pose = await host.waitFor((m) => m.type === 'pose', 'pose');
-    assert.strictEqual(pose.playerId, 'p_guest');
-    assert.strictEqual(pose.holding, true);
-    assert.strictEqual(pose.swordLevel, 7);
-    assert.strictEqual(pose.swinging, true);
-    console.log('✓ pose relay ok');
+    const b = await connectWs(`ws://127.0.0.1:${port}/ws`);
+    b.send({ type: 'join_room', roomCode: code, playerId: 'pB', nickname: '老王' });
+    const jB = await b.next((m) => m.type === 'room_joined', 'jB');
+    assert.strictEqual(jB.slot, 1);
+    const snapAOnB = await b.next((m) => m.type === 'workshop_snapshot' && m.ownerPlayerId === 'pA', 'snapAOnB');
+    assert.strictEqual(snapAOnB.snapshot, '{"engineJson":"SNAP_A"}');
+    assert.strictEqual(snapAOnB.slot, 0);
+    console.log(`✓ 3. Street slots (0, 1) & live neighbor snapshot hydration ok (${code})`);
 
-    // 6. Quick emote (preset only)
-    guest.send({ type: 'quick_emote', emoteId: 4 });
-    const emH = await host.waitFor((m) => m.type === 'quick_emote', 'host emote');
-    const emG = await guest.waitFor((m) => m.type === 'quick_emote', 'guest emote');
-    assert.strictEqual(emH.emoteId, 4);
-    assert.strictEqual(emG.emoteId, 4);
-    // Out-of-range emote ignored
-    guest.send({ type: 'quick_emote', emoteId: 99 });
-    console.log('✓ quick_emote broadcast ok');
+    // 4. Live door_state sync (B can push open A's door from outside!)
+    b.send({ type: 'door_state', ownerPlayerId: 'pA', open: true });
+    const doorOnA = await a.next((m) => m.type === 'door_state' && m.ownerPlayerId === 'pA' && m.open === true, 'doorOnA');
+    assert.strictEqual(doorOnA.fromPlayerId, 'pB');
+    console.log('✓ 4. Bidirectional 3D door_state sync ok');
 
-    // 7. Co-op action -> host -> snapshot + fx_event
-    guest.send({ type: 'coop_action', action: 'strike', intArg: 0, strArg: '', clientRttMs: 180 });
-    const act = await host.waitFor((m) => m.type === 'coop_action', 'coop_action');
-    assert.strictEqual(act.fromPlayerId, 'p_guest');
-    assert.strictEqual(act.action, 'strike');
-    assert.strictEqual(act.clientRttMs, 180);
+    // 5. Canonical Street World pose relay
+    a.send({ type: 'pose', x: 1.78, y: 0, z: 6.32, yaw: 180, pitch: 5, holding: true, swordLevel: 12, swordForm: 'dragonfang', forgedBy: '阿铁', swinging: false });
+    const poseOnB = await b.next((m) => m.type === 'pose' && m.playerId === 'pA', 'poseOnB');
+    assert.strictEqual(poseOnB.z, 6.32);
+    assert.strictEqual(poseOnB.forgedBy, '阿铁');
+    console.log('✓ 5. Canonical Street World pose & ForgedBy relay ok');
 
-    const snapJson = JSON.stringify({ day: 2, gold: 3200, swordLevel: 8 });
-    host.send({ type: 'room_snapshot', snapshot: snapJson });
-    const rxSnap = await guest.waitFor((m) => m.type === 'room_snapshot', 'room_snapshot');
-    assert.strictEqual(rxSnap.snapshot, snapJson);
+    // 6. Authoritative steal_sword round-trip
+    b.send({ type: 'steal_sword', targetPlayerId: 'pA', swordId: 77 });
+    const reqOnA = await a.next((m) => m.type === 'steal_sword_request' && m.swordId === 77, 'stealReq');
+    assert.strictEqual(reqOnA.fromPlayerId, 'pB');
+    a.send({
+      type: 'sword_transfer_result', toPlayerId: 'pB', ok: true,
+      swordJson: '{"id":77,"forgedBy":"阿铁"}', swordName: '龙牙剑', swordLevel: 12, forgedBy: '阿铁',
+      message: '老王顺走了阿铁的 +12 龙牙剑',
+    });
+    const resOnB = await b.next((m) => m.type === 'sword_transfer_result' && m.ok === true, 'stealRes');
+    assert.strictEqual(resOnB.forgedBy, '阿铁');
+    console.log('✓ 6. Authoritative steal_sword zero-duplication transfer ok');
 
-    host.send({ type: 'fx_event', kind: 'strike', actorPlayerId: 'p_guest', actorName: '小李学徒', outcome: 'great', syncCombo: 2, message: '双锤合鸣 ×2！' });
-    const fx = await guest.waitFor((m) => m.type === 'fx_event', 'fx_event');
-    assert.strictEqual(fx.syncCombo, 2);
-    assert.strictEqual(fx.outcome, 'great');
-    console.log('✓ coop_action / room_snapshot / fx_event ok');
+    // 7. Physical floor gift_sword drop inside neighbor's workshop
+    b.send({
+      type: 'gift_sword', targetPlayerId: 'pA', swordJson: '{"id":88}',
+      swordName: '圣光剑', swordLevel: 9, forgedBy: '老王', x: -0.5, z: 0.4,
+    });
+    const giftOnA = await a.next((m) => m.type === 'gift_sword_receive' && m.swordName === '圣光剑', 'giftOnA');
+    assert.strictEqual(giftOnA.x, -0.5);
+    assert.strictEqual(giftOnA.forgedBy, '老王');
+    console.log('✓ 7. gift_sword physical room drop ok');
 
-    // 8. Reconnect receives cachedSnapshot
-    await guestReconnect.connect();
-    guestReconnect.send({ type: 'join_room', roomCode, nickname: '小李学徒', playerId: 'p_guest' });
-    const reJoined = await guestReconnect.waitFor((m) => m.type === 'room_joined', 'reconnect room_joined');
-    assert.strictEqual(reJoined.cachedSnapshot, snapJson);
-    assert.strictEqual(reJoined.players.length, 2);
-    console.log('✓ reconnect cachedSnapshot ok');
+    // 8. 3D showcase_sword broadcast
+    b.send({ type: 'showcase_sword', swordName: '龙牙剑', swordLevel: 12, swordValue: 9500, swordForm: 'dragonfang', forgedBy: '阿铁' });
+    const showOnA = await a.next((m) => m.type === 'showcase_sword' && m.swordValue === 9500, 'showOnA');
+    assert.strictEqual(showOnA.forgedBy, '阿铁');
+    console.log('✓ 8. showcase_sword 3D flourish broadcast ok');
 
-    // 9. Host disconnect migrates host cleanly
-    host.close();
-    const migrated = await guestReconnect.waitFor((m) => m.type === 'host_changed', 'host_changed');
-    assert.strictEqual(migrated.hostId, 'p_guest');
-    console.log('✓ host migration ok');
+    // 9. All-bell synchronized day advance
+    a.send({ type: 'bell_ready', ready: true });
+    await b.next((m) => m.type === 'room_state' && m.players.some((p) => p.playerId === 'pA' && p.bellReady), 'bellWait');
+    b.send({ type: 'bell_ready', ready: true });
+    await Promise.all([
+      a.next((m) => m.type === 'advance_day', 'advA'),
+      b.next((m) => m.type === 'advance_day', 'advB'),
+    ]);
+    console.log('✓ 9. All-bell synchronized advance_day ok');
 
-    // 10. Health reflects live room
-    const h1 = await getJson(healthUrl);
-    assert.strictEqual(h1.rooms, 1);
-    assert.strictEqual(h1.players, 1);
-    console.log('✓ health live room count ok');
+    // 10. IPv6 dual-stack ws://[::1] check
+    const c = await connectWs(`ws://[::1]:${port}/ws`);
+    c.send({ type: 'join_room', roomCode: code, playerId: 'pC', nickname: '铁柱' });
+    const jC = await c.next((m) => m.type === 'room_joined', 'jC');
+    assert.strictEqual(jC.slot, 2);
+    console.log(`✓ 10. IPv6 dual-stack ws://[::1] slot=${jC.slot} ok`);
 
-    // 11. Dual-stack IPv6 (ws://[::1]) test
-    const v6Server = createServer({ enableLanBeacon: false });
-    let v6Supported = true;
-    try {
-      await new Promise((res, rej) => {
-        v6Server.once('error', rej);
-        v6Server.listen({ port: 0, host: '::', ipv6Only: false }, res);
-      });
-    } catch (e) {
-      if (e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL') {
-        v6Supported = false;
-        console.log('⊘ IPv6 dual-stack test skipped (OS lacks ::)');
-      } else {
-        throw e;
-      }
-    }
-    if (v6Supported) {
-      const v6Port = v6Server.address().port;
-      const v6Client = new TestWsClient(`ws://[::1]:${v6Port}/ws`);
-      try {
-        await v6Client.connect();
-        v6Client.send({ type: 'ping', t: 98765 });
-        const v6Pong = await v6Client.waitFor((m) => m.type === 'pong', 'v6 pong');
-        assert.strictEqual(v6Pong.t, 98765);
-        v6Client.send({ type: 'create_room', nickname: 'IPv6铁匠', playerId: 'p_v6' });
-        const v6Room = await v6Client.waitFor((m) => m.type === 'room_joined', 'v6 room_joined');
-        assert.strictEqual(v6Room.isHost, true);
-        console.log(`✓ IPv6 dual-stack ws://[::1] ok (${v6Room.roomCode})`);
-      } finally {
-        v6Client.close();
-        v6Server.close();
-      }
-    }
-
-    console.log('\nALL 10 FORGETAX CO-OP SERVER E2E TESTS PASSED!');
+    a.close();
+    b.close();
+    c.close();
+    console.log('\nALL 10 FORGETAX BLACKSMITH STREET CO-OP E2E TESTS PASSED!');
   } finally {
-    host.close();
-    guest.close();
-    guestReconnect.close();
     server.close();
   }
 }
 
 main().catch((err) => {
-  console.error('CO-OP SERVER TEST FAILED:', err);
+  console.error('CO-OP E2E FAILED:', err);
   process.exit(1);
 });

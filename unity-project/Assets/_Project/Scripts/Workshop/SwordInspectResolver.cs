@@ -47,39 +47,41 @@ namespace ForgeTax.Workshop
         public static bool TryResolveAimed(ForgeGameController c, WorkshopInteractable aimed, out SwordInspectInfo info)
         {
             info = default;
-            if (c == null || c.Engine == null || c.Engine.State == null || aimed == null)
-            {
-                return false;
-            }
+            if (c == null || aimed == null) return false;
+
+            ForgeEngine engine = aimed.IsRemoteOwned ? aimed.remoteWorkshop.Engine : c.Engine;
+            if (engine == null || engine.State == null) return false;
+            SwordCarryLocation loc = aimed.IsRemoteOwned ? aimed.remoteWorkshop.SwordLocation : c.SwordLocation;
+            SwordRackStation rack = aimed.IsRemoteOwned ? aimed.remoteWorkshop.RackStation : c.swordRackStation;
 
             switch (aimed.kind)
             {
                 case InteractableKind.SwordRack:
                 {
-                    int id = c.swordRackStation != null ? c.swordRackStation.GetSwordIdAtSlot(aimed.slotIndex) : -1;
-                    return TryResolveById(c, id, "剑架", out info);
+                    int id = rack != null ? rack.GetSwordIdAtSlot(aimed.slotIndex) : -1;
+                    return TryResolveById(engine, id, "剑架", out info);
                 }
                 case InteractableKind.Anvil:
                 {
-                    if (c.SwordLocation != SwordCarryLocation.OnAnvil) return false;
-                    Sword sw = c.Engine.GetSelectedSword();
+                    if (loc != SwordCarryLocation.OnAnvil) return false;
+                    Sword sw = engine.GetSelectedSword();
                     if (sw == null || sw.OnAltar) return false;
-                    return BuildInfo(c.Engine, sw, "铁砧", out info);
+                    return BuildInfo(engine, sw, "铁砧", out info);
                 }
                 case InteractableKind.Furnace:
                 {
-                    if (c.SwordLocation != SwordCarryLocation.InFurnace) return false;
-                    Sword sw = c.Engine.GetSelectedSword();
+                    if (loc != SwordCarryLocation.InFurnace) return false;
+                    Sword sw = engine.GetSelectedSword();
                     if (sw == null || sw.OnAltar) return false;
-                    return BuildInfo(c.Engine, sw, "熔炉", out info);
+                    return BuildInfo(engine, sw, "熔炉", out info);
                 }
                 case InteractableKind.FloorSword:
                 {
-                    return TryResolveById(c, aimed.swordId, "地上", out info);
+                    return TryResolveById(engine, aimed.swordId, "地上", out info);
                 }
                 case InteractableKind.DragonAltar:
                 {
-                    return TryResolveAltar(c.Engine, out info);
+                    return TryResolveAltar(engine, out info);
                 }
                 default:
                     return false;
@@ -93,12 +95,6 @@ namespace ForgeTax.Workshop
         {
             info = default;
             if (c == null || c.Engine == null || c.Engine.State == null) return false;
-            if (c.IsVisitingTeammate)
-            {
-                Sword carried = c.CoopBridge != null ? c.CoopBridge.CarriedVisitingSword : null;
-                if (carried == null) return false;
-                return BuildInfo(c.Engine, carried, "手持", out info);
-            }
             if (c.SwordLocation != SwordCarryLocation.InPlayerHand) return false;
             Sword sw = c.Engine.GetSelectedSword();
             if (sw == null || sw.OnAltar) return false;
@@ -110,16 +106,21 @@ namespace ForgeTax.Workshop
         /// </summary>
         public static bool TryResolveById(ForgeGameController c, int swordId, string locationLabel, out SwordInspectInfo info)
         {
+            return TryResolveById(c != null ? c.Engine : null, swordId, locationLabel, out info);
+        }
+
+        private static bool TryResolveById(ForgeEngine engine, int swordId, string locationLabel, out SwordInspectInfo info)
+        {
             info = default;
-            if (c == null || c.Engine == null || c.Engine.State == null || swordId < 0) return false;
-            List<Sword> swords = c.Engine.State.Swords;
+            if (engine == null || engine.State == null || swordId < 0) return false;
+            List<Sword> swords = engine.State.Swords;
             if (swords == null) return false;
             for (int i = 0; i < swords.Count; i++)
             {
                 Sword sw = swords[i];
                 if (sw != null && sw.Id == swordId)
                 {
-                    return BuildInfo(c.Engine, sw, locationLabel, out info);
+                    return BuildInfo(engine, sw, locationLabel, out info);
                 }
             }
             return false;

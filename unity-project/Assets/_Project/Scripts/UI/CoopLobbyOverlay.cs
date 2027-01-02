@@ -603,7 +603,7 @@ namespace ForgeTax.UI
                 }
                 else
                 {
-                    _hostInfoText.text = codeLine + "每人独立工坊 · 推北墙大门串门 · 全员敲钟同步进下一天\n可顺走队友的剑 / 亮剑炫耀（刻有锻造者署名），遗物不可动";
+                    _hostInfoText.text = codeLine + "每人独立 3D 工坊 · 推开北墙木门直接走上铁匠街串门\n可顺剑/地上留剑/3D 亮剑（刻锻造署名），遗物不可动，全员敲钟进下一天";
                 }
             }
 

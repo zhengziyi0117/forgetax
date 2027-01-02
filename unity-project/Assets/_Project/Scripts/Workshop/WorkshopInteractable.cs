@@ -1,4 +1,5 @@
 using UnityEngine;
+using ForgeTax.Multiplayer;
 
 namespace ForgeTax.Workshop
 {
@@ -21,8 +22,8 @@ namespace ForgeTax.Workshop
     }
 
     /// <summary>
-    /// Attached to 3D colliders across the ForgeTax workshop so both direct 3D screen taps
-    /// and the center-screen first-person aim crosshair resolve cleanly to world interactions.
+    /// Attached to 3D colliders across both the local workshop and connected teammates' 3D workshops
+    /// so direct 3D taps and the center-screen crosshair resolve cleanly to world interactions.
     /// </summary>
     public sealed class WorkshopInteractable : MonoBehaviour
     {
@@ -32,5 +33,12 @@ namespace ForgeTax.Workshop
         public string relicId;
         public string displayName;
         public string actionHint;
+
+        /// <summary>Empty/null for the local player's own workshop; set to teammate's playerId inside a RemoteWorkshopInstance or on a door.</summary>
+        public string ownerPlayerId;
+        public RemoteWorkshopInstance remoteWorkshop;
+        public WorkshopDoorController doorController;
+
+        public bool IsRemoteOwned => remoteWorkshop != null;
     }
 }

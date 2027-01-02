@@ -624,21 +624,37 @@ namespace ForgeTax.Workshop
             _u09OwnedAssets.Clear();
         }
 
+        private Transform FindLocalDescendant(string childName)
+        {
+            Transform direct = transform.Find(childName);
+            if (direct != null) return direct;
+            Transform[] all = GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].name == childName) return all[i];
+            }
+            if (transform.parent == null)
+            {
+                GameObject fallback = GameObject.Find(childName);
+                if (fallback != null) return fallback.transform;
+            }
+            return null;
+        }
+
         private void UpgradeTributeCounterSign()
         {
-            GameObject signGo = GameObject.Find("TributeSign_Canvas");
-            if (signGo == null) return;
+            Transform signTf = FindLocalDescendant("TributeSign_Canvas");
+            if (signTf == null) return;
+            GameObject signGo = signTf.gameObject;
 
-            // Reposition slanted dark plaque cleanly below the front lip of AltarTable (matching frame_003.jpg)
-            // Positioned cleanly on lower front of AltarTable so top clears multi-line station prompt and bottom clears toast
-            signGo.transform.position = new Vector3(1.55f, 0.30f, -2.15f);
-            signGo.transform.eulerAngles = new Vector3(16f, 180f, 0f);
+            signGo.transform.SetParent(transform, false);
+            signGo.transform.localPosition = new Vector3(1.55f, 0.30f, -2.15f);
+            signGo.transform.localEulerAngles = new Vector3(16f, 180f, 0f);
             signGo.transform.localScale = Vector3.one * 0.00130f;
 
             RectTransform rootRt = signGo.GetComponent<RectTransform>();
             if (rootRt != null) rootRt.sizeDelta = new Vector2(760f, 184f);
 
-            // Clear old flat layout children except root background
             Font font = (tributeSignText != null && tributeSignText.font != null)
                 ? tributeSignText.font
                 : ForgeTax.UI.ForgeFontProvider.GetFont();
@@ -652,12 +668,10 @@ namespace ForgeTax.Workshop
 
             Image rootImg = signGo.GetComponent<Image>();
             if (rootImg == null) rootImg = signGo.AddComponent<Image>();
-            rootImg.color = new Color(0.14f, 0.09f, 0.06f, 0.98f); // dark wood outer frame
+            rootImg.color = new Color(0.14f, 0.09f, 0.06f, 0.98f);
 
-            // Inner pitch-black slate face
             GameObject inner = CreateUiPanel("CounterInnerFace", signGo.transform, new Vector2(732f, 174f), Vector2.zero, new Color(0.035f, 0.032f, 0.035f, 0.99f));
 
-            // 4 corner rivets (brass/iron bolts)
             Color rivetCol = new Color(0.32f, 0.23f, 0.16f, 1f);
             Vector2[] corners = new[]
             {
@@ -669,15 +683,12 @@ namespace ForgeTax.Workshop
                 CreateUiPanel("CornerRivet_" + r, signGo.transform, new Vector2(12f, 12f), corners[r], rivetCol);
             }
 
-            // Thin horizontal divider line
             CreateUiPanel("CounterDivider", inner.transform, new Vector2(680f, 2f), new Vector2(0f, 2f), new Color(0.36f, 0.29f, 0.22f, 0.85f));
 
-            // Top row: 要求价值 (left) | value (right) | Sprite status dot (far right, NO Unicode glyphs)
             CreateUiText("LabelRequired", inner.transform, "要求价值", font, 34, TextAnchor.MiddleLeft, new Color(0.88f, 0.84f, 0.78f, 1f), new Vector2(-175f, 52f), new Vector2(320f, 64f));
             _u09TargetValueText = CreateUiText("ValueRequired", inner.transform, "1,800", font, 44, TextAnchor.MiddleRight, Color.white, new Vector2(130f, 52f), new Vector2(310f, 68f));
             tributeSignText = _u09TargetValueText;
 
-            // Status dot (procedural smooth circle Sprite)
             GameObject dotGo = new GameObject("TributeStatusDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             dotGo.transform.SetParent(signGo.transform, false);
             RectTransform dotRt = dotGo.GetComponent<RectTransform>();
@@ -688,7 +699,6 @@ namespace ForgeTax.Workshop
             _u09StatusDotImg.color = new Color(0.18f, 0.16f, 0.14f, 1f);
             _u09StatusDotImg.raycastTarget = false;
 
-            // Bottom row: 已献上价值 (left) | sword caption (center-top) | offered value (right)
             CreateUiText("LabelOffered", inner.transform, "已献上价值", font, 34, TextAnchor.MiddleLeft, new Color(0.88f, 0.84f, 0.78f, 1f), new Vector2(-175f, -52f), new Vector2(320f, 64f));
             _u09SwordCaptionText = CreateUiText("OfferedSwordCaption", inner.transform, "", font, 22, TextAnchor.MiddleCenter, new Color(0.76f, 0.72f, 0.65f, 0.95f), new Vector2(10f, -24f), new Vector2(260f, 34f));
             _u09OfferedValueText = CreateUiText("ValueOffered", inner.transform, "0", font, 44, TextAnchor.MiddleRight, Color.white, new Vector2(150f, -52f), new Vector2(310f, 68f));
@@ -697,15 +707,20 @@ namespace ForgeTax.Workshop
 
         private void BuildFloatingAltarSummaryLabel()
         {
-            if (GameObject.Find("AltarFloatingSummary_Canvas") != null) return;
+            Transform existingSummary = transform.Find("AltarFloatingSummary_Canvas");
+            if (existingSummary != null)
+            {
+                if (Application.isPlaying) Destroy(existingSummary.gameObject);
+                else DestroyImmediate(existingSummary.gameObject);
+            }
             Font font = (tributeSignText != null && tributeSignText.font != null)
                 ? tributeSignText.font
                 : ForgeTax.UI.ForgeFontProvider.GetFont();
 
             GameObject canvasGo = new GameObject("AltarFloatingSummary_Canvas", typeof(RectTransform), typeof(Canvas));
             canvasGo.transform.SetParent(transform, false);
-            canvasGo.transform.position = new Vector3(1.55f, 1.54f, -3.08f);
-            canvasGo.transform.eulerAngles = new Vector3(0f, 180f, 0f);
+            canvasGo.transform.localPosition = new Vector3(1.55f, 1.54f, -3.08f);
+            canvasGo.transform.localEulerAngles = new Vector3(0f, 180f, 0f);
             canvasGo.transform.localScale = Vector3.one * 0.0020f;
 
             Canvas c = canvasGo.GetComponent<Canvas>();
@@ -713,7 +728,6 @@ namespace ForgeTax.Workshop
             RectTransform rt = canvasGo.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(460f, 54f);
 
-            // Split around a procedural dot Image (zero Unicode middle-dot glyph dependency)
             _u09FloatingLeftText = CreateUiText("FloatingLeft", canvasGo.transform, "已献上：1把", font, 28, TextAnchor.MiddleRight, new Color(0.92f, 0.90f, 0.86f, 0.95f), new Vector2(-120f, 0f), new Vector2(210f, 44f));
 
             GameObject dotGo = new GameObject("FloatingMidDot", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -734,10 +748,10 @@ namespace ForgeTax.Workshop
 
         private void UpgradeDragonEyeAndBackdrop()
         {
-            // Dark-grey cage interior behind bars (NOT pure black, matching ref_06_dragon_tribute.jpg)
-            GameObject backdrop = GameObject.Find("DragonBackdrop_PitchBlack");
-            if (backdrop != null)
+            Transform backdropTf = FindLocalDescendant("DragonBackdrop_PitchBlack");
+            if (backdropTf != null)
             {
+                GameObject backdrop = backdropTf.gameObject;
                 Renderer br = backdrop.GetComponent<Renderer>();
                 Shader unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
                 if (br != null && unlit != null)
@@ -884,8 +898,7 @@ namespace ForgeTax.Workshop
             Transform bellRoot = tributeBellTransform;
             if (bellRoot == null)
             {
-                GameObject go = GameObject.Find("TributeBell");
-                if (go != null) bellRoot = go.transform;
+                bellRoot = FindLocalDescendant("TributeBell");
             }
             if (bellRoot == null) return;
 
